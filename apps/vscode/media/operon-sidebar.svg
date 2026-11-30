@@ -1,0 +1,7 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Monochrome Activity Bar icon adapted for VS Code theme tinting -->
+  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.75" />
+  <circle cx="9.2" cy="11" r="1.4" fill="currentColor" />
+  <circle cx="14.8" cy="11" r="1.4" fill="currentColor" />
+  <path d="M8.8 14.8C9.7 16 10.8 16.5 12 16.5C13.2 16.5 14.3 16 15.2 14.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+</svg>

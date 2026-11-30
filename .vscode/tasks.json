@@ -1,0 +1,41 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "operon:build-vscode",
+      "type": "shell",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/build-all.mjs"],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$tsc"],
+      "detail": "Compiles ui/dist, builds operon daemon, compiles apps/vscode, and stages ui/ and bin/."
+    },
+    {
+      "label": "operon:run-desktop",
+      "type": "shell",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/run-desktop.mjs"],
+      "problemMatcher": [],
+      "detail": "Builds and launches the Operon Desktop Tauri app."
+    },
+    {
+      "label": "operon:run-mobile",
+      "type": "shell",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/run-mobile.mjs"],
+      "problemMatcher": [],
+      "detail": "Builds the Android APK and installs/runs on a USB-debugging phone if connected."
+    },
+    {
+      "label": "operon:run-chrome",
+      "type": "shell",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/run-chrome.mjs"],
+      "problemMatcher": [],
+      "detail": "Builds and launches Chrome with the Operon MV3 extension loaded."
+    }
+  ]
+}

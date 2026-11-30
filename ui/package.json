@@ -1,0 +1,17 @@
+{
+  "name": "operon-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared zero-framework static TypeScript + HTML + CSS frontend for all Operon surfaces.",
+  "type": "module",
+  "scripts": {
+    "clean": "node scripts/build-assets.mjs --clean",
+    "build": "tsc -p tsconfig.json && node scripts/build-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,19 @@
+# ==============================================================================
+# operon-common
+# ==============================================================================
+# Foundation crate at the bottom of Operon's acyclic dependency graph.
+# Holds shared types, JSON-RPC 2.0 wire structs, host capability rules, and
+# domain errors used by `operon-research`, `operon-agent`, and `operon-rpc`.
+
+[package]
+name = "operon-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

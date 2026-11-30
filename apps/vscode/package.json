@@ -1,0 +1,54 @@
+{
+  "name": "operon",
+  "displayName": "Operon",
+  "description": "Developer-focused IDE agent and AI research powered by the shared Operon Rust core.",
+  "version": "0.1.0",
+  "publisher": "operon",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "operon.open",
+        "title": "Operon: Open Panel"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "operon-container",
+          "title": "Operon",
+          "icon": "media/operon-sidebar.svg"
+        }
+      ]
+    },
+    "views": {
+      "operon-container": [
+        {
+          "type": "webview",
+          "id": "operon.sidebar",
+          "name": "Operon"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.8.3"
+  }
+}

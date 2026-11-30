@@ -1,0 +1,18 @@
+# ==============================================================================
+# operon-research
+# ==============================================================================
+# Handles Plain Web Search, grounded AI Research (`web_search` + `web_fetch`),
+# and standard conversational chat—kept isolated from autonomous OS tools.
+
+[package]
+name = "operon-research"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+operon-common.workspace = true
+serde.workspace = true
+thiserror.workspace = true

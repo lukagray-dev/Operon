@@ -1,0 +1,130 @@
+<svg width="512" height="512" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+  
+  <defs>
+    
+    <radialGradient id="bodyGrad" cx="36%" cy="28%" r="76%">
+      <stop offset="0%" stop-color="#d4d4d4" />
+      <stop offset="32%" stop-color="#8a8a8a" />
+      <stop offset="66%" stop-color="#2c2c2c" />
+      <stop offset="100%" stop-color="#0a0a0a" />
+    </radialGradient>
+
+    
+    <linearGradient id="bodyRim" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78" />
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="72%" stop-color="#ffffff" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.28" />
+    </linearGradient>
+
+    
+    <radialGradient id="armGrad" cx="38%" cy="30%" r="75%">
+      <stop offset="0%" stop-color="#666666" />
+      <stop offset="58%" stop-color="#222222" />
+      <stop offset="100%" stop-color="#0a0a0a" />
+    </radialGradient>
+
+    
+    <linearGradient id="limbGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3a3a3a" />
+      <stop offset="100%" stop-color="#0a0a0a" />
+    </linearGradient>
+
+    
+    <linearGradient id="limbRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.10" />
+    </linearGradient>
+
+    
+    <linearGradient id="antennaGrad" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#555555" />
+      <stop offset="55%" stop-color="#979797" />
+      <stop offset="100%" stop-color="#ffffff" />
+    </linearGradient>
+
+    <radialGradient id="tipGrad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="65%" stop-color="#b5b5b5" />
+      <stop offset="100%" stop-color="#555555" />
+    </radialGradient>
+
+    
+    <radialGradient id="gloss" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.62" />
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="mouthGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    
+    <radialGradient id="eyeGrad" cx="40%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#191919" />
+      <stop offset="65%" stop-color="#050505" />
+      <stop offset="100%" stop-color="#000000" />
+    </radialGradient>
+
+    <linearGradient id="eyeRim" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.08" />
+    </linearGradient>
+
+    
+    <radialGradient id="pupilGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55" />
+      <stop offset="55%" stop-color="#ffffff" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <radialGradient id="cheekGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  
+  <path d="M 52 23 C 48 13 42 9 39 7" stroke="url(#antennaGrad)" stroke-width="3.5" fill="none" stroke-linecap="round" />
+  <path d="M 68 23 C 72 13 78 9 81 7" stroke="url(#antennaGrad)" stroke-width="3.5" fill="none" stroke-linecap="round" />
+  <circle cx="39" cy="7" r="4" fill="url(#tipGrad)" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.6" />
+  <circle cx="81" cy="7" r="4" fill="url(#tipGrad)" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.6" />
+
+  
+  <rect x="49" y="86" width="8" height="22" rx="4" fill="url(#limbGrad)" stroke="url(#limbRim)" stroke-width="0.9" />
+  <rect x="63" y="86" width="8" height="22" rx="4" fill="url(#limbGrad)" stroke="url(#limbRim)" stroke-width="0.9" />
+
+  
+  <ellipse cx="22" cy="60" rx="12" ry="15" fill="url(#armGrad)" stroke="url(#limbRim)" stroke-width="1" />
+  <ellipse cx="98" cy="60" rx="12" ry="15" fill="url(#armGrad)" stroke="url(#limbRim)" stroke-width="1" />
+
+  
+  <circle cx="60" cy="55" r="40" fill="url(#bodyGrad)" stroke="url(#bodyRim)" stroke-width="1.2" />
+
+  
+  <ellipse cx="46" cy="37" rx="22" ry="15" fill="url(#gloss)" />
+
+  
+  <circle cx="46" cy="50" r="11" fill="url(#eyeGrad)" stroke="url(#eyeRim)" stroke-width="0.9" />
+  <circle cx="46" cy="50" r="7" fill="url(#pupilGlow)" />
+  <circle cx="46" cy="50" r="3.8" fill="#ffffff" />
+  <circle cx="42.2" cy="45.6" r="1.6" fill="#ffffff" opacity="0.55" />
+
+  
+  <circle cx="74" cy="50" r="11" fill="url(#eyeGrad)" stroke="url(#eyeRim)" stroke-width="0.9" />
+  <circle cx="74" cy="50" r="7" fill="url(#pupilGlow)" />
+  <circle cx="74" cy="50" r="3.8" fill="#ffffff" />
+  <circle cx="70.2" cy="45.6" r="1.6" fill="#ffffff" opacity="0.55" />
+
+  
+  <path d="M 44 70 A 26 26 0 0 0 76 70" stroke="url(#mouthGrad)" stroke-width="1.8" fill="none" stroke-linecap="round" />
+
+  
+  <circle cx="34" cy="62" r="5.5" fill="url(#cheekGlow)" />
+  <circle cx="86" cy="62" r="5.5" fill="url(#cheekGlow)" />
+</svg>

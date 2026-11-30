@@ -1,0 +1,44 @@
+/* ============================================================================
+ * Operon Design Tokens (docs/UI-PREFERANCES.md)
+ * Strict OLED Monochrome + Apple Liquid Glass Material System + Semantic Red
+ * ============================================================================ */
+
+:root {
+  /* Dark Mode Monochrome Tonal Scale */
+  --bg-canvas: #000000;
+  --bg-surface-1: #0a0a0a;
+  --bg-surface-2: #141414;
+  --bg-hover: #191919c2;
+
+  --text-primary: #ffffff;
+  --text-secondary: #979797;
+  --text-muted: #555555;
+  --accent-mono-bg: #ffffff;
+  --accent-mono-fg: #000000;
+
+  /* Danger & Sensitive Action Palette (Strict Semantic Red Only) */
+  --danger-base: #d70015;
+  --danger-glass: rgba(255, 59, 48, 0.14);
+  --danger-border: rgba(255, 59, 48, 0.45);
+
+  /* Dark Mode Liquid Glass Material */
+  --glass-bg: rgba(22, 22, 22, 0.62);
+  --glass-bg-elevated: rgba(34, 34, 34, 0.72);
+  --glass-blur: blur(28px) saturate(140%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.14);
+  --glass-specular-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.24);
+  --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+
+  /* Liquid Geometry */
+  --radius-pill: 9999px;
+  --radius-card: 20px;
+  --radius-panel: 24px;
+  --radius-badge: 10px;
+
+  /* Fluid Spring Motion */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+}

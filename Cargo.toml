@@ -1,0 +1,54 @@
+# ==============================================================================
+# Operon Root Cargo Workspace
+# ==============================================================================
+# This root manifest groups all shared Rust core crates and the Tauri app shell
+# into a single Cargo workspace so they share one `Cargo.lock`, one `target/`
+# build cache, and one centralized dependency version table.
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/operon-common",
+    "crates/operon-research",
+    "crates/operon-agent",
+    "crates/operon-rpc",
+    "apps/tauri/src-tauri",
+]
+
+# Shared package metadata inherited by every workspace member via `.workspace = true`
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+authors = ["Operon Contributors"]
+rust-version = "1.85"
+
+# Centralized dependency definitions used across all crates and Tauri.
+# Keeping versions here prevents version skew and duplicate compilation.
+[workspace.dependencies]
+# Internal workspace crates (acyclic dependency graph: common -> research/agent -> rpc)
+operon-common = { path = "crates/operon-common" }
+operon-research = { path = "crates/operon-research" }
+operon-agent = { path = "crates/operon-agent" }
+operon-rpc = { path = "crates/operon-rpc" }
+
+# Serialization & structured error handling
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+
+# Async runtime for the headless JSON-RPC daemon (`operon`) and Tauri commands
+tokio = { version = "1.44", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync"] }
+
+# Tauri v2 desktop + mobile shell crates
+tauri = { version = "2.5", features = [] }
+tauri-build = { version = "2.5", features = [] }
+
+# Size-optimized release profile shared across the `operon` daemon and Tauri
+# Desktop/Mobile builds (cuts unused code, symbols, and unwinding overhead).
+[profile.release]
+opt-level = "z"     # Optimize aggressively for smallest binary size
+lto = true          # Enable Link-Time Optimization across all workspace crates
+codegen-units = 1   # Compile as a single unit for maximum dead-code elimination
+panic = "abort"     # Drop stack-unwinding tables (smaller .so / .exe binaries)
+strip = true        # Strip debug symbols and symbol tables from release outputs

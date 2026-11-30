@@ -1,0 +1,71 @@
+/**
+ * Unit + integration tests for the VS Code extension host helpers.
+ */
+
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { DaemonClient, resolveDaemonBinary } from "../src/daemonClient.js";
+import { renderWebviewHtml } from "../src/webviewHtml.js";
+
+test("renderWebviewHtml rewrites relative assets and injects strict CSP", () => {
+  const sampleHtml = [
+    "<!DOCTYPE html><html><head>",
+    '<link rel="stylesheet" href="./css/tokens.css" />',
+    '</head><body><img src="./assets/logo.svg" />',
+    '<script type="module" src="./js/app.js"></script></body></html>',
+  ].join("");
+
+  const rendered = renderWebviewHtml(
+    sampleHtml,
+    "https://webview.vscode-cdn.net",
+    (rel) => `https://webview.vscode-cdn.net/ui/${rel}`,
+  );
+
+  assert.match(rendered, /Content-Security-Policy/);
+  assert.match(
+    rendered,
+    /href="https:\/\/webview\.vscode-cdn\.net\/ui\/css\/tokens\.css"/,
+  );
+  assert.match(
+    rendered,
+    /src="https:\/\/webview\.vscode-cdn\.net\/ui\/assets\/logo\.svg"/,
+  );
+  assert.match(
+    rendered,
+    /src="https:\/\/webview\.vscode-cdn\.net\/ui\/js\/app\.js"/,
+  );
+});
+
+test("DaemonClient completes live JSON-RPC 2.0 roundtrip against operon binary", async (t) => {
+  const extRoot = resolve(__dirname, "..", "..");
+  const binPath = resolveDaemonBinary(extRoot);
+  if (!existsSync(binPath)) {
+    t.skip(`Compiled operon binary not present at ${binPath}`);
+    return;
+  }
+
+  const client = new DaemonClient(binPath);
+  try {
+    const rawReply = await client.sendRaw(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "test.ping",
+        params: {},
+      }),
+    );
+
+    const parsed = JSON.parse(rawReply) as {
+      jsonrpc: string;
+      id: number;
+      error?: { code: number };
+    };
+    assert.equal(parsed.jsonrpc, "2.0");
+    assert.equal(parsed.id, 1);
+    assert.equal(parsed.error?.code, -32601);
+  } finally {
+    client.dispose();
+  }
+});
