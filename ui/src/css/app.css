@@ -16,7 +16,7 @@ body {
   min-height: 100%;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: var(--font-sans);
+  font-family: var(--ui-font);
   -webkit-font-smoothing: antialiased;
   line-height: 1.5;
 }

@@ -34,8 +34,8 @@ Operon/
 │   ├── tests/                      # Unit tests for host detection & RpcClient
 │   ├── src/                        # Authored UI source (checked into git)
 │   │   ├── index.html              # Single HTML entry point for all 4 surfaces
-│   │   ├── assets/                 # UI runtime SVGs (copied from root assets/logo.svg)
-│   │   ├── css/                    # tokens.css (Liquid Glass + monochrome/red) & app.css ([data-host] base rules)
+│   │   ├── assets/                 # UI runtime SVGs, icons, KaTeX, xterm, and bundled fonts
+│   │   ├── css/                    # app.css ([data-host] base rules) & shared/tokens.css (fonts, Liquid Glass, palette)
 │   │   └── ts/
 │   │       ├── app.ts              # Boot coordinator: detectHost -> initRpc -> mount feature modules
 │   │       └── shared/             # Core UI infrastructure only (host.ts, rpc.ts, types.ts)

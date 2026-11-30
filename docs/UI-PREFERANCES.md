@@ -25,6 +25,21 @@ Used **only** for destructive actions (delete session, revoke keys, clear memory
 * **Danger Glass Tint (`--danger-glass`):** rgba(255, 59, 48, 0.14)
 * **Danger Specular Border (`--danger-border`):** rgba(255, 59, 48, 0.45)
 
+## **Typography & Bundled Fonts (Zero System Fonts)**
+
+Operon bundles every font inside `ui/src/assets/fonts/` and never falls back to or depends on OS/system fonts. All fonts are imported via `@font-face` in [ui/src/css/shared/tokens.css](file:///d:/Operon/ui/src/css/shared/tokens.css) and switched via `<html>` attributes (`data-mono-font`, `data-assistant-font`, `data-ui-font`).
+
+| Token | Usage Scope | Default | User-Selectable Options | Font Assets Directory |
+| :--- | :--- | :--- | :--- | :--- |
+| `--mono-font` | All monospace text everywhere in the UI (code blocks, inline code, terminal, IDs, paths) | **KodeMono** | `KodeMono`, `JetBrains Mono`, `Fira Code` | `ui/src/assets/fonts/{KodeMono,JetBrains_Mono,Fira_Code}` |
+| `--assistant-font` | Assistant responses only | **Literata** | `Literata`, `Lora`, `Merriweather` | `ui/src/assets/fonts/{Literata,Lora,Merriweather}` |
+| `--ui-font` | All remaining UI chrome, labels, inputs, navigation, and settings | **OpenSans** | `OpenSans`, `Roboto`, `Inter` | `ui/src/assets/fonts/{OpenSans,Roboto,Inter}` |
+
+### Font Rules
+
+1. **No External or System Fonts:** Never reference `-apple-system`, `Segoe UI`, `system-ui`, `sans-serif`, `serif`, `monospace`, or external CDNs in CSS.
+2. **Strict Role Separation:** `--assistant-font` applies exclusively to assistant message bodies; `--mono-font` applies everywhere monospace rendering is needed; `--ui-font` governs all other interface elements.
+
 ## **Apple Liquid Glass Material System**
 
 Operon translates Apple's **Liquid Glass** aesthetic into pure, lightweight CSS without runtime shaders or heavy libraries—relying on multi-layered translucency, high-radius squircle geometry, backdrop saturation/blur, and crisp 1px specular rim lighting.

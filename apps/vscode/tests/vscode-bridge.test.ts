@@ -12,7 +12,7 @@ import { renderWebviewHtml } from "../src/webviewHtml.js";
 test("renderWebviewHtml rewrites relative assets and injects strict CSP", () => {
   const sampleHtml = [
     "<!DOCTYPE html><html><head>",
-    '<link rel="stylesheet" href="./css/tokens.css" />',
+    '<link rel="stylesheet" href="./css/shared/tokens.css" />',
     '</head><body><img src="./assets/logo.svg" />',
     '<script type="module" src="./js/app.js"></script></body></html>',
   ].join("");
@@ -24,9 +24,10 @@ test("renderWebviewHtml rewrites relative assets and injects strict CSP", () => 
   );
 
   assert.match(rendered, /Content-Security-Policy/);
+  assert.match(rendered, /font-src https:\/\/webview\.vscode-cdn\.net/);
   assert.match(
     rendered,
-    /href="https:\/\/webview\.vscode-cdn\.net\/ui\/css\/tokens\.css"/,
+    /href="https:\/\/webview\.vscode-cdn\.net\/ui\/css\/shared\/tokens\.css"/,
   );
   assert.match(
     rendered,

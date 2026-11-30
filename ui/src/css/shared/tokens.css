@@ -1,0 +1,207 @@
+/* ============================================================================
+ * Operon Design Tokens & Bundled Fonts (docs/UI-PREFERANCES.md)
+ * Strict OLED Monochrome + Apple Liquid Glass + Bundled-Only Typography
+ * ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+ * Bundled Mono Fonts (--mono-font): KodeMono (default), JetBrains Mono, Fira Code
+ * ---------------------------------------------------------------------------- */
+@font-face {
+  font-family: "Operon KodeMono";
+  src: url("../../assets/fonts/KodeMono/KodeMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon JetBrains Mono";
+  src: url("../../assets/fonts/JetBrains_Mono/JetBrainsMono-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon JetBrains Mono";
+  src: url("../../assets/fonts/JetBrains_Mono/JetBrainsMono-Italic-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 800;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Fira Code";
+  src: url("../../assets/fonts/Fira_Code/FiraCode-VariableFont_wght.ttf") format("truetype");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ----------------------------------------------------------------------------
+ * Bundled Assistant Fonts (--assistant-font): Literata (default), Lora, Merriweather
+ * ---------------------------------------------------------------------------- */
+@font-face {
+  font-family: "Operon Literata";
+  src: url("../../assets/fonts/Literata/Literata-VariableFont.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Literata";
+  src: url("../../assets/fonts/Literata/Literata-Italic-VariableFont_opsz,wght.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Lora";
+  src: url("../../assets/fonts/Lora/Lora-VariableFont_wght.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Lora";
+  src: url("../../assets/fonts/Lora/Lora-Italic-VariableFont_wght.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Merriweather";
+  src: url("../../assets/fonts/Merriweather/Merriweather-VariableFont_opsz,wdth,wght.ttf") format("truetype");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Merriweather";
+  src: url("../../assets/fonts/Merriweather/Merriweather-Italic-VariableFont_opsz,wdth,wght.ttf") format("truetype");
+  font-weight: 300 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* ----------------------------------------------------------------------------
+ * Bundled UI Fonts (--ui-font): OpenSans (default), Roboto, Inter
+ * ---------------------------------------------------------------------------- */
+@font-face {
+  font-family: "Operon OpenSans";
+  src: url("../../assets/fonts/OpenSans/OpenSans-VariableFont_wdth,wght.ttf") format("truetype");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon OpenSans";
+  src: url("../../assets/fonts/OpenSans/OpenSans-Italic-VariableFont_wdth,wght.ttf") format("truetype");
+  font-weight: 300 800;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Roboto";
+  src: url("../../assets/fonts/Roboto/Roboto-VariableFont_wdth,wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Roboto";
+  src: url("../../assets/fonts/Roboto/Roboto-Italic-VariableFont_wdth,wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Inter";
+  src: url("../../assets/fonts/Inter/Inter-VariableFont_opsz,wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Operon Inter";
+  src: url("../../assets/fonts/Inter/Inter-Italic-VariableFont_opsz,wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  /* Dark Mode Monochrome Tonal Scale */
+  --bg-canvas: #000000;
+  --bg-surface-1: #0a0a0a;
+  --bg-surface-2: #141414;
+  --bg-hover: #191919c2;
+
+  --text-primary: #ffffff;
+  --text-secondary: #979797;
+  --text-muted: #555555;
+  --accent-mono-bg: #ffffff;
+  --accent-mono-fg: #000000;
+
+  /* Danger & Sensitive Action Palette (Strict Semantic Red Only) */
+  --danger-base: #d70015;
+  --danger-glass: rgba(255, 59, 48, 0.14);
+  --danger-border: rgba(255, 59, 48, 0.45);
+
+  /* Dark Mode Liquid Glass Material */
+  --glass-bg: rgba(22, 22, 22, 0.62);
+  --glass-bg-elevated: rgba(34, 34, 34, 0.72);
+  --glass-blur: blur(28px) saturate(140%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.14);
+  --glass-specular-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.24);
+  --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+
+  /* Liquid Geometry */
+  --radius-pill: 9999px;
+  --radius-card: 20px;
+  --radius-panel: 24px;
+  --radius-badge: 10px;
+
+  /* Fluid Spring Motion */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Bundled Typography Defaults (zero system fallbacks) */
+  --mono-font: "Operon KodeMono";
+  --assistant-font: "Operon Literata";
+  --ui-font: "Operon OpenSans";
+}
+
+/* Switchable Font Overrides driven by <html data-*-font="..."> */
+html[data-mono-font="jetbrains-mono"] {
+  --mono-font: "Operon JetBrains Mono";
+}
+
+html[data-mono-font="fira-code"] {
+  --mono-font: "Operon Fira Code";
+}
+
+html[data-assistant-font="lora"] {
+  --assistant-font: "Operon Lora";
+}
+
+html[data-assistant-font="merriweather"] {
+  --assistant-font: "Operon Merriweather";
+}
+
+html[data-ui-font="roboto"] {
+  --ui-font: "Operon Roboto";
+}
+
+html[data-ui-font="inter"] {
+  --ui-font: "Operon Inter";
+}

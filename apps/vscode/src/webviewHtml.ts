@@ -12,7 +12,7 @@ export function renderWebviewHtml(
   cspSource: string,
   resolveAssetUri: (relativePath: string) => string,
 ): string {
-  const cspTag = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${cspSource} data:; style-src ${cspSource}; script-src ${cspSource};" />`;
+  const cspTag = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${cspSource} data:; font-src ${cspSource}; style-src ${cspSource}; script-src ${cspSource};" />`;
 
   // Rewrite href="./..." and src="./..." to Webview-safe URIs while preserving HTML structure.
   const rewritten = rawHtml.replace(
