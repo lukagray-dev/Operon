@@ -1,4 +1,4 @@
 //! Operon Research crate.
 //!
-//! Intended for Plain Web Search, the grounded `web_search` + `web_fetch`
-//! AI Research pipeline, and standard conversational chat.
+//! Grounded `web_search` + `web_fetch` AI Research synthesis pipeline,
+//! kept isolated from autonomous OS and filesystem tools.

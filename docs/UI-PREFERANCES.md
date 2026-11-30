@@ -67,5 +67,5 @@ Operon translates Apple's **Liquid Glass** aesthetic into pure, lightweight CSS 
 ### Liquid Glass Rules
 
 1. **Specular Rim Highlights:** Every glass container carries a subtle `1px` translucent border plus an inner top highlight (`--glass-specular-top`) to mimic light refracting off curved glass edges.
-2. **Organic Pill & Squircle Shapes:** Primary search inputs, floating mode pills, and action buttons use generous rounded corners (`20px–24px` for cards/drawers, `9999px` for pills and search bars).
+2. **Organic Pill & Squircle Shapes:** Primary research/prompt inputs, floating mode pills, and action buttons use generous rounded corners (`20px–24px` for cards/drawers, `9999px` for pills and input bars).
 3. **Fluid Spring Motion:** Transitions (drawer slides, pill toggles, card expansions) use crisp cubic-bezier physics (`transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;`).

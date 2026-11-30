@@ -21,7 +21,7 @@ Operon/
 │
 ├── crates/                         # Shared Rust engine & daemon (no UI or host-shell code)
 │   ├── operon-common/              # Foundation crate: shared types, ~/.operon/ store, OAuth/Drive sync, LLM clients
-│   ├── operon-research/            # Plain Web Search, web_search/web_fetch AI Research pipeline & standard Chat
+│   ├── operon-research/            # Grounded web_search/web_fetch AI Research synthesis pipeline
 │   ├── operon-agent/               # Operon Work autonomous agent (tools, SOUL.md/MEMORY.md, MCP, cron, channels)
 │   └── operon-rpc/                 # Unified JSON-RPC 2.0 router lib (`src/lib.rs`) + `operon` daemon (`src/bin/operon.rs`)
 │
@@ -104,7 +104,7 @@ Operon/
 ```
 
 * **`operon-common`:** Holds shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/profile.json`, `index.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, and BYOK LLM provider clients.
-* **`operon-research`:** Implements Plain Web Search, the grounded `web_search` + `web_fetch` AI Research synthesis pipeline, and standard Chat—isolated from autonomous OS/shell execution.
+* **`operon-research`:** Implements the grounded `web_search` + `web_fetch` AI Research synthesis pipeline—isolated from autonomous OS/shell execution.
 * **`operon-agent`:** Implements the `Operon Work` runtime (autonomous filesystem/shell tools, `SOUL.md` / `MEMORY.md` memory, MCP server client, scheduled heartbeats/cron, and messaging channels).
 * **`operon-rpc`:** Exposes the unified JSON-RPC 2.0 router as a library (`src/lib.rs`, compiled directly into `apps/tauri/src-tauri` for Mobile IPC) and provides the lightweight `operon` daemon binary (`src/bin/operon.rs` for `--stdio` and Chrome `--native-messaging`).
 
