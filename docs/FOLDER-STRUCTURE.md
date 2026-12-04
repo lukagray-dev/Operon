@@ -79,7 +79,8 @@ Operon/
 │   ├── UI-PREFERANCES.md
 │   ├── PERMISSION-and-TOOLS.md
 │   ├── STORAGE-WORKSPACE-AND-MEMORY.md
-│   └── SYSTEM-PROMPT-AND-SESSIONS.md
+│   ├── SYSTEM-PROMPT-AND-SESSIONS.md
+│   └── TOOLS-AND-RESEARCH.md
 ├── scripts/                        # Cross-surface build, Desktop/Mobile/Chrome runners & Native Messaging setup
 │   ├── build-all.mjs
 │   ├── tauri-prepare.mjs

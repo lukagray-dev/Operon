@@ -7,7 +7,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
 ## Core Security Principles
 
 1. **Master Kill Switch (`tools_enabled`):** Each profile (`owner` and `guest`) has a top-level `tools_enabled` boolean. When `false`, all agentic tool execution is disabled for that profile and the agent operates strictly in text-only conversation mode (except the built-in `ask_question` clarification prompt).
-2. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_files`, `edit_files`, `create_files`, `delete_files`, `grep_search`, `glob_search`, `list_dir`) is strictly confined to paths explicitly listed in that profile's `allowed_directories`. Guest sessions fail closed immediately on out-of-bounds paths, whereas Owner sessions trigger an interactive out-of-bounds directory approval prompt.
+2. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`) is strictly confined to paths explicitly listed in that profile's `allowed_directories` (plus implicit access to the active session's own bundle directory). Guest sessions fail closed immediately on out-of-bounds paths, whereas Owner sessions trigger an interactive out-of-bounds directory approval prompt.
 3. **Three-State Decision Engine:** Every tool and MCP server resolves to one of three deterministic states:
    * `"allow"` — Executes immediately without user interruption.
    * `"ask"` — Pauses execution and dispatches a human-in-the-loop approval prompt to the **Owner**.
@@ -38,12 +38,12 @@ This document defines the canonical security, directory sandboxing, and tool exe
       "fs_tools": {
         "mode": "custom",
         "read_files": "allow",
-        "edit_files": "ask",
-        "create_files": "allow",
-        "delete_files": "ask",
+        "write_file": "allow",
+        "edit_file": "ask",
         "grep_search": "allow",
         "glob_search": "allow",
-        "list_dir": "ask"
+        "list_dir": "ask",
+        "view_media": "allow"
       },
 
       # Tools that don't depend on a directory path (defaults to `ask_all` for owner)
@@ -51,10 +51,11 @@ This document defines the canonical security, directory sandboxing, and tool exe
         "mode": "custom",
         "web_search": "allow",
         "web_fetch": "allow",
-        "shell_command": "ask",
+        "run_command": "ask",
         "subagent": "allow",
         "memory_search": "allow",
         "memory_read": "allow",
+        "memory_write": "allow",
         "memory_edit": "ask",
         "memory_list": "allow",
         "memory_delete": "deny"
@@ -90,12 +91,12 @@ This document defines the canonical security, directory sandboxing, and tool exe
       "fs_tools": {
         "mode": "custom",
         "read_files": "allow",
-        "edit_files": "deny",
-        "create_files": "deny",
-        "delete_files": "deny",
+        "write_file": "deny",
+        "edit_file": "deny",
         "grep_search": "allow",
         "glob_search": "allow",
-        "list_dir": "allow"
+        "list_dir": "allow",
+        "view_media": "deny"
       },
 
       # Tools that don't depend on a directory path (defaults to `deny_all` for guest)
@@ -103,10 +104,11 @@ This document defines the canonical security, directory sandboxing, and tool exe
         "mode": "custom",
         "web_search": "allow",
         "web_fetch": "allow",
-        "shell_command": "deny",
+        "run_command": "deny",
         "subagent": "deny",
         "memory_search": "deny",
         "memory_read": "deny",
+        "memory_write": "deny",
         "memory_edit": "deny",
         "memory_list": "deny",
         "memory_delete": "deny"
@@ -211,23 +213,23 @@ When an Owner session invokes an `fs_tool` on a path outside `profiles.owner.all
 
 ### Filesystem Tools (`fs_tools`)
 
-Controls local file and directory operations within `allowed_directories` (and blocks access to `~/.operon/memory/` unless explicitly allowlisted):
+Controls local file and directory operations within `allowed_directories` (and blocks access to `~/.operon/memory/` unless explicitly allowlisted; see `docs/TOOLS-AND-RESEARCH.md` for full schemas):
 
-* `read_files` — Read file contents.
-* `edit_files` — Modify or patch existing files.
-* `create_files` — Create new files.
-* `delete_files` — Delete files or directories.
-* `grep_search` — Search file contents using text or regex patterns.
-* `glob_search` — Find files matching filename patterns.
-* `list_dir` — List directory contents.
+* `read_files` — Read UTF-8 file contents (with `#start-end` range support).
+* `write_file` — Atomically create, overwrite, or append full files.
+* `edit_file` — Atomically apply surgical `old_string` $\rightarrow$ `new_string` edits to existing files.
+* `grep_search` — Search file contents using Rust regex patterns.
+* `glob_search` — Find files matching filename glob patterns.
+* `list_dir` — List directory contents with type tags and sizes.
+* `view_media` — Load supported image or video files into multimodal visual context.
 
 ### Global Tools (`global_tools`)
 
 Tools that do not depend on a local workspace directory path:
 
 * `web_search` / `web_fetch` — Grounded internet queries and webpage retrieval.
-* `shell_command` — Terminal command execution on the host OS.
-* `memory_search` / `memory_read` / `memory_edit` / `memory_list` / `memory_delete` — Role-isolated operations strictly scoped to `~/.operon/memory/owner/` (for Owner sessions) or `~/.operon/memory/guest/` (for Guest sessions).
+* `run_command` — Non-interactive shell command execution on the host OS (including file deletion via `rm` / `del`).
+* `memory_search` / `memory_read` / `memory_write` / `memory_edit` / `memory_list` / `memory_delete` — Role-isolated operations strictly scoped to `~/.operon/memory/owner/` (for Owner sessions) or `~/.operon/memory/guest/` (for Guest sessions).
 * `subagent` — Spawns an isolated worker agent on a separate thread (`<subagent-session-id>.json` inside the active session bundle) to handle delegated subtasks. Inherits the parent session's security context (`owner` or `guest`), enforcing the exact same `PermissionEvaluator` rules, `allowed_directories`, and approval routing as the spawning agent.
 
 ### MCP (`mcp_tools`)
@@ -254,4 +256,4 @@ In accordance with `docs/UI-PREFERANCES.md`, the **Permissions** panel in Settin
   * `"allow"` — Monochrome active pill (`#FFFFFF` background, `#000000` text).
   * `"ask"` — Translucent glass highlight indicating interactive owner confirmation.
   * `"deny"` — Semantic Crimson Red tint (`--danger-glass` fill with `--danger-border`).
-* **High-Risk Guardrail Warnings:** Enabling `tools_enabled: true` on `guest` or setting `shell_command`, `delete_files`, or destructive MCP tools to `"allow"` renders a Crimson Red (`--danger-base: #D70015`) warning banner alerting the Owner to host-machine exposure.
+* **High-Risk Guardrail Warnings:** Enabling `tools_enabled: true` on `guest` or setting `run_command`, `write_file`, `edit_file`, or destructive MCP tools to `"allow"` renders a Crimson Red (`--danger-base: #D70015`) warning banner alerting the Owner to host-machine exposure.

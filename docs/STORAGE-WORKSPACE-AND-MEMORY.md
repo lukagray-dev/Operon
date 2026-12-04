@@ -20,7 +20,7 @@ All Operon configuration, persistent memory, default workspace files, and sessio
 │   ├── owner/                                      # Isolated persistent memory store for Owner sessions (`memory_*` tools only)
 │   │   ├── SOUL.md                                 # Owner-facing agent persona, tone, and behavioral rules
 │   │   ├── MEMORY.md                               # Core cross-session persistent facts & preferences for Owner
-│   │   └── <topic>.md                              # Arbitrary topic/daily Markdown notes created via `memory_edit`
+│   │   └── <topic>.md                              # Arbitrary topic/daily Markdown notes created via `memory_write` / `memory_edit`
 │   └── guest/                                      # Isolated persistent memory store for Guest sessions (`memory_*` tools only)
 │       ├── SOUL.md                                 # Guest-facing agent persona, boundaries, and public assistant rules
 │       ├── MEMORY.md                               # Cross-session persistent facts safe for external Guest interactions
@@ -76,7 +76,7 @@ When `operon-common` initializes `~/.operon/` on first launch (or when any requi
 4. **Default Memory Templates:** Bootstraps starter `SOUL.md` and `MEMORY.md` files inside **both** `memory/owner/` and `memory/guest/` if missing:
    * `memory/owner/SOUL.md` — Defines the direct, capable personal assistant persona for the Owner.
    * `memory/guest/SOUL.md` — Defines a polite, boundary-respecting public/client-facing persona for external contacts.
-   * `memory/owner/MEMORY.md` & `memory/guest/MEMORY.md` — Initialized with clean Markdown headers ready for `memory_edit`.
+   * `memory/owner/MEMORY.md` & `memory/guest/MEMORY.md` — Initialized with clean Markdown headers ready for `memory_write` and `memory_edit`.
 
 ## **Configuration Schemas (`~/.operon/config/` & `index.json`)**
 
@@ -341,7 +341,7 @@ As specified in **Step 2 (`Directory Boundary Check`)** of `docs/PERMISSION-and-
 
 ## **Persistent Memory Architecture (`~/.operon/memory/`)**
 
-Memory is strictly partitioned into `memory/owner/` and `memory/guest/` and accessed exclusively through dedicated `memory_*` tools (`memory_search`, `memory_read`, `memory_edit`, `memory_list`, `memory_delete`).
+Memory is strictly partitioned into `memory/owner/` and `memory/guest/` and accessed exclusively through dedicated `memory_*` tools (`memory_search`, `memory_read`, `memory_write`, `memory_edit`, `memory_list`, `memory_delete`).
 
 ### Isolation & Tool Enforcement
 
@@ -349,14 +349,14 @@ Memory is strictly partitioned into `memory/owner/` and `memory/guest/` and acce
   * When `session.role == "owner"`, all `memory_*` tools resolve relative paths strictly against `~/.operon/memory/owner/`.
   * When `session.role == "guest"`, all `memory_*` tools resolve relative paths strictly against `~/.operon/memory/guest/`.
 * **Path Traversal Prevention:** `operon-agent` canonicalizes every `memory_*` target path and verifies `canonical_target.starts_with(role_memory_root)`. Any `..` escape attempt is rejected immediately.
-* **Filesystem Tool Isolation:** Standard `fs_tools` (`read_files`, `edit_files`, `grep_search`, etc.) are **blocked from accessing `~/.operon/memory/`** unless the Owner explicitly adds `~/.operon/memory` to `allowed_directories`. This prevents prompt-injected workspace files or guest sessions from reading or tampering with `SOUL.md` or `MEMORY.md` via filesystem tools.
+* **Filesystem Tool Isolation:** Standard `fs_tools` (`read_files`, `write_file`, `edit_file`, `grep_search`, `view_media`, etc.) are **blocked from accessing `~/.operon/memory/`** unless the Owner explicitly adds `~/.operon/memory` to `allowed_directories`. This prevents prompt-injected workspace files or guest sessions from reading or tampering with `SOUL.md` or `MEMORY.md` via filesystem tools.
 
 ### Shared Grep Engine for `memory_search`
 
 Rather than maintaining a separate indexing or SQLite engine, `memory_search` reuses Operon's internal pure-Rust **`grep_search` engine** directly, scoped strictly to `role_memory_root` (`~/.operon/memory/owner/` or `~/.operon/memory/guest/`):
 
 1. Accepts the same text or regex query pattern and case-sensitivity options as `grep_search`.
-2. Scans all `*.md` files inside the active role's memory directory and returns matching file paths (relative to the role memory root), line numbers, and surrounding context lines so the agent can follow up with `memory_read` or `memory_edit`.
+2. Scans all `*.md` files inside the active role's memory directory and returns matching file paths (relative to the role memory root), line numbers, and surrounding context lines so the agent can follow up with `memory_read`, `memory_write`, or `memory_edit`.
 
 ## **Session Bundles (`~/.operon/sessions/`)**
 

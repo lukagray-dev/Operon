@@ -202,12 +202,19 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
         "name": "ask_question",
         "source": "builtin",
         "permission": "allow",
-        "description": "Ask the user a structured clarification question.",
+        "description": "Pause execution and ask the user a structured clarification question when requirements are ambiguous, destructive, or have multiple valid approaches. Provide 2–5 concise, distinct `options` whenever possible (do NOT include an \"Other\" item in `options`—the UI automatically adds a free-text \"Other (type your answer)\" input at the bottom). Always available in both Work and AI Research modes.",
         "input_schema": {
           "type": "object",
           "properties": {
-            "question": { "type": "string" },
-            "options": { "type": "array", "items": { "type": "string" } }
+            "question": {
+              "type": "string",
+              "description": "Clear, concise question for the user."
+            },
+            "options": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Optional list of 2–5 distinct choices (omit 'Other'; the UI appends a free-text 'Other' input automatically)."
+            }
           },
           "required": ["question"]
         }
@@ -216,11 +223,16 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
         "name": "read_files",
         "source": "builtin",
         "permission": "allow",
-        "description": "Read file contents within allowed directories.",
+        "description": "Read the contents of one or more UTF-8 text files in a single call. Supports targeted line-range suffixes (`path#1-25` for lines 1–25, `path#45-EOF` for line 45 to end of file, or `path` with no `#` to read from line 1). Always prefer batching multiple files into a single `read_files` call instead of calling `read_files` repeatedly one file at a time. Automatically rejects binary files and caps full-file reads at 1,000 lines—use `#start-end` suffixes to inspect large files efficiently.",
         "input_schema": {
           "type": "object",
           "properties": {
-            "paths": { "type": "array", "items": { "type": "string" } }
+            "paths": {
+              "type": "array",
+              "items": { "type": "string" },
+              "minItems": 1,
+              "description": "One or more relative or absolute file paths, optionally suffixed with #<start>-<end> or #<start>-EOF (1-indexed, inclusive). Pass all files needed for the current step together in one array."
+            }
           },
           "required": ["paths"]
         }
@@ -322,7 +334,7 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
           "name": "read_files",
           "is_error": false,
           "duration_ms": 14,
-          "content": "[package]\nname = \"operon-common\"\nversion = \"0.1.0\"\n..."
+          "content": "=== D:\\Operon\\crates\\operon-common\\Cargo.toml | Line 1 to 54 ===\n[package]\nname = \"operon-common\"\nversion = \"0.1.0\"\n..."
         }
       ]
     }
@@ -369,10 +381,21 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
         "name": "web_search",
         "source": "builtin",
         "permission": "allow",
-        "description": "Search the live web and return ranked results with numbered source indices.",
+        "description": "Search the live web via DuckDuckGo (zero API key required) and return ranked results with titles, URLs, and snippets. Use focused, high-signal search queries. In AI Research mode, results are automatically registered into the session source list with `[1]`, `[2]` indices that you can cite inline as `[[1]]`, `[[2]]` or inspect deeply with `web_fetch`.",
         "input_schema": {
           "type": "object",
-          "properties": { "query": { "type": "string" } },
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Search query string."
+            },
+            "max_results": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 15,
+              "description": "Maximum number of search results to return (defaults to 8 if omitted, ceiling 15)."
+            }
+          },
           "required": ["query"]
         }
       },
@@ -380,10 +403,21 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
         "name": "web_fetch",
         "source": "builtin",
         "permission": "allow",
-        "description": "Fetch and extract clean readable Markdown from a URL for deep verification.",
+        "description": "Fetch an HTTP or HTTPS URL and extract its main readable content as clean Markdown (stripping navigation bars, ads, scripts, and boilerplate). Use this after `web_search` or on user-provided URLs to verify primary documentation, specifications, or articles in full.",
         "input_schema": {
           "type": "object",
-          "properties": { "url": { "type": "string" } },
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "HTTP or HTTPS URL to fetch."
+            },
+            "max_chars": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 50000,
+              "description": "Maximum Markdown characters to return (defaults to 15,000 if omitted, max 50,000)."
+            }
+          },
           "required": ["url"]
         }
       },
@@ -391,12 +425,19 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
         "name": "ask_question",
         "source": "builtin",
         "permission": "allow",
-        "description": "Ask the user a structured clarification question.",
+        "description": "Pause execution and ask the user a structured clarification question when requirements are ambiguous, destructive, or have multiple valid approaches. Provide 2–5 concise, distinct `options` whenever possible (do NOT include an \"Other\" item in `options`—the UI automatically adds a free-text \"Other (type your answer)\" input at the bottom). Always available in both Work and AI Research modes.",
         "input_schema": {
           "type": "object",
           "properties": {
-            "question": { "type": "string" },
-            "options": { "type": "array", "items": { "type": "string" } }
+            "question": {
+              "type": "string",
+              "description": "Clear, concise question for the user."
+            },
+            "options": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Optional list of 2–5 distinct choices (omit 'Other'; the UI appends a free-text 'Other' input automatically)."
+            }
           },
           "required": ["question"]
         }
@@ -483,7 +524,7 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
           "is_error": false,
           "duration_ms": 620,
           "assigned_source_indices": [1, 2],
-          "content": "[1] Inter-Process Communication | Tauri v2 (https://v2.tauri.app/concept/inter-process-communication/)\n...\n[2] Android WebView IPC latency measurements (https://github.com/tauri-apps/tauri/discussions/9812)\n..."
+          "content": "=== Web Search: \"Tauri v2 Android IPC latency benchmark\" (2 results) ===\n[1] Inter-Process Communication | Tauri v2\nURL: https://v2.tauri.app/concept/inter-process-communication/\nSnippet: Tauri uses asynchronous message passing between the WebView frontend and the Rust core...\n\n[2] Android WebView IPC latency measurements in Tauri 2.0\nURL: https://github.com/tauri-apps/tauri/discussions/9812\nSnippet: Round-trip invoke() latency on Android System WebView averages 0.4ms for JSON payloads..."
         }
       ]
     },
@@ -589,7 +630,7 @@ Users can roll back a conversation to any prior user prompt (to edit and resend)
 3. **Sidecar & Source Cleanup:**
    * **Orphaned Media & Subagents:** Any `<media-id>.media` or `<subagent-session-id>.json` inside the session directory that is no longer referenced by any surviving message in `session.messages` is deleted from the session bundle.
    * **Research `sources` Pruning (`res_<ULID>`):** In AI Research sessions, any entry in `session.sources` whose `index` was only assigned by a truncated `web_search` `tool_result` is removed so the **Sources** drawer reflects only surviving turns.
-   * **Filesystem Caveat:** If `PLAN.md` or `SUMMARY.md` has no surviving `create_files` / `edit_files` tool call prior to the rollback cutoff (meaning it was first created in the truncated suffix), rollback deletes it from the session bundle; otherwise, rollback does **not** revert prior on-disk edits to `PLAN.md` / `SUMMARY.md`, external workspace file mutations, or already-executed shell commands.
+   * **Filesystem Caveat:** If `PLAN.md` or `SUMMARY.md` has no surviving `write_file` / `edit_file` tool call targeting it prior to the rollback cutoff (meaning it was first created in the truncated suffix), rollback deletes it from the session bundle; otherwise, rollback does **not** revert prior on-disk edits to `PLAN.md` / `SUMMARY.md`, external workspace file mutations, or already-executed shell commands.
 4. **Atomic Persist & Index Sync:**
    * `operon-agent` writes the updated `<session-id>.json` atomically (`.tmp-<uuid>` $\rightarrow$ `sync_all()` $\rightarrow$ `rename`) and updates `message_count`, `updated_at`, and `content_hash` in `~/.operon/index.json`.
 
