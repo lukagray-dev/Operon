@@ -1,19 +1,21 @@
-# Operon Permission & Tools Maping
+# Operon Permission & Tools Mapping
 
-This document defines the canonical security, directory sandboxing, and tool execution policy for **Operon**, persisted locally at `~/.operon/permissions.json` and synchronized across devices via the user's hidden Google Drive `appDataFolder`[cite: 2].
+This document defines the canonical security, directory sandboxing, and tool execution policy for **Operon's agentic Work and Channel workflows (`crates/operon-agent`)**, persisted locally at `~/.operon/config/permissions.json` and synchronized across devices via the user's hidden Google Drive `appDataFolder` (see `docs/STORAGE-WORKSPACE-AND-MEMORY.md`).
 
-## **Core Security Principles**
+> **Scope Note (AI Research Isolation):** `permissions.json` and `PermissionEvaluator` govern `Operon Work` and messaging channel sessions (`mode == "work"`), **not** `Operon AI Research` (`mode == "research"` in `crates/operon-research`), which operates outside `permissions.json` and unconditionally loads `web_search`, `web_fetch`, and `ask_question` with `"permission": "allow"`.
 
-1. **Master Kill Switch (`tools_enabled`):** Each profile (`owner` and `guest`) has a top-level `tools_enabled` boolean. When `false`, all tool execution is disabled for that profile and the agent operates strictly in text-only conversation mode.
-2. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_files`, `edit_files`, `create_files`, `delete_files`, `grep_search`, `glob_search`, `list_dir`) is strictly confined to paths explicitly listed in that profile's `allowed_directories`.
+## Core Security Principles
+
+1. **Master Kill Switch (`tools_enabled`):** Each profile (`owner` and `guest`) has a top-level `tools_enabled` boolean. When `false`, all agentic tool execution is disabled for that profile and the agent operates strictly in text-only conversation mode (except the built-in `ask_question` clarification prompt).
+2. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_files`, `edit_files`, `create_files`, `delete_files`, `grep_search`, `glob_search`, `list_dir`) is strictly confined to paths explicitly listed in that profile's `allowed_directories`. Guest sessions fail closed immediately on out-of-bounds paths, whereas Owner sessions trigger an interactive out-of-bounds directory approval prompt.
 3. **Three-State Decision Engine:** Every tool and MCP server resolves to one of three deterministic states:
-   - `"allow"` — Executes immediately without user interruption.
-   - `"ask"` — Pauses execution and dispatches a human-in-the-loop approval prompt to the **Owner**.
-   - `"deny"` — Immediately blocks execution and returns a structured policy-denial message to the LLM.
+   * `"allow"` — Executes immediately without user interruption.
+   * `"ask"` — Pauses execution and dispatches a human-in-the-loop approval prompt to the **Owner**.
+   * `"deny"` — Immediately blocks execution and returns a structured policy-denial message to the LLM.
 
-## **Canonical Schema (`~/.operon/permissions.json`)**
+## Canonical Schema (`~/.operon/config/permissions.json`)
 
-> **Implementation Note:** The `#` comments below are included for documentation clarity. On disk, `~/.operon/permissions.json` is stored as standard comment-free JSON for `serde_json` parsing in `operon-common`[cite: 1, 2].
+**Implementation Note:** The `#` comments below are included for documentation clarity. On disk, `~/.operon/config/permissions.json` is stored as standard comment-free JSON for `serde_json` parsing in `operon-common`.
 
 ```json
 {
@@ -21,11 +23,13 @@ This document defines the canonical security, directory sandboxing, and tool exe
   "profiles": {
     "owner": {
       # Owner's tool access is controllable from Settings.
-      # Only when "true" can the agent invoke tools during Owner sessions; when "false", it acts as pure chat.
+      # Only when `true` can the agent invoke tools during Owner sessions; when `false`, it acts as pure chat.
       "tools_enabled": true,
 
       # Directories that `operon-agent` is allowed to read/modify when the Owner is messaging.
+      # Pre-populated with `~/.operon/workspace` on first boot; grows when Owner selects "Allow & Add to Allowlist".
       "allowed_directories": [
+        "~/.operon/workspace",
         "D:\\Project X",
         "~/books/example"
       ],
@@ -36,6 +40,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
         "read_files": "allow",
         "edit_files": "ask",
         "create_files": "allow",
+        "delete_files": "ask",
         "grep_search": "allow",
         "glob_search": "allow",
         "list_dir": "ask"
@@ -55,7 +60,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
         "memory_delete": "deny"
       },
 
-      # Per-server MCP tool permissions (each newly connected server defaults to `ask_all` for owner)
+      # Per-server MCP tool permissions (each newly connected server in `config/mcp.json` defaults to `ask_all` for owner)
       "mcp_tools": {
         "servers": {
           "mcp_github": {
@@ -74,14 +79,12 @@ This document defines the canonical security, directory sandboxing, and tool exe
     },
 
     "guest": {
-      # "false" by default so external WhatsApp/Telegram senders cannot trigger local tools.
+      # `false` by default so external WhatsApp/Telegram senders cannot trigger local tools.
       # The Owner can enable this in Settings if they want external guests/clients to use specific tools.
       "tools_enabled": false,
 
-      # Directories `operon-agent` may touch when a Guest is messaging (controlled by Owner in Settings).
-      "allowed_directories": [
-        "~/project/example"
-      ],
+      # Directories `operon-agent` may touch when a Guest is messaging (empty `[]` by default; controlled by Owner in Settings).
+      "allowed_directories": [],
 
       # Tools that depend on a directory path (defaults to `deny_all` for guest)
       "fs_tools": {
@@ -89,6 +92,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
         "read_files": "allow",
         "edit_files": "deny",
         "create_files": "deny",
+        "delete_files": "deny",
         "grep_search": "allow",
         "glob_search": "allow",
         "list_dir": "allow"
@@ -108,7 +112,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
         "memory_delete": "deny"
       },
 
-      # Per-server MCP tool permissions (each newly connected server defaults to `deny_all` for guest)
+      # Per-server MCP tool permissions (each newly connected server in `config/mcp.json` defaults to `deny_all` for guest)
       "mcp_tools": {
         "servers": {
           "mcp_github": {
@@ -127,22 +131,22 @@ This document defines the canonical security, directory sandboxing, and tool exe
     }
   }
 }
-
 ```
 
-## **Permission Categories**
+## Permission Categories
 
 ### Master Toggle (`tools_enabled`)
 
-- **`profiles.owner.tools_enabled`** *(Default: `true`)*: Controls whether `operon-agent` can invoke any tool during Owner sessions. Toggling this to `false` in Settings turns Operon Work into a pure conversational assistant without losing saved per-tool preferences.
-- **`profiles.guest.tools_enabled`** *(Default: `false`)*: Locked off by default so external WhatsApp/Telegram contacts cannot trigger local tools until the Owner explicitly enables Guest Tool Access in Settings.
+* **`profiles.owner.tools_enabled`** *(Default: `true`)*: Controls whether `operon-agent` can invoke any tool during Owner sessions. Toggling this to `false` in Settings turns Operon Work into a pure conversational assistant without losing saved per-tool preferences.
+* **`profiles.guest.tools_enabled`** *(Default: `false`)*: Locked off by default so external WhatsApp/Telegram contacts cannot trigger local tools until the Owner explicitly enables Guest Tool Access in Settings.
 
 ### Directory Allowlist (`allowed_directories`)
 
-- **Owner Allowlist:** `profiles.owner.allowed_directories` defines the root folders `operon-agent` can touch when the **Owner** is messaging.
-- **Guest Allowlist:** `profiles.guest.allowed_directories` defines the root folders `operon-agent` can touch when a **Guest** is messaging.
+* **Owner Allowlist:** `profiles.owner.allowed_directories` defines the root folders `operon-agent` can touch when the **Owner** is messaging. Initialized with `["~/.operon/workspace"]` on first boot and updated whenever the Owner chooses **Allow & Add to Allowlist** on an out-of-bounds directory prompt or changes in settings.
+* **Guest Allowlist:** `profiles.guest.allowed_directories` defines the root folders `operon-agent` can touch when a **Guest** is messaging. Initialized as `[]` by default and paired with `workspace.guest_default_dir` in `config/config.json`.
+* **Cross-OS Sync Resilience:** Because `config/permissions.json` syncs across Windows, macOS, Linux, Android, and iOS, entries whose root path does not exist on the current OS are skipped during evaluation and preserved verbatim when saving `permissions.json`.
 
-## **Rust Enforcement Pipeline (`crates/operon-agent`)**
+## Rust Enforcement Pipeline (`crates/operon-agent`)
 
 Every tool call passes through a centralized `PermissionEvaluator` gate in `operon-agent` before execution:
 
@@ -150,14 +154,26 @@ Every tool call passes through a centralized `PermissionEvaluator` gate in `oper
 Tool Call Request (role: Owner | Guest, tool_name, args)
        │
        ▼
+[0. Built-in Session Tool Exemptions]
+       │  • `ask_question` ──► ALLOW immediately (even if `tools_enabled == false`)
+       │  • `todo_create` / `todo_update` / `todo_list`:
+       │       ├── If `profiles[role].tools_enabled == true`  ──► ALLOW immediately
+       │       └── If `profiles[role].tools_enabled == false` ──► DENY
+       │  • All other tools ──► CONTINUE
+       ▼
 [1. Master Kill Switch]
        │  • If `profiles[role].tools_enabled == false` ──► DENY
        │  • If `profiles[role].tools_enabled == true`  ──► CONTINUE
        ▼
 [2. Directory Boundary Check] (for `fs_tools` only)
        │  • Expand `~` and resolve symlinks via `std::fs::canonicalize()`
-       │  • If canonical path does not start with any entry in `profiles[role].allowed_directories` ──► DENY
-       │  • If canonical path starts with an allowed entry ──► CONTINUE
+       │    (skipping entries from other OS devices that do not exist locally)
+       │  • If canonical path starts with an entry in `profiles[role].allowed_directories` ──► CONTINUE
+       │  • If out-of-bounds and `role == "guest"` ──► DENY (fail closed immediately; no prompt)
+       │  • If out-of-bounds and `role == "owner"` ──► Suspend & dispatch Out-of-Bounds Directory Prompt:
+       │       ├── Allow & Add to Allowlist ──► Append canonical root to `config/permissions.json` & CONTINUE
+       │       ├── Allow Once               ──► Approve single invocation only (not cached) & CONTINUE
+       │       └── Deny                     ──► DENY
        ▼
 [3. Rule Resolution]
        │  • Check group `mode` ("allow_all" | "ask_all" | "deny_all" | "custom")
@@ -167,17 +183,27 @@ Tool Call Request (role: Owner | Guest, tool_name, args)
 [4. Action Dispatch]
        ├── "allow" ──► Execute tool immediately
        ├── "deny"  ──► Return structured `PermissionDenied` message to LLM
-       └── "ask"   ──► Suspend task & dispatch request to Owner
+       └── "ask"   ──► Suspend task & dispatch per-tool approval request to Owner
 ```
 
-### Owner Approval Routing for `"ask"` Triggers
+### Owner Approval Routing
 
-- **During Owner Sessions:** Renders an approval prompt in the active surface (Desktop, VS Code, Chrome, or Mobile Remote Cockpit) with two options: `Allow` or `Deny`.
-- **During Guest Sessions (WhatsApp/Telegram, or other connectors):**
-    1. Never sends the approval prompt to the external guest chat.
-    2. Replies to the guest: *"Waiting for owner approval to complete this action."*
-    3. Sends a high-priority approval card to **Operon Desktop** and the **Operon Mobile Remote Cockpit** (or the Owner's private WhatsApp/Telegram chat) with `Approve Once` / `Deny` controls.
-    4. Automatically expires and defaults to `"deny"` after **5 minutes** if unanswered.
+#### Out-of-Bounds Directory Prompts (Step 2 — Owner Sessions Only)
+
+When an Owner session invokes an `fs_tool` on a path outside `profiles.owner.allowed_directories` (such as opening a new project folder or accessing an external path mid-session), the active surface renders a 3-choice prompt:
+
+1. **Allow & Add to Allowlist:** Canonicalizes the target project/directory root, persists it into `profiles.owner.allowed_directories` in `~/.operon/config/permissions.json`, and proceeds to Step 3.
+2. **Allow Once:** Approves **strictly that single tool call** in memory with zero session-level caching. Any subsequent tool call targeting that out-of-bounds path triggers the prompt again.
+3. **Deny:** Blocks the operation and returns a structured `PermissionDenied` message to the LLM.
+
+#### Per-Tool `"ask"` Triggers (Step 4)
+
+* **During Owner Sessions:** Renders an approval prompt in the active surface (Desktop, VS Code, Chrome, or Mobile Remote Cockpit) with two options: **Allow** or **Deny**.
+* **During Guest Sessions (WhatsApp, Telegram, or other connectors):**
+  1. Never sends the approval prompt to the external guest chat.
+  2. Replies to the guest: *"Waiting for owner approval to complete this action."*
+  3. Sends a high-priority approval card to **Operon Desktop** and the **Operon Mobile Remote Cockpit** (or the Owner's allowlisted WhatsApp/Telegram chat) with **Approve Once** / **Deny** controls.
+  4. Automatically expires and defaults to `"deny"` after **5 minutes** if unanswered.
 
 ## Tools Mapping
 
@@ -185,46 +211,47 @@ Tool Call Request (role: Owner | Guest, tool_name, args)
 
 ### Filesystem Tools (`fs_tools`)
 
-Controls local file and directory operations within `allowed_directories`:
+Controls local file and directory operations within `allowed_directories` (and blocks access to `~/.operon/memory/` unless explicitly allowlisted):
 
-- `read_files` — Read file contents.
-- `edit_files` — Modify or patch existing files.
-- `create_files` — Create new files.
-- `grep_search` — Search file contents using text or regex patterns.
-- `glob_search` — Find files matching filename patterns.
-- `list_dir` — List directory contents.
+* `read_files` — Read file contents.
+* `edit_files` — Modify or patch existing files.
+* `create_files` — Create new files.
+* `delete_files` — Delete files or directories.
+* `grep_search` — Search file contents using text or regex patterns.
+* `glob_search` — Find files matching filename patterns.
+* `list_dir` — List directory contents.
 
 ### Global Tools (`global_tools`)
 
-Tools that do not depend on a local directory path:
+Tools that do not depend on a local workspace directory path:
 
-- `web_search` / `web_fetch` — Grounded internet queries and webpage retrieval.
-- `shell_command` — Terminal command execution on the host OS.
-- `memory_search` / `memory_read` / `memory_edit` / `memory_list` / `memory_delete` — Operations against `~/.operon/memory/` (`SOUL.md`, `MEMORY.md`, etc.).
-- `subagent` — Spawns an isolated worker agent on a separate thread to handle delegated subtasks. Inherits the parent session's security context (`owner` or `guest`), enforcing the exact same `PermissionEvaluator` rules, `allowed_directories`, and approval routing as the spawning agent.
+* `web_search` / `web_fetch` — Grounded internet queries and webpage retrieval.
+* `shell_command` — Terminal command execution on the host OS.
+* `memory_search` / `memory_read` / `memory_edit` / `memory_list` / `memory_delete` — Role-isolated operations strictly scoped to `~/.operon/memory/owner/` (for Owner sessions) or `~/.operon/memory/guest/` (for Guest sessions).
+* `subagent` — Spawns an isolated worker agent on a separate thread (`<subagent-session-id>.json` inside the active session bundle) to handle delegated subtasks. Inherits the parent session's security context (`owner` or `guest`), enforcing the exact same `PermissionEvaluator` rules, `allowed_directories`, and approval routing as the spawning agent.
 
 ### MCP (`mcp_tools`)
 
-When an MCP server is connected in Settings, `operon-agent` discovers its available tools via the MCP `tools/list` handshake and automatically registers the server under `mcp_tools.servers.<mcp_id>` (for both `owner` and `guest`).
+When an MCP server is configured in `~/.operon/config/mcp.json` and connected in Settings, `operon-agent` discovers its available tools via the MCP `tools/list` handshake and automatically registers the server under `mcp_tools.servers.<mcp_id>` (for both `owner` and `guest`).
 
-- **Initial Defaults:** Newly registered MCP servers initialize with `"mode": "ask_all"` for `owner` and `"mode": "deny_all"` for `guest`, with all discovered tool keys populated underneath.
-- **Granular Per-Tool Control:** Each exposed tool appears grouped under its MCP server in the Permissions UI; toggling an individual tool automatically switches that server's `mode` to `"custom"` so the Owner can independently set `"allow"`, `"ask"`, or `"deny"` per tool.
+* **Initial Defaults:** Newly registered MCP servers initialize with `"mode": "ask_all"` for `owner` and `"mode": "deny_all"` for `guest`, with all discovered tool keys populated underneath.
+* **Granular Per-Tool Control:** Each exposed tool appears grouped under its MCP server in the Permissions UI; toggling an individual tool automatically switches that server's `mode` to `"custom"` so the Owner can independently set `"allow"`, `"ask"`, or `"deny"` per tool.
 
 ### Built-in Session Tools (Exempt from Per-Tool Rules)
 
-Internal orchestration and conversational tools have no external filesystem, shell, network, or long-term memory side effects. They are omitted from `permissions.json` and hidden from the Settings UI to avoid unnecessary configuration clutter:
+Internal orchestration and conversational tools have no external filesystem, shell, network, or long-term memory side effects. They are omitted from `config/permissions.json` and hidden from the Settings UI to avoid unnecessary configuration clutter:
 
-- `ask_question` — **Always allowed**, even when `tools_enabled` is `false`. Pauses the current turn to render a structured clarification prompt directly to the active chat participant (the Owner in Owner sessions, or the Guest in WhatsApp/Telegram sessions) rather than escalating out-of-band.
-- `todo_create` / `todo_update` / `todo_list` — Manages transient task-list state inside the active session (`~/.operon/sessions/<session-id>.json`). Implicitly `"allow"` whenever `profiles[role].tools_enabled` is `true`, and blocked when `tools_enabled` is `false` so pure text-only mode remains strictly conversational.
+* `ask_question` — **Always allowed**, even when `tools_enabled` is `false`. Pauses the current turn to render a structured clarification prompt directly to the active chat participant (the Owner in Owner sessions, or the Guest in WhatsApp/Telegram sessions) rather than escalating out-of-band.
+* `todo_create` / `todo_update` / `todo_list` — Manages transient task-list state inside the active session bundle (`~/.operon/sessions/.../<session-id>/<session-id>.json`). Implicitly `"allow"` whenever `profiles[role].tools_enabled` is `true`, and blocked when `tools_enabled` is `false` so pure text-only mode remains strictly conversational.
 
 ## UI & Design System Alignment (`ui/`)
 
 In accordance with `docs/UI-PREFERANCES.md`, the **Permissions** panel in Settings renders inside a Liquid Glass surface (`--glass-bg`, `--radius-panel: 24px`, `--glass-specular-top`) using strict monochrome controls and semantic Crimson Red warnings:
 
-- **Profile Switcher (`Owner` | `External Guests`):** Switches between `profiles.owner` and `profiles.guest`, featuring a prominent master `tools_enabled` toggle at the top of each tab.
-- **Directory Allowlist Manager:** Displays canonical folder paths in `--mono-font` (`KodeMono`) with `+ Add Directory` and remove buttons per profile.
-- **Three-State Segmented Controls (`Allow` | `Ask` | `Deny`):**
-- `"allow"` — Monochrome active pill (`#FFFFFF` background, `#000000` text).
-- `"ask"` — Translucent glass highlight indicating interactive owner confirmation.
-- `"deny"` — Semantic Crimson Red tint (`--danger-glass` fill with `--danger-border`).
-- **High-Risk Guardrail Warnings:** Enabling `tools_enabled: true` on `guest` or setting `shell_command`, `delete_files`, or destructive MCP tools to `"allow"` renders a Crimson Red (`--danger-base: #D70015`) warning banner alerting the Owner to host-machine exposure.
+* **Profile Switcher (`Owner` | `External Guests`):** Switches between `profiles.owner` and `profiles.guest`, featuring a prominent master `tools_enabled` toggle at the top of each tab.
+* **Directory Allowlist Manager:** Displays canonical folder paths in `--mono-font` (`KodeMono`) with `+ Add Directory` and remove buttons per profile (plus default workspace selectors synced with `config/config.json`).
+* **Three-State Segmented Controls (`Allow` | `Ask` | `Deny`):**
+  * `"allow"` — Monochrome active pill (`#FFFFFF` background, `#000000` text).
+  * `"ask"` — Translucent glass highlight indicating interactive owner confirmation.
+  * `"deny"` — Semantic Crimson Red tint (`--danger-glass` fill with `--danger-border`).
+* **High-Risk Guardrail Warnings:** Enabling `tools_enabled: true` on `guest` or setting `shell_command`, `delete_files`, or destructive MCP tools to `"allow"` renders a Crimson Red (`--danger-base: #D70015`) warning banner alerting the Owner to host-machine exposure.

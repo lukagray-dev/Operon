@@ -15,7 +15,7 @@ Operon strictly avoids decorative colors (no blues, purples, greens, or gradient
 * **Primary Text (`--text-primary`):** #FFFFFF (Pure White)
 * **Secondary Text (`--text-secondary`):** #979797
 * **Muted / Metadata Text (`--text-muted`):** #555555
-* **Primary Accent / CTA Fill (`--accent-mono`):** #FFFFFF background with #000000 text
+* **Primary Accent / CTA Fill (`--accent-mono-bg` / `--accent-mono-fg`):** `#FFFFFF` background (`--accent-mono-bg`) with `#000000` text (`--accent-mono-fg`)
 
 ### Danger & Sensitive Action Palette (Strict Red)
 
@@ -27,7 +27,7 @@ Used **only** for destructive actions (delete session, revoke keys, clear memory
 
 ## **Typography & Bundled Fonts (Zero System Fonts)**
 
-Operon bundles every font inside `ui/src/assets/fonts/` and never falls back to or depends on OS/system fonts. All fonts are imported via `@font-face` in [ui/src/css/shared/tokens.css](file:///d:/Operon/ui/src/css/shared/tokens.css) and switched via `<html>` attributes (`data-mono-font`, `data-assistant-font`, `data-ui-font`).
+Operon bundles every font inside `ui/src/assets/fonts/` and never falls back to or depends on OS/system fonts. All fonts are imported via `@font-face` in [ui/src/css/shared/tokens.css](file:///d:/Operon/ui/src/css/shared/tokens.css) and switched via lowercase kebab-case `<html>` attributes (`data-mono-font`, `data-assistant-font`, `data-ui-font` — mapped from the display names stored in `config/config.json`, e.g., `"JetBrains Mono"` $\rightarrow$ `data-mono-font="jetbrains-mono"`).
 
 | Token | Usage Scope | Default | User-Selectable Options | Font Assets Directory |
 | :--- | :--- | :--- | :--- | :--- |

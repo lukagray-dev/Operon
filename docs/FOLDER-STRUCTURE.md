@@ -75,8 +75,11 @@ Operon/
 ├── assets/                         # Repo-level brand & project assets (logo.svg, logo_background.svg, logo.png)
 ├── docs/                           # Architecture, vision, and design specifications
 │   ├── IDEA.md
+│   ├── FOLDER-STRUCTURE.md
 │   ├── UI-PREFERANCES.md
-│   └── FOLDER-STRUCTURE.md
+│   ├── PERMISSION-and-TOOLS.md
+│   ├── STORAGE-WORKSPACE-AND-MEMORY.md
+│   └── SYSTEM-PROMPT-AND-SESSIONS.md
 ├── scripts/                        # Cross-surface build, Desktop/Mobile/Chrome runners & Native Messaging setup
 │   ├── build-all.mjs
 │   ├── tauri-prepare.mjs
@@ -103,7 +106,7 @@ Operon/
          operon-common  (types, ~/.operon/ JSON+MD store, OAuth/Drive sync, BYOK LLM clients)
 ```
 
-* **`operon-common`:** Holds shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/profile.json`, `index.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, and BYOK LLM provider clients.
+* **`operon-common`:** Holds shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/index.json`, `config/*.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, and BYOK LLM provider clients.
 * **`operon-research`:** Implements the grounded `web_search` + `web_fetch` AI Research synthesis pipeline—isolated from autonomous OS/shell execution.
 * **`operon-agent`:** Implements the `Operon Work` runtime (autonomous filesystem/shell tools, `SOUL.md` / `MEMORY.md` memory, MCP server client, scheduled heartbeats/cron, and messaging channels).
 * **`operon-rpc`:** Exposes the unified JSON-RPC 2.0 router as a library (`src/lib.rs`, compiled directly into `apps/tauri/src-tauri` for Mobile IPC) and provides the lightweight `operon` daemon binary (`src/bin/operon.rs` for `--stdio` and Chrome `--native-messaging`).

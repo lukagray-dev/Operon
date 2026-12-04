@@ -38,18 +38,27 @@ Everything communicates through **one JSON-RPC 2.0 router** in Rust:
 Operon requires **zero user databases or auth backends** (no Firebase/Supabase needed):
 
 1. **Direct Google OAuth 2.0 (PKCE):** Users sign in directly with Google using the non-sensitive `drive.appdata` scope (`https://www.googleapis.com/auth/drive.appdata`). OAuth tokens are stored securely in the OS Keychain / Android Keystore / iOS Keychain, and the same Google ID token authenticates devices on the stateless remote-control WebSocket relay.
-2. **Plain JSON Storage (No SQL):** All credentials, sessions, indexes, and configurations are stored as atomic, human-readable **JSON files** (plus Markdown memory files) inside `~/.operon/`:
+2. **Plain JSON Storage (No SQL):** All configurations, sessions, indexes, and BYOK keys are stored as atomic, human-readable **JSON files** (plus role-isolated Markdown memory files) inside `~/.operon/` (see [STORAGE-WORKSPACE-AND-MEMORY.md](STORAGE-WORKSPACE-AND-MEMORY.md)):
 
 ```text
 ~/.operon/
-   ├── profile.json          # Encrypted BYOK API keys, provider preferences & autofill data
-   ├── index.json            # Session manifest (IDs, titles, timestamps, hashes)
+   ├── index.json                  # Lightweight global session manifest & sync hashes
+   ├── config/
+   │   ├── profile.json            # Google account metadata, plain-JSON BYOK keys & autofill data
+   │   ├── config.json             # UI fonts, default workspace paths & sync flags
+   │   ├── permissions.json        # Owner/Guest tool policies & directory allowlists
+   │   ├── channels.json           # WhatsApp/Telegram settings & owner sender allowlists
+   │   ├── mcp.json                # MCP server definitions
+   │   └── cron.json               # Scheduled jobs & heartbeats
    ├── memory/
-   │   ├── SOUL.md           # Agent persona & behavior rules
-   │   └── MEMORY.md         # Cross-session persistent agent memory
+   │   ├── owner/                  # Owner-isolated SOUL.md, MEMORY.md & <topic>.md
+   │   └── guest/                  # Guest-isolated SOUL.md, MEMORY.md & <topic>.md
+   ├── workspace/                  # Local-only default workspace for non-project Owner sessions
    └── sessions/
-       └── <session-id>.json # Full conversation history, source previews, citations & tool logs
+       ├── research/<session-id>/  # Grounded AI Research bundles (<id>.json, .media)
+       └── {work|whatsapp|telegram}/{owner|guest}/<session-id>/
+                                   # Work & channel bundles (<id>.json, subagents, .media, PLAN.md, SUMMARY.md)
 ```
 
 3. **Desktop Synchronization:** `Operon Work`, `Operon for VS Code`, and `Operon for Chrome` all read and write to the same local `~/.operon/` directory using atomic file writes and filesystem watchers (`notify`), keeping all desktop apps synchronized in real time.
-4. **Cross-Device Sync via User's Google Drive (`appDataFolder`):** `profile.json`, `index.json`, `memory/`, and `sessions/*.json` mirror automatically to the user's hidden **Google Drive `appDataFolder`**. Signing into Google on any new device pulls their encrypted BYOK keys and session history immediately with **$0 storage or auth server cost** on our end.
+4. **Cross-Device Sync via User's Google Drive (`appDataFolder`):** `index.json`, `config/`, `memory/`, and `sessions/` (excluding local-only `workspace/` and `sessions/whatsapp/.auth/`) mirror automatically to the user's hidden **Google Drive `appDataFolder`**. Signing into Google on any new device pulls their plain-JSON BYOK keys, preferences, and session history immediately with **$0 storage or auth server cost** on our end.
