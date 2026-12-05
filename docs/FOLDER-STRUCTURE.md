@@ -78,10 +78,12 @@ Operon/
 │   ├── PERMISSION-and-TOOLS.md
 │   ├── STORAGE-WORKSPACE-AND-MEMORY.md
 │   ├── SYSTEM-PROMPT-AND-SESSIONS.md
-│   └── TOOLS-AND-RESEARCH.md
-├── scripts/                        # Cross-surface build, Desktop/Mobile/Chrome runners & Native Messaging setup
+│   ├── TOOLS-AND-RESEARCH.md
+│   └── RPC-AND-TRANSPORTS.md
+├── scripts/                        # Cross-surface build, Desktop/Mobile/Chrome runners, catalog sync & Native Messaging setup
 │   ├── build-all.mjs
 │   ├── tauri-prepare.mjs
+│   ├── update-model-catalog.mjs / .bat
 │   ├── run-desktop.mjs / .bat
 │   ├── run-mobile.mjs / .bat
 │   ├── run-chrome.mjs / .cmd
@@ -457,6 +459,39 @@ crates/operon-rs/
         ├── mod.rs
         ├── scheduler.rs                    # `config/cron.json` runner spawning isolated `wrk_<ULID>` sessions
         └── delivery.rs                     # Post-run delivery to configured `channel` / `target_id`
+```
+
+#### Internal Structure of `crates/operon-bridge/`
+
+`crates/operon-bridge/` is a pure, thin transport and routing layer over `operon-rs` (containing zero direct `~/.operon/` file I/O, LLM logic, or global session statics; see `docs/RPC-AND-TRANSPORTS.md`):
+
+```text
+crates/operon-bridge/
+├── Cargo.toml                              # Depends on `operon-rs`, `serde`, `serde_json`, `thiserror` (+ async WS/tokio runtime)
+└── src/
+    ├── lib.rs                              # `RpcRouter` + `BridgeState` (active session `cmd_tx` map, `pending_reverse_calls`, engine handle)
+    ├── bin/
+    │   └── operon.rs                       # Headless daemon binary (`--stdio` JSON lines & Chrome `--native-messaging` 4-byte LE)
+    ├── protocol.rs                         # Strict JSON-RPC 2.0 Request / Response / Notification / Error codes (`-32700`..`-32603`)
+    ├── transport.rs                        # `RpcSink` async trait (stdio, Chrome Native Messaging, Tauri Mobile events, WebSocket)
+    │
+    ├── handlers/                           # Thin JSON <-> `operon-rs` adapters (dot-namespaced methods)
+    │   ├── mod.rs                          # Method router (`system.*`, `session.*`, `approval.*`, `settings.*`, `provider.*`, `sync.*`, `remote.*`)
+    │   ├── session.rs                      # `list`, `get`, `create`, `send`, `cancel`, `rollback`, `fork`, `feedback`, `rename`, `pin`, `archive`, `delete`
+    │   ├── approval.rs                     # `approval.respond` & `ask.respond` -> forwards `SessionCommand` to target `session_id`
+    │   ├── settings.rs                     # `config`, `profile`, `permissions`, `channels`, `mcp`, `cron`, `memory` CRUD -> `operon-rs`
+    │   ├── provider.rs                     # `provider.list` & `provider.discover`
+    │   └── sync.rs                         # `auth.status`, `auth.signin`, `auth.signout` & `sync.now`
+    │
+    ├── host/                               # Host-provided capability bridges & streaming event pump
+    │   ├── mod.rs
+    │   ├── browser_bridge.rs               # Implements `operon_rs::tools::browser::BrowserHost` via reverse-RPC (`browser.call` / `browser.result`)
+    │   └── event_pump.rs                   # Forwards `operon-rs` `SessionEvent` & `storage.changed` streams over `RpcSink`
+    │
+    └── remote/                             # Cross-device WebSocket Remote Control (authenticated via `operon-rs` Google ID token)
+        ├── mod.rs                          # Relay config, device identity & Google ID token auth handshake
+        ├── client.rs                       # Mobile Remote Cockpit client (proxies JSON-RPC to online Desktop/VS Code)
+        └── host.rs                         # Desktop / VS Code listener (executes remote JSON-RPC locally & streams events back)
 ```
 
 ### 2. Shared Frontend (`ui/`) vs. Repo Assets (`assets/`)

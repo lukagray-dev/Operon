@@ -1,8 +1,28 @@
-//! Unified JSON-RPC 2.0 router for Operon.
+//! Unified JSON-RPC 2.0 bridge & router for Operon.
 //!
-//! Keeps the shared request envelope parsing and dispatch entrypoint wired up
-//! across Mobile IPC and the `operon` stdio/native-messaging daemon while
-//! application RPC methods are implemented.
+//! What this crate does:
+//! - Acts as the thin transport and routing layer sitting between the 4 host shells
+//!   (Tauri Desktop, Tauri Mobile, VS Code, Chrome) and the `operon-rs` core engine.
+//! - Keeps zero direct `~/.operon/` file I/O, LLM wire logic, or global session statics:
+//!   per-session `SessionCommand` channels and pending reverse-RPC calls will live
+//!   inside `BridgeState` keyed by `session_id` / request `id`.
+//!
+//! How modules connect:
+//! - `protocol` & `transport` -> strict JSON-RPC 2.0 envelopes and the `RpcSink` abstraction.
+//! - `handlers` -> thin dot-namespaced RPC adapters (`session.*`, `settings.*`, `provider.*`, `sync.*`, `approval.*`).
+//! - `host` -> event streaming (`event_pump`) and reverse-RPC `BrowserHost` bridge (`browser_bridge`).
+//! - `remote` -> cross-device WebSocket Remote Control relay client (Mobile) and host (Desktop/VS Code).
+//! - `bin/operon` -> headless daemon binary (`--stdio` & Chrome `--native-messaging`).
+//!
+//! Note: Keeps the synchronous `RpcRouter::handle_json_str` envelope dispatcher wired up
+//! across Mobile IPC and the `operon` stdio/native-messaging daemon while full async
+//! `operon-rs` handlers and streaming notifications are implemented.
+
+pub mod handlers;
+pub mod host;
+pub mod protocol;
+pub mod remote;
+pub mod transport;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

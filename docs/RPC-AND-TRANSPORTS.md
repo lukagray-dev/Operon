@@ -1,0 +1,273 @@
+# Operon JSON-RPC 2.0 & Transports Specification
+
+This document defines the canonical wire protocol, framing transports across all four host shells (`Desktop`, `Mobile`, `VS Code`, `Chrome`), bidirectional streaming notifications, reverse-RPC host capability calls (`BrowserHost`), dot-namespaced RPC methods, and WebSocket Remote Control architecture implemented in **`crates/operon-bridge`**.
+
+---
+
+## 1. Architectural Role & Crate Boundary (`crates/operon-bridge`)
+
+`crates/operon-bridge` is a **pure, thin transport and routing layer** sitting between the four host shells (`apps/tauri`, `apps/vscode`, `apps/chrome`) and the self-contained `crates/operon-rs` core engine:
+
+```text
+┌─────────────────┬───────────────────┬────────────────────┬──────────────────┐
+│  Tauri Desktop  │   Tauri Mobile    │  VS Code Webview   │  Chrome MV3 Side │
+│ (operon --stdio)│ (in-process IPC)  │  (operon --stdio)  │  (Native Msg)    │
+└────────┬────────┴─────────┬─────────┴─────────┬──────────┴────────┬─────────┘
+         │                  │                   │                   │
+         └──────────────────┴─────────┬─────────┴───────────────────┘
+                                      ▼
+                     crates/operon-bridge (`RpcRouter` + `BridgeState`)
+                      ├── protocol.rs   (Strict JSON-RPC 2.0 envelopes)
+                      ├── transport.rs  (`RpcSink` async frame writer)
+                      ├── handlers/     (Thin adapters -> `operon-rs`)
+                      ├── host/         (`event_pump` + `browser_bridge`)
+                      └── remote/       (WebSocket Remote Control only)
+                                      │
+                                      ▼
+                        crates/operon-rs (Zero transport awareness)
+```
+
+### Core Engineering Rules
+
+1. **Zero Domain Logic in the Bridge:** `operon-bridge` never reads/writes `~/.operon/` directly, never runs `notify` watchers, never embeds Markdown renderers or native OS dialogs, and never calls LLM HTTP endpoints directly. Every domain operation delegates to `operon-rs`.
+2. **Zero Global Session Statics:** Active sessions are tracked inside `BridgeState` (`Arc<RwLock<HashMap<SessionId, SessionHandle>>>`), never in process-global `static` variables—allowing multiple concurrent sessions, subagents, channels, and cron jobs without interference.
+3. **Non-Blocking Concurrent Dispatch:** Every incoming JSON-RPC request spawns its own async task (`tokio::spawn`) so long-running LLM turns never block `session.cancel`, `approval.respond`, `ask.respond`, or sidebar queries.
+4. **Logs Strictly on `stderr`:** All `tracing` diagnostic logs in the `operon` daemon binary write exclusively to `stderr` so `stdout` carries 100% pure JSON-RPC frames.
+
+---
+
+## 2. Wire Protocol (Strict JSON-RPC 2.0)
+
+All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirrored in TypeScript by [ui/src/ts/shared/types.ts](file:///d:/Operon/ui/src/ts/shared/types.ts)):
+
+### 2.1 Four Message Shapes
+
+1. **Client $\rightarrow$ Bridge Request** (expects exactly one matching `id` Response):
+
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "session.send",
+     "params": {
+       "session_id": "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
+       "text": "Inspect Cargo.toml and fix clippy warnings."
+     }
+   }
+   ```
+
+2. **Bridge $\rightarrow$ Client Response** (always includes `"jsonrpc": "2.0"` and matching `id`, with `result` XOR `error`):
+
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "result": { "accepted": true }
+   }
+   ```
+
+3. **Bridge $\rightarrow$ Client Notification** (no `id`; fire-and-forget streaming events):
+
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "method": "session.event",
+     "params": {
+       "session_id": "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
+       "event": { "type": "TextDelta", "text": "I'll inspect " }
+     }
+   }
+   ```
+
+   *(Incoming client notifications without an `id` never produce a response frame.)*
+
+4. **Bridge $\rightarrow$ Host Reverse-RPC Request** (server-initiated request requiring a correlated reply back to the daemon, e.g., Chrome extension `BrowserHost` calls):
+
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": "rev_01J9X9Z0...",
+     "method": "browser.call",
+     "params": {
+       "tool": "browser_snapshot",
+       "args": { "include_screenshot": false }
+     }
+   }
+   ```
+
+### 2.2 Error Codes
+
+| Code | Meaning | When Returned |
+| :--- | :--- | :--- |
+| `-32700` | **Parse error** | Malformed JSON payload |
+| `-32600` | **Invalid Request** | Missing `"jsonrpc": "2.0"` or empty `method` |
+| `-32601` | **Method not found** | Unrecognized RPC method name |
+| `-32602` | **Invalid params** | `serde_json` failed to deserialize typed method params |
+| `-32603` | **Internal error** | Unexpected runtime/I/O failure inside `operon-bridge` or `operon-rs` |
+| `-32001` | **Permission denied** | Hard policy block or unauthorized remote action |
+| `-32002` | **Authentication required** | Google OAuth sign-in or token refresh required |
+| `-32003` | **Provider / Upstream error** | Missing BYOK key, HTTP 401/429, or upstream LLM failure |
+| `-32004` | **Remote host offline** | Selected Desktop/VS Code device is unreachable on relay |
+
+---
+
+## 3. Transport Implementations Across the Four Host Shells
+
+`crates/operon-bridge/src/transport.rs` defines one unified `RpcSink` async trait (backed by an `Arc<Mutex<...>>` writer per active connection so concurrent tasks never interleave frames). Each host surface adapts to it without changing UI or engine code:
+
+### 3.1 Desktop (`apps/tauri` `#[cfg(not(mobile))]`)
+
+* **Framing:** Newline-delimited JSON lines (`<json>\n`) over child-process `stdin` / `stdout` (`operon --stdio`).
+* **Host Shell:** `DaemonBridge` in `apps/tauri/src-tauri/src/daemon.rs` spawns `operon --stdio` lazily (located next to `operon-desktop` or on `PATH`), writes compact single-line requests (`\r`/`\n` stripped), and forwards unsolicited `session.event` / `storage.changed` notifications to the WebView via Tauri events while resolving `rpc_call` commands by matching `id`.
+* **Zero Open Local Ports:** No localhost HTTP or WebSocket server is ever opened.
+
+### 3.2 Mobile (`apps/tauri` `#[cfg(mobile)]`)
+
+* **Framing:** Direct in-process call (`operon_bridge::RpcRouter`) compiled into `apps/tauri/src-tauri` (Android `.so` / iOS staticlib) because mobile OS sandboxes restrict spawning child binaries.
+* **Host Shell:** `#[tauri::command] async fn rpc_call(...)` passes JSON-RPC payloads directly to `RpcRouter`, while the Mobile `RpcSink` emits streaming notifications via `app_handle.emit("operon:rpc", json_str)`.
+* **Local Capability Scope:** Locally runs **AI Research** (`mode == "research"`) only; Desktop-only `operon-rs` modules (`tools::shell`, `tools::browser`, `mcp`, `channels`, `cron`) are compiled out via `#[cfg(not(any(target_os = "android", target_os = "ios")))]`. Work-mode requests target paired Desktop/VS Code instances through `remote::client`.
+
+### 3.3 VS Code (`apps/vscode`)
+
+* **Framing:** Newline-delimited JSON lines over `operon --stdio` spawned by `DaemonClient` (`apps/vscode/src/daemonClient.ts`).
+* **Host Shell:** `apps/vscode/src/extension.ts` bridges Webview `postMessage({ type: "operon.rpc", payload })` to `DaemonClient`, resolving request replies by JSON-RPC `id` (`createVsCodeTransport` in `ui/src/ts/shared/rpc.ts`) and forwarding unsolicited streaming notifications to the Webview.
+* **IDE Extensions:** Injects the active VS Code workspace folder (`workspace_dir`) and optional editor context (open files, selection, diagnostics) into `session.create` / `session.send` params.
+
+### 3.4 Chrome / Edge MV3 (`apps/chrome`)
+
+* **Framing:** **Chrome Native Messaging** (`operon --native-messaging`, auto-selected when Chrome passes `chrome-extension://<id>/` on argv):
+  * Each message is framed as a **4-byte little-endian `u32` payload length** followed by that exact number of UTF-8 JSON bytes.
+  * Enforces Chromium's **1 MiB (`1048576` bytes)** per-message ceiling (`MAX_NATIVE_MSG_BYTES`).
+* **Native Host Registration:** `scripts/register-chrome-host.mjs` registers `dev.operon.host` pointing to the staged `operon` binary (`apps/chrome/bin/dev.operon.host.json`).
+* **Persistent Port (`connectNative`) for Streaming & Reverse-RPC:**
+  * One-shot `chrome.runtime.sendNativeMessage` spawns and kills the host process on every call and cannot receive server-pushed events or reverse tool calls.
+  * Full agent streaming (`session.event`), file watcher updates (`storage.changed`), and `BrowserHost` reverse calls (`browser.call`) require `apps/chrome/src/background.js` to hold a persistent `chrome.runtime.connectNative("dev.operon.host")` port, correlating `id`-tagged replies, forwarding notifications to the Side Panel UI, and executing incoming `browser.call` requests via `chrome.tabs` / `chrome.scripting` / `chrome.debugger`.
+
+---
+
+## 4. Bidirectional Streaming & Reverse-RPC (`host/`)
+
+### 4.1 Event Pump (`host/event_pump.rs`)
+
+`host/event_pump.rs` reads `operon_rs::events::session::SessionEvent` and `config::watcher` events from `mpsc` channels and emits typed JSON-RPC notifications over `RpcSink`:
+
+| Notification `method` | Payload Highlights | UI Consumer (`ui/`) |
+| :--- | :--- | :--- |
+| `session.event` (`TextDelta` / `ThinkingDelta`) | `session_id`, `text` | Live Markdown & reasoning stream in `main-content/` |
+| `session.event` (`WorkSpanTick` / `WorkSpanClosed`) | `session_id`, `span_id`, `duration_ms`, `before_content_index` | `Working... 1s` $\rightarrow$ `Worked for 12s` pills |
+| `session.event` (`ToolCallStart` / `ArgsReady` / `Progress` / `Result`) | `session_id`, `call_id`, `name`, `is_error`, `duration_ms` | Expandable tool cards & raw-text previews |
+| `session.event` (`ApprovalRequired` / `OutOfBoundsDirPrompt`) | `session_id`, `request_id`, `tool`, `path`, `choices` | Interactive Allow/Deny or 3-choice directory card |
+| `session.event` (`AskQuestion`) | `session_id`, `request_id`, `question`, `options` | Multiple-choice card + automatic `"Other"` input |
+| `session.event` (`SubagentSpawned` / `Progress` / `Completed` / `Failed`) | `parent_session_id`, `subagent_session_id`, `call_id` | Collapsible subagent trace card |
+| `session.event` (`CompactionStarted` / `CompactionOccurred`) | `session_id`, `tokens_before`, `tokens_after`, `active_from_message_index` | `"Context Compacted"` divider pill |
+| `session.event` (`TokenUsageUpdated` / `TurnComplete` / `Done` / `Error`) | `session_id`, token counts, terminal status | Context gauge & idle/error state transition |
+| `storage.changed` | `paths`, `scopes` (`index`, `config`, `memory`, `session`) | Instant sidebar & Settings refresh across Desktop/VS Code/Chrome |
+
+### 4.2 Reverse-RPC `BrowserHost` Bridge (`host/browser_bridge.rs`)
+
+When `operon-rs` invokes any of the 6 `browser_*` tools (`tools/browser/`), execution flows through `operon_bridge::host::browser_bridge`:
+
+```text
+operon-rs (`browser_fill`) ──▶ BrowserBridge::execute()
+                                 │  1. Generate `rev_<ULID>` id & register oneshot in `BridgeState.pending_reverse_calls`
+                                 │  2. Send `{"jsonrpc":"2.0","id":"rev_...","method":"browser.call","params":{...}}` via `RpcSink`
+                                 ▼
+                         Chrome `background.js` (or Desktop CDP adapter)
+                                 │  3. Execute against active/target tab (`chrome.tabs` / DOM)
+                                 │  4. Send `{"jsonrpc":"2.0","id":"rev_...","result":{...}}` (or `error`)
+                                 ▼
+                         Bridge Reader Loop (`bin/operon.rs`)
+                                 │  5. Matches `rev_...` in `pending_reverse_calls` & resolves `oneshot`
+                                 ▼
+                         operon-rs formats raw-text `ToolResult` & resumes turn
+```
+
+---
+
+## 5. Canonical JSON-RPC 2.0 Method Catalog (`handlers/`)
+
+All RPC methods use **lowercase `domain.action`** naming with typed `serde` parameter structs:
+
+### 5.1 System & Host (`handlers/mod.rs`)
+
+* `system.ping` $\rightarrow$ `{ "ok": true, "version": "0.1.0" }`
+* `system.info` $\rightarrow$ Returns `operon` daemon version, OS (`windows` | `macos` | `linux` | `android` | `ios`), `~/.operon/` root path, and available capabilities (`has_shell`, `has_browser`, `has_channels`, `has_remote`).
+
+### 5.2 Sessions & Execution (`handlers/session.rs`)
+
+* `session.list` — Reads `~/.operon/index.json` (supports optional `mode`, `archived`, `query` filters).
+* `session.get` — Loads full `<session-id>.json` (or `<subagent-session-id>.json`) bundle for rendering.
+* `session.create` — Creates a new `res_<ULID>` (Research) or `wrk_<ULID>` (Work) bundle with `host`, optional `workspace_dir`, `provider`, `model`, and captures `initial_snapshot`.
+* `session.send` — Appends user message (plus uploaded `.media` attachments), spawns turn execution on `operon-rs::session::runner`, and registers `cmd_tx` in `BridgeState`.
+* `session.cancel` — Sends `SessionCommand::Cancel` to the specified `session_id`.
+* `session.rollback` — Truncates `session.messages` to target `message_id`, reconciles `active_from_message_index`, prunes orphaned sidecars/sources, and updates `index.json`.
+* `session.fork` — Clones a sibling session bundle from a target assistant `message_id` (`forked_from`).
+* `session.feedback` — Toggles `"like"` / `"dislike"` / `null` on a target assistant `message_id`.
+* `session.rename` / `session.pin` / `session.archive` / `session.delete` — Updates manifest/bundle atomically and triggers `storage.changed`.
+
+### 5.3 Approvals & Clarifications (`handlers/approval.rs`)
+
+* `approval.respond` — Params: `{ session_id, request_id, decision: "allow" | "deny" | "allow_once" | "allow_and_add" }`. Delivers `SessionCommand` to the suspended `session_id` (and persists directory allowlist via `operon-rs` on `"allow_and_add"`).
+* `ask.respond` — Params: `{ session_id, request_id, answer }`. Resumes `ask_question` with the selected choice or custom `"Other"` text.
+
+### 5.4 Settings, Permissions & Memory (`handlers/settings.rs`)
+
+* `settings.get` — Returns `{ app, profile_redacted, permissions, channels, mcp, cron }` (masking/redacting secrets as needed for display or explicitly providing profile settings for the Settings form).
+* `settings.save_app` / `settings.save_profile` / `settings.save_permissions` / `settings.save_channels` / `settings.save_mcp` / `settings.save_cron` — Validates and atomically writes the corresponding `~/.operon/config/*.json` file (preserving cross-OS `allowed_directories`).
+* `settings.memory_list` / `settings.memory_read` / `settings.memory_write` / `settings.memory_delete` — Owner/Guest memory inspection & editing scoped to `memory/{owner|guest}/` for the Settings Memory tab.
+
+### 5.5 Providers & Discovery (`handlers/provider.rs`)
+
+* `provider.list` — Lists supported LLM providers, configured status, and cached catalog models.
+* `provider.discover` — Queries a provider's live `/models` endpoint (via `operon-rs::providers::discovery`) and returns context window + vision/video capabilities.
+
+### 5.6 Google OAuth & Drive Sync (`handlers/sync.rs`)
+
+* `auth.status` — Returns signed-in Google account metadata (`sub`, `email`, `name`, `avatar_url`) or `signed_out`.
+* `auth.signin` / `auth.signout` — Launches Google OAuth 2.0 PKCE sign-in (storing refresh token in OS Keychain / Keystore) or revokes local tokens.
+* `sync.now` — Triggers immediate `appDataFolder` SHA-256 diff & bidirectional sync (`operon-rs::sync::drive`).
+
+### 5.7 Remote Control (`remote/client.rs` & `handlers/`)
+
+* `remote.devices` — Queries the stateless relay for online Desktop / VS Code instances belonging to the same Google `sub`.
+* `remote.connect` / `remote.disconnect` / `remote.status` — Manages Mobile Remote Cockpit connection to a target `device_id`.
+
+---
+
+## 6. Cross-Device Remote Control over WebSocket (`remote/`)
+
+Per [IDEA.md](file:///d:/Operon/docs/IDEA.md#L34-L40), **WebSocket is used exclusively for cross-device Remote Control** (never for local IPC):
+
+```text
+Operon Mobile (`remote/client.rs`)          Stateless Relay          Desktop / VS Code (`remote/host.rs`)
+        │                                          │                              │
+        │◄── 1. Both devices hold Google ID Token ─┼─────────────────────────────►│
+        │                                          │                              │
+        │                                          │◄── 2. Outbound WSS connect ──┤ (advertises device_id,
+        │                                          │     + Google ID token        │  host="desktop"|"vscode",
+        │                                          │                              │  workspace_dir)
+        ├── 3. WSS connect + `remote.devices` ────►│                              │
+        │◄─ 4. Online hosts for same Google `sub` ─┤                              │
+        │                                          │                              │
+        ├── 5. Forward JSON-RPC (`session.send`) ─►├── 6. Route to target host ──►│
+        │                                          │                              ├── 7. Local `RpcRouter`
+        │◄─ 9. Stream `session.event` / approvals ─┼── 8. Push notifications ─────┤    runs `operon-rs`
+```
+
+* **Zero Separate Relay Auth DB:** Both ends authenticate to the relay using the Google ID token from `operon-rs::sync::oauth`; the relay only routes frames between devices sharing the same verified Google `sub`.
+* **Remote Routing in `RpcRouter`:** When Mobile sends a `session.*` or `approval.*` request tagged with a remote `device_id` (or while connected to a remote cockpit target), `RpcRouter` forwards the exact JSON-RPC payload through `remote::client` instead of local `operon-rs`. Local AI Research (`res_<ULID>`) always runs locally on the phone.
+* **Resilience:** `remote/host.rs` and `remote/client.rs` use periodic ping/pong heartbeats with exponential backoff reconnect (`1s` $\rightarrow$ `30s` cap) and surface `-32004` (`Remote host offline`) cleanly if the target desktop sleeps.
+
+---
+
+## 7. Current Implementation Baseline vs. Target Upgrade
+
+At the current workspace milestone:
+* **Already implemented & tested:**
+  * Synchronous JSON-RPC 2.0 envelope validation (`RpcRouter::handle_json_str` returning `-32700`, `-32600`, `-32601` and ignoring notifications without `id`) in [crates/operon-bridge/src/lib.rs](file:///d:/Operon/crates/operon-bridge/src/lib.rs).
+  * `operon --stdio` newline-delimited loop and `operon --native-messaging` 4-byte LE framing loop (including `chrome-extension://` argv detection and 1 MiB cap) in [crates/operon-bridge/src/bin/operon.rs](file:///d:/Operon/crates/operon-bridge/src/bin/operon.rs).
+  * Host bridges in [apps/tauri/src-tauri/src/lib.rs](file:///d:/Operon/apps/tauri/src-tauri/src/lib.rs), [daemon.rs](file:///d:/Operon/apps/tauri/src-tauri/src/daemon.rs), [apps/vscode/src/daemonClient.ts](file:///d:/Operon/apps/vscode/src/daemonClient.ts), [apps/chrome/src/background.js](file:///d:/Operon/apps/chrome/src/background.js), and [ui/src/ts/shared/rpc.ts](file:///d:/Operon/ui/src/ts/shared/rpc.ts).
+* **Next implementation steps in `operon-bridge`:**
+  1. Upgrade `bin/operon.rs` from blocking `std::io` to async `tokio::io` + `tokio::spawn` per request and `RpcSink` framing (`protocol.rs`, `transport.rs`).
+  2. Wire `BridgeState` and `handlers/*` into `operon-rs`, removing FIFO assumptions in `daemon.rs` / `daemonClient.ts` (correlate by `id` + handle unsolicited notifications) and migrating `apps/chrome/src/background.js` from `sendNativeMessage` to `connectNative`.
+  3. Implement `host/event_pump.rs`, `host/browser_bridge.rs`, and `remote/{client,host}.rs`.

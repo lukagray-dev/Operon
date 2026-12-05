@@ -15,6 +15,12 @@ import {
   selectTargetDevice,
 } from "../scripts/lib/android-adb.mjs";
 import { computeChromeUnpackedId } from "../scripts/lib/chrome-id.mjs";
+import {
+  ingestLitellmCatalog,
+  ingestOpenRouterCatalog,
+  sortCatalogKeys,
+  syncModelCatalog,
+} from "../scripts/update-model-catalog.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
@@ -81,5 +87,78 @@ test("findLatestApk strictly filters by debug vs release variant", () => {
     assert.equal(findLatestApk(probeRoot, "release"), releaseApk);
   } finally {
     rmSync(probeRoot, { recursive: true, force: true });
+  }
+});
+
+test("update-model-catalog merges LiteLLM + OpenRouter specs, aliases, and vision/video flags", () => {
+  const map = {};
+
+  ingestLitellmCatalog(
+    {
+      sample_spec: { max_input_tokens: 999999 },
+      "anthropic/claude-sonnet-4-5": {
+        max_input_tokens: 200000,
+        max_output_tokens: 64000,
+        supports_vision: true,
+      },
+      "invalid-zero-ctx": { max_input_tokens: 0 },
+    },
+    map,
+  );
+
+  assert.equal(map["anthropic/claude-sonnet-4-5"].context_window, 200000);
+  assert.equal(map["anthropic/claude-sonnet-4-5"].supports_vision, true);
+  assert.equal(map["claude-sonnet-4-5"].max_output_tokens, 64000);
+  assert.equal(map["sample_spec"], undefined);
+  assert.equal(map["invalid-zero-ctx"], undefined);
+
+  ingestOpenRouterCatalog(
+    {
+      data: [
+        {
+          id: "google/gemini-2.5-pro",
+          context_length: 1048576,
+          top_provider: { max_completion_tokens: 65536 },
+          architecture: { input_modalities: ["text", "image", "video"] },
+        },
+        {
+          // Should not overwrite existing short alias `claude-sonnet-4-5` from LiteLLM
+          id: "mirror/claude-sonnet-4-5",
+          context_length: 100000,
+        },
+      ],
+    },
+    map,
+  );
+
+  assert.equal(map["google/gemini-2.5-pro"].context_window, 1048576);
+  assert.equal(map["gemini-2.5-pro"].supports_vision, true);
+  assert.equal(map["gemini-2.5-pro"].supports_video, true);
+  assert.equal(map["claude-sonnet-4-5"].context_window, 200000);
+
+  const sorted = sortCatalogKeys(map);
+  const keys = Object.keys(sorted);
+  assert.deepEqual(keys, [...keys].sort());
+});
+
+test("syncModelCatalog preserves existing models.json when all upstreams fail", async () => {
+  const probeDir = resolve(repoRoot, ".temp", "catalog-sync-test");
+  const targetFile = resolve(probeDir, "models.json");
+  rmSync(probeDir, { recursive: true, force: true });
+  mkdirSync(probeDir, { recursive: true });
+  writeFileSync(targetFile, '{"preserved":true}\n', "utf8");
+
+  try {
+    await assert.rejects(
+      () =>
+        syncModelCatalog({
+          targetFile,
+          fetchFn: async () => null,
+        }),
+      /zero models/i,
+    );
+    assert.equal(readFileSync(targetFile, "utf8"), '{"preserved":true}\n');
+  } finally {
+    rmSync(probeDir, { recursive: true, force: true });
   }
 });
