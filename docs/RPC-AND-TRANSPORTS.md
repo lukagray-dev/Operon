@@ -271,3 +271,36 @@ At the current workspace milestone:
   1. Upgrade `bin/operon.rs` from blocking `std::io` to async `tokio::io` + `tokio::spawn` per request and `RpcSink` framing (`protocol.rs`, `transport.rs`).
   2. Wire `BridgeState` and `handlers/*` into `operon-rs`, removing FIFO assumptions in `daemon.rs` / `daemonClient.ts` (correlate by `id` + handle unsolicited notifications) and migrating `apps/chrome/src/background.js` from `sendNativeMessage` to `connectNative`.
   3. Implement `host/event_pump.rs`, `host/browser_bridge.rs`, and `remote/{client,host}.rs`.
+
+---
+
+## 8. Implementation Order & Change Isolation Rules
+
+### 8.1 Recommended Build Order (Layered "Walking Skeleton")
+
+Avoid building all `operon-bridge/handlers/*` before `operon-rs` types exist, and avoid deferring all bridge/UI integration until the entire engine is finished. Build in this sequence:
+
+1. **`operon-rs` Foundation (`error`, `events`, `providers`, `config`):**
+   Implement `OperonPaths`, `atomic` I/O, JSON `config::schema`, `bootstrap`, `providers`, and `events::session` (`SessionEvent` / `SessionCommand`) with unit tests so stable Rust types exist first.
+2. **`operon-bridge` Async Core Plumbing (`protocol`, `transport`, async `bin/operon`, `host/event_pump`, `system.*`, `settings.*`, `provider.*`):**
+   Stand up the async `--stdio` / `--native-messaging` / Tauri Mobile `RpcSink` loop (and upgrade `daemon.rs`, `daemonClient.ts`, `background.js`, and `ui/src/ts/shared/rpc.ts` for `id`-correlated replies + streaming notifications). All 4 host shells can now boot and read/write Settings live.
+3. **Vertical Feature Slices (`operon-rs` $\rightarrow$ thin `operon-bridge` handler $\rightarrow$ `ui/`):**
+   * **Slice A (Core Chat):** `session/store` + `context` + minimal `session/runner` $\rightarrow$ `handlers/session.rs` $\rightarrow$ streaming chat in UI.
+   * **Slice B (AI Research):** `tools/web` + `session/runner/citations.rs` $\rightarrow$ AI Research mode live across Mobile, Desktop, VS Code, and Chrome.
+   * **Slice C (Work Tools & Policy):** `policy` + `tools/{fs, memory, shell, session_tools}` $\rightarrow$ `handlers/approval.rs`.
+   * **Slice D (Browser Co-Pilot):** `tools/browser` $\rightarrow$ `host/browser_bridge.rs` + `apps/chrome/src/background.js`.
+   * **Slice E (Sync, Remote & Automations):** `sync` $\rightarrow$ `remote` $\rightarrow$ `mcp` / `channels` / `cron`.
+
+### 8.2 Direct Type Passthrough & When to Modify `operon-bridge`
+
+`operon-bridge` **reuses `operon_rs` `serde` structs directly** (`SessionEvent`, `SessionCommand`, `config::schema::*`, session schemas) instead of maintaining duplicate bridge-only DTO structs.
+
+* **Changes that require ZERO edits to `operon-bridge`:**
+  * Adding or updating LLM provider adapters, `edit_file` fuzzy matching, compaction logic, `SOUL.md`/`AGENTS.md` prompt assembly, `mcp`, `channels`, or `cron` internals.
+  * Adding a new built-in tool inside `operon-rs/src/tools/` (tools stream generically via `SessionEvent` tool call/result/approval variants).
+  * Adding fields to `operon-rs` `Session`, `Config`, or `SessionEvent` structs (passed straight through `serde` to TypeScript).
+  * Pure `ui/` styling, layout, Markdown/KaTeX rendering, or `[data-host]` UI changes.
+* **Changes that DO require updating `operon-bridge`:**
+  * Adding, removing, or renaming a top-level JSON-RPC 2.0 method (`handlers/*`).
+  * Introducing a new host-provided reverse-RPC capability (e.g., `BrowserHost` or a future VS Code `IdeHost`).
+  * Changing transport framing (`transport.rs`, `bin/operon.rs`) or WebSocket Remote Control routing (`remote/*`).
