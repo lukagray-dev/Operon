@@ -2153,6 +2153,7 @@ name = "operon-tauri"
 version = "0.1.0"
 dependencies = [
  "operon-bridge",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]

@@ -5,20 +5,31 @@
  * - Tauri (Desktop & Mobile): `window.__TAURI_INTERNALS__.invoke("rpc_call", { payload })`
  * - VS Code: `vscode.postMessage({ type: "operon.rpc", payload })`
  * - Chrome MV3: `chrome.runtime.sendMessage({ type: "operon.rpc", payload })`
+ * - Mock Preview (`?mock=1`): in-memory `createMockTransport(host)` for UI development
  */
 
-import type { HostKind, JsonRpcRequest, JsonRpcResponse } from "./types.js";
+import { createMockTransport } from "./mockTransport.js";
+import type { HostKind, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse } from "./types.js";
 
 /** Raw string-in / string-out RPC transport implemented by each host bridge. */
 export interface RawRpcTransport {
   readonly label: string;
   sendRaw(payload: string): Promise<string>;
+  /** Subscribe to unsolicited JSON-RPC 2.0 notifications (`session.event`, `storage.changed`). */
+  onNotification?(handler: (rawNotification: string) => void): () => void;
 }
 
-/** Typed JSON-RPC 2.0 client wrapping a `RawRpcTransport`. */
+type NotificationCallback = (params: unknown) => void;
+
+/**
+ * Typed JSON-RPC 2.0 client wrapping a `RawRpcTransport`.
+ * Handles both correlated request/response calls and push notification fan-out.
+ */
 export class RpcClient {
   private nextId = 1;
   private readonly transport: RawRpcTransport;
+  private readonly listeners = new Map<string, Set<NotificationCallback>>();
+  private transportUnsubscribe: (() => void) | null = null;
 
   constructor(transport: RawRpcTransport) {
     this.transport = transport;
@@ -54,10 +65,96 @@ export class RpcClient {
 
     return parsed.result;
   }
+
+  /**
+   * Registers a typed listener for unsolicited JSON-RPC 2.0 notifications
+   * (for example `session.event` or `storage.changed`).
+   * Returns an unsubscribe callback so UI modules can clean up cleanly.
+   */
+  onNotification<TParams>(
+    method: string,
+    handler: (params: TParams) => void,
+  ): () => void {
+    this.ensureTransportSubscribed();
+
+    let bucket = this.listeners.get(method);
+    if (!bucket) {
+      bucket = new Set();
+      this.listeners.set(method, bucket);
+    }
+
+    const wrapped: NotificationCallback = (params) => {
+      handler(params as TParams);
+    };
+    bucket.add(wrapped);
+
+    return () => {
+      const current = this.listeners.get(method);
+      if (!current) {
+        return;
+      }
+      current.delete(wrapped);
+      if (current.size === 0) {
+        this.listeners.delete(method);
+      }
+      // Tear down the underlying bridge subscription once no listeners remain.
+      if (this.listeners.size === 0 && this.transportUnsubscribe) {
+        this.transportUnsubscribe();
+        this.transportUnsubscribe = null;
+      }
+    };
+  }
+
+  private ensureTransportSubscribed(): void {
+    if (this.transportUnsubscribe || !this.transport.onNotification) {
+      return;
+    }
+
+    this.transportUnsubscribe = this.transport.onNotification((rawNotification) => {
+      this.dispatchNotification(rawNotification);
+    });
+  }
+
+  private dispatchNotification(rawNotification: string): void {
+    let parsed: Partial<JsonRpcNotification<unknown>> & { id?: unknown };
+    try {
+      parsed = JSON.parse(rawNotification) as Partial<JsonRpcNotification<unknown>> & {
+        id?: unknown;
+      };
+    } catch {
+      // Ignore non-JSON noise coming from host channels.
+      return;
+    }
+
+    // Notifications must have a method and must NOT carry a request id.
+    if (
+      parsed.jsonrpc !== "2.0" ||
+      typeof parsed.method !== "string" ||
+      (parsed.id !== undefined && parsed.id !== null)
+    ) {
+      return;
+    }
+
+    const bucket = this.listeners.get(parsed.method);
+    if (!bucket) {
+      return;
+    }
+
+    for (const listener of bucket) {
+      listener(parsed.params);
+    }
+  }
 }
 
 interface TauriInternals {
   invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+}
+
+interface TauriEventApi {
+  listen<T = unknown>(
+    event: string,
+    handler: (event: { event: string; payload: T }) => void,
+  ): Promise<() => void>;
 }
 
 interface VsCodeApi {
@@ -68,38 +165,94 @@ interface ChromeRuntime {
   sendMessage(message: unknown): Promise<{ ok: boolean; payload?: string; error?: string }>;
 }
 
-/** Creates a Tauri IPC bridge that calls the `rpc_call` command in `src-tauri`. */
+/**
+ * Creates a Tauri IPC bridge that calls `rpc_call` in `src-tauri` and forwards
+ * unsolicited `operon:rpc` Tauri events to notification subscribers.
+ */
 function createTauriTransport(tauri: TauriInternals): RawRpcTransport {
   return {
     label: "Tauri IPC",
     async sendRaw(payload: string): Promise<string> {
       return tauri.invoke<string>("rpc_call", { payload });
     },
+    onNotification(handler: (rawNotification: string) => void): () => void {
+      const win = globalThis as {
+        __TAURI__?: { event?: TauriEventApi };
+      };
+      const eventApi = win.__TAURI__?.event;
+      if (!eventApi) {
+        return () => {};
+      }
+
+      let disposed = false;
+      let unlisten: (() => void) | null = null;
+      void eventApi
+        .listen<string>("operon:rpc", (evt) => {
+          if (!disposed && typeof evt.payload === "string") {
+            handler(evt.payload);
+          }
+        })
+        .then((fn) => {
+          if (disposed) {
+            fn();
+          } else {
+            unlisten = fn;
+          }
+        })
+        .catch(() => {
+          // Ignore event subscription errors when host omits event plugin permissions.
+        });
+
+      return () => {
+        disposed = true;
+        if (unlisten) {
+          unlisten();
+          unlisten = null;
+        }
+      };
+    },
   };
 }
 
 /**
- * Creates a VS Code Webview bridge correlating `postMessage` replies by JSON-RPC `id`.
- * Timeout ensures failed daemon spawns reject cleanly instead of hanging forever.
+ * Creates a VS Code Webview bridge correlating `postMessage` replies by JSON-RPC `id`
+ * and forwarding unsolicited notifications to subscribers.
  */
 function createVsCodeTransport(vscode: VsCodeApi): RawRpcTransport {
   const pending = new Map<
     number | string,
     { resolve: (raw: string) => void; reject: (err: Error) => void }
   >();
+  const notificationHandlers = new Set<(rawNotification: string) => void>();
 
   if (typeof window !== "undefined") {
     window.addEventListener("message", (event: MessageEvent) => {
       const data = event.data as { type?: string; payload?: string } | undefined;
-      if (!data || data.type !== "operon.rpc.reply" || typeof data.payload !== "string") {
+      if (!data || typeof data.payload !== "string") {
         return;
       }
+
+      if (data.type === "operon.rpc.notification") {
+        for (const handler of notificationHandlers) {
+          handler(data.payload);
+        }
+        return;
+      }
+
+      if (data.type !== "operon.rpc.reply") {
+        return;
+      }
+
       try {
         const parsed = JSON.parse(data.payload) as { id?: number | string | null };
         if (parsed.id !== undefined && parsed.id !== null && pending.has(parsed.id)) {
           const entry = pending.get(parsed.id);
           pending.delete(parsed.id);
           entry?.resolve(data.payload);
+        } else if (parsed.id === undefined || parsed.id === null) {
+          for (const handler of notificationHandlers) {
+            handler(data.payload);
+          }
         }
       } catch {
         // Ignore malformed cross-extension messages not targeting Operon RPC.
@@ -131,6 +284,12 @@ function createVsCodeTransport(vscode: VsCodeApi): RawRpcTransport {
         vscode.postMessage({ type: "operon.rpc", payload });
       });
     },
+    onNotification(handler: (rawNotification: string) => void): () => void {
+      notificationHandlers.add(handler);
+      return () => {
+        notificationHandlers.delete(handler);
+      };
+    },
   };
 }
 
@@ -150,9 +309,16 @@ function createChromeTransport(runtime: ChromeRuntime): RawRpcTransport {
 
 /**
  * Selects the matching transport bridge for the detected host.
- * Throws explicitly if opened outside a host shell so callers surface a clear error.
+ * When `?mock=1` is present in the URL query string, returns the stateful in-memory
+ * `createMockTransport(host)` so the shared UI can be previewed cleanly without a native shell.
+ * Otherwise, throws explicitly if opened outside a host shell so real integration errors surface loudly.
  */
 export function createHostTransport(host: HostKind): RawRpcTransport {
+  const search = typeof location !== "undefined" ? location.search : "";
+  if (search && new URLSearchParams(search).get("mock") === "1") {
+    return createMockTransport(host);
+  }
+
   const win = globalThis as Record<string, unknown>;
 
   if (host === "vscode" && typeof win.acquireVsCodeApi === "function") {
@@ -177,7 +343,7 @@ export function createHostTransport(host: HostKind): RawRpcTransport {
     sendRaw(): Promise<string> {
       return Promise.reject(
         new Error(
-          `No native bridge found for host "${host}". Open inside Tauri, VS Code, or Chrome.`,
+          `No native bridge found for host "${host}". Open inside Tauri, VS Code, or Chrome (or pass ?mock=1).`,
         ),
       );
     },
@@ -203,4 +369,12 @@ export function getRpc(): RpcClient {
     throw new Error("RpcClient has not been initialized. Call initRpc(host) at startup.");
   }
   return sharedClient;
+}
+
+/**
+ * Overrides or clears the shared `RpcClient` instance for automated Node unit tests.
+ * Never call this from production UI code.
+ */
+export function resetRpcForTests(client: RpcClient | null = null): void {
+  sharedClient = client;
 }

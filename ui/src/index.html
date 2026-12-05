@@ -5,10 +5,262 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Operon</title>
     <link rel="stylesheet" href="./css/shared/tokens.css" />
+    <link rel="stylesheet" href="./css/titlebar/titlebar.css" />
+    <link rel="stylesheet" href="./css/titlebar/menu.css" />
     <link rel="stylesheet" href="./css/app.css" />
   </head>
   <body>
-    <main id="app"></main>
+    <div id="app">
+      <!-- Desktop-Only Custom Native Titlebar (hidden via [data-host] on Mobile/VS Code/Chrome) -->
+      <header id="app-titlebar" class="titlebar" role="banner" aria-label="Application titlebar">
+        <!-- Left Chrome Section: Brand Sidebar Toggle + Application Menus -->
+        <div class="titlebar-left">
+          <button
+            id="brand-container"
+            class="brand-container"
+            type="button"
+            title="Toggle Left Sidebar"
+            aria-label="Toggle Left Sidebar"
+          >
+            <img id="brand-logo-img" class="brand-logo-img" src="./assets/logo.svg" alt="Operon" />
+            <span
+              id="brand-toggle-icon"
+              class="brand-toggle-icon brand-toggle-icon--opened"
+              aria-hidden="true"
+            ></span>
+          </button>
+
+          <nav class="titlebar-menus" aria-label="Application menu">
+            <!-- File Menu -->
+            <div class="menu-container">
+              <button
+                class="menu-trigger"
+                type="button"
+                data-menu="file"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                File
+              </button>
+              <div class="dropdown-menu" data-menu="file" role="menu">
+                <button id="menu-item-new-chat" class="dropdown-item" type="button" role="menuitem">
+                  <span>New Conversation</span>
+                  <span class="dropdown-item-shortcut">Ctrl+N</span>
+                </button>
+                <button id="menu-item-open-project" class="dropdown-item" type="button" role="menuitem">
+                  <span>Open Project</span>
+                  <span class="dropdown-item-shortcut">Ctrl+O</span>
+                </button>
+                <div class="dropdown-separator" role="separator"></div>
+                <button id="menu-item-settings" class="dropdown-item" type="button" role="menuitem">
+                  <span>Settings</span>
+                  <span class="dropdown-item-shortcut">Ctrl+,</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- View Menu (Checkable Panels) -->
+            <div class="menu-container">
+              <button
+                class="menu-trigger"
+                type="button"
+                data-menu="view"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                View
+              </button>
+              <div class="dropdown-menu" data-menu="view" role="menu">
+                <button
+                  id="menu-item-view-left-sidebar"
+                  class="dropdown-item is-checked"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked="true"
+                >
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Left Sidebar</span>
+                  </span>
+                  <span class="dropdown-item-shortcut">Ctrl+B</span>
+                </button>
+                <button
+                  id="menu-item-view-right-sidebar"
+                  class="dropdown-item"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked="false"
+                >
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Right Sidebar</span>
+                  </span>
+                </button>
+                <button
+                  id="menu-item-view-git-diff"
+                  class="dropdown-item"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked="false"
+                >
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Git Diff</span>
+                  </span>
+                  <span class="dropdown-item-shortcut">Ctrl+G</span>
+                </button>
+                <button
+                  id="menu-item-view-terminal"
+                  class="dropdown-item"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked="false"
+                >
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Terminal</span>
+                  </span>
+                  <span class="dropdown-item-shortcut">Ctrl+`</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Mode Menu (Work vs Research Switcher) -->
+            <div class="menu-container">
+              <button
+                class="menu-trigger"
+                type="button"
+                data-menu="mode"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                Mode
+              </button>
+              <div class="dropdown-menu" data-menu="mode" role="menu">
+                <button
+                  id="menu-item-mode-work"
+                  class="dropdown-item is-checked"
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked="true"
+                >
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Work</span>
+                  </span>
+                </button>
+                <button
+                  id="menu-item-mode-research"
+                  class="dropdown-item"
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked="false"
+                >
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Research</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Window Menu -->
+            <div class="menu-container">
+              <button
+                class="menu-trigger"
+                type="button"
+                data-menu="window"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                Window
+              </button>
+              <div class="dropdown-menu" data-menu="window" role="menu">
+                <button id="menu-item-close-window" class="dropdown-item" type="button" role="menuitem">
+                  <span>Close Window</span>
+                  <span class="dropdown-item-shortcut">Ctrl+W</span>
+                </button>
+                <button id="menu-item-exit" class="dropdown-item" type="button" role="menuitem">
+                  <span>Exit</span>
+                  <span class="dropdown-item-shortcut">Ctrl+Q</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Help Menu -->
+            <div class="menu-container">
+              <button
+                class="menu-trigger"
+                type="button"
+                data-menu="help"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                Help
+              </button>
+              <div class="dropdown-menu" data-menu="help" role="menu">
+                <button id="menu-item-documentation" class="dropdown-item" type="button" role="menuitem">
+                  <span>Documentation</span>
+                </button>
+                <button id="menu-item-check-update" class="dropdown-item" type="button" role="menuitem">
+                  <span>Check for update</span>
+                </button>
+                <button id="menu-item-report-bug" class="dropdown-item" type="button" role="menuitem">
+                  <span>Report bug</span>
+                </button>
+                <button id="menu-item-about" class="dropdown-item" type="button" role="menuitem">
+                  <span>About</span>
+                </button>
+                <div class="dropdown-separator" role="separator"></div>
+                <button id="menu-item-follow-creator" class="dropdown-item" type="button" role="menuitem">
+                  <span>Follow creator</span>
+                </button>
+                <button id="menu-item-see-repo" class="dropdown-item" type="button" role="menuitem">
+                  <span>See repo</span>
+                </button>
+              </div>
+            </div>
+          </nav>
+        </div>
+
+        <!-- Draggable Center Spacer -->
+        <div class="titlebar-drag-spacer"></div>
+
+        <!-- Right Window Actions: Minimize / Maximize / Close -->
+        <div class="titlebar-actions">
+          <button
+            id="btn-minimize"
+            class="action-btn"
+            type="button"
+            title="Minimize"
+            aria-label="Minimize window"
+          >
+            <span class="ui-icon icon-minimize" aria-hidden="true"></span>
+          </button>
+          <button
+            id="btn-maximize"
+            class="action-btn"
+            type="button"
+            title="Maximize"
+            aria-label="Maximize window"
+          >
+            <span id="icon-max-restore" class="ui-icon icon-maximize" aria-hidden="true"></span>
+          </button>
+          <button
+            id="btn-close"
+            class="action-btn close-btn"
+            type="button"
+            title="Close"
+            aria-label="Close window"
+          >
+            <span class="ui-icon icon-close" aria-hidden="true"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Shared Surface Viewport (Sidebars, Chat/Research, Right Panels) -->
+      <main id="main-viewport"></main>
+    </div>
 
     <!-- Strict CSP-compliant static ES module entry point (no inline scripts) -->
     <script type="module" src="./js/app.js"></script>

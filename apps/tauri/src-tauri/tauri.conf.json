@@ -17,6 +17,8 @@
         "height": 720,
         "minWidth": 420,
         "minHeight": 520,
+        "decorations": false,
+        "shadow": false,
         "backgroundColor": "#000000",
         "resizable": true
       }

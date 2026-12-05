@@ -1,0 +1,194 @@
+/* ============================================================================
+ * Desktop Titlebar Layout & Window Controls
+ * Visible strictly on `data-host="desktop"` using OLED monochrome + Liquid Glass
+ * ============================================================================ */
+
+.titlebar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  height: var(--titlebar-height);
+  background-color: var(--bg-surface-1);
+  border: none;
+  padding: 0 var(--titlebar-padding-x);
+  position: relative;
+  z-index: 1000;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+html[data-host="desktop"] .titlebar {
+  display: flex;
+}
+
+/* Draggable center spacer between menus and window action buttons */
+.titlebar-drag-spacer {
+  flex: 1;
+  height: 100%;
+  cursor: default;
+}
+
+/* Left Chrome Section: Brand Toggle + Application Menus */
+.titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+/* Brand logo swaps to sidebar open/close glyph on hover */
+.brand-container {
+  width: var(--titlebar-icon-hit-width);
+  height: var(--titlebar-icon-hit-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+  position: relative;
+}
+
+.brand-container:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.brand-container:active {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.brand-logo-img {
+  width: var(--titlebar-logo-size);
+  height: var(--titlebar-logo-size);
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.brand-toggle-icon {
+  display: none;
+  width: var(--titlebar-icon-size);
+  height: var(--titlebar-icon-size);
+  background-color: var(--text-primary);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  pointer-events: none;
+}
+
+.brand-toggle-icon--opened {
+  -webkit-mask-image: url("../../assets/icons/titlebar/sidebar-opened.svg");
+  mask-image: url("../../assets/icons/titlebar/sidebar-opened.svg");
+}
+
+.brand-toggle-icon--closed {
+  -webkit-mask-image: url("../../assets/icons/titlebar/sidebar-closed.svg");
+  mask-image: url("../../assets/icons/titlebar/sidebar-closed.svg");
+}
+
+.brand-container.hovered .brand-logo-img {
+  display: none;
+}
+
+.brand-container.hovered .brand-toggle-icon {
+  display: inline-block;
+}
+
+/* Right Window Actions (Minimize / Maximize / Close) */
+.titlebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+  z-index: 1;
+}
+
+.action-btn {
+  width: var(--titlebar-icon-hit-width);
+  height: var(--titlebar-icon-hit-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.action-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.action-btn:active {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Close button strictly uses semantic danger tokens */
+.action-btn.close-btn:hover {
+  background-color: var(--danger-glass);
+  border-color: var(--danger-border);
+}
+
+.action-btn.close-btn:active {
+  background-color: rgba(215, 0, 21, 0.28);
+  border-color: var(--danger-base);
+}
+
+/* Universal CSS mask-image icon colorizer */
+.ui-icon {
+  display: inline-block;
+  width: var(--titlebar-icon-size);
+  height: var(--titlebar-icon-size);
+  background-color: var(--text-secondary);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  pointer-events: none;
+  transition: background-color 150ms ease;
+}
+
+.action-btn:hover .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.action-btn.close-btn .ui-icon {
+  background-color: var(--danger-base);
+}
+
+.action-btn.close-btn:hover .ui-icon {
+  background-color: #ff453a;
+}
+
+/* Titlebar window control SVG masks */
+.icon-minimize {
+  -webkit-mask-image: url("../../assets/icons/titlebar/minimize.svg");
+  mask-image: url("../../assets/icons/titlebar/minimize.svg");
+}
+
+.icon-maximize {
+  -webkit-mask-image: url("../../assets/icons/titlebar/maximize.svg");
+  mask-image: url("../../assets/icons/titlebar/maximize.svg");
+}
+
+.icon-unmaxmize {
+  -webkit-mask-image: url("../../assets/icons/titlebar/unmaxmize.svg");
+  mask-image: url("../../assets/icons/titlebar/unmaxmize.svg");
+}
+
+.icon-close {
+  -webkit-mask-image: url("../../assets/icons/titlebar/close.svg");
+  mask-image: url("../../assets/icons/titlebar/close.svg");
+}

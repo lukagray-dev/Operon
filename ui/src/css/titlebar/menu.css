@@ -1,0 +1,155 @@
+/* ============================================================================
+ * Titlebar Menus (File, View, Mode, Window, Help) & Liquid Glass Dropdowns
+ * ============================================================================ */
+
+.titlebar-menus {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.menu-container {
+  position: relative;
+}
+
+.menu-trigger {
+  height: 24px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.menu-trigger:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.menu-trigger.active {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+}
+
+/* Apple Liquid Glass Dropdown Popover */
+.dropdown-menu {
+  display: none;
+  position: absolute;
+  top: calc(var(--titlebar-height) - 4px);
+  left: 0;
+  min-width: var(--dropdown-width);
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  border-radius: var(--radius-badge);
+  box-shadow:
+    var(--glass-specular-top),
+    var(--glass-shadow);
+  padding: 4px;
+  z-index: 2000;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dropdown-menu.open {
+  display: flex;
+  animation: dropdownReveal 180ms var(--ease-spring);
+}
+
+@keyframes dropdownReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dropdown-item {
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.dropdown-item:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.dropdown-item:active {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.dropdown-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Reserved check gutter for toggleable View & Mode items */
+.dropdown-item-check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-block;
+  background-color: transparent;
+  pointer-events: none;
+}
+
+.dropdown-item.is-checked {
+  color: var(--text-primary);
+}
+
+.dropdown-item.is-checked .dropdown-item-check {
+  background-color: var(--text-primary);
+  -webkit-mask-image: url("../../assets/icons/settings/check.svg");
+  mask-image: url("../../assets/icons/settings/check.svg");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.dropdown-item-shortcut {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--mono-font);
+  margin-left: 16px;
+  flex-shrink: 0;
+}
+
+.dropdown-separator {
+  height: 1px;
+  background-color: rgba(255, 255, 255, 0.1);
+  margin: 4px 6px;
+}

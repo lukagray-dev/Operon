@@ -175,6 +175,15 @@
   /* Fluid Spring Motion */
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
+  /* Desktop Titlebar Geometry */
+  --titlebar-height: 36px;
+  --titlebar-padding-x: 12px;
+  --titlebar-logo-size: 20px;
+  --titlebar-icon-size: 14px;
+  --titlebar-icon-hit-width: 28px;
+  --titlebar-icon-hit-height: 24px;
+  --dropdown-width: 232px;
+
   /* Bundled Typography Defaults (zero system fallbacks) */
   --mono-font: "Operon KodeMono";
   --assistant-font: "Operon Literata";

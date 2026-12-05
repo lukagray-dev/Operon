@@ -1,0 +1,212 @@
+/**
+ * Titlebar application menus (`File`, `View`, `Mode`, `Window`, `Help`).
+ *
+ * Manages menu open/close state, hover-switching while a menu is open,
+ * `Escape` / outside-click dismissal, checkmark synchronization for toggleable
+ * `View` panels and active `Mode` (`Work` / `Research`), and IPC/state actions.
+ */
+
+import { appState, type AppStateSnapshot, type TitlebarMenuId } from "../shared/state.js";
+import {
+  closeWindowIpc,
+  createNewSessionIpc,
+  exitApplicationIpc,
+  openExternalUrlIpc,
+} from "./ipc.js";
+
+const DOCUMENTATION_URL = "https://github.com/lukagray-dev/Operon/tree/main/docs";
+const REPORT_BUG_URL = "https://github.com/lukagray-dev/Operon/issues";
+const FOLLOW_CREATOR_URL = "https://www.instagram.com/lukagray.official/";
+const REPOSITORY_URL = "https://github.com/lukagray-dev/Operon";
+
+const VALID_MENUS: ReadonlySet<string> = new Set([
+  "file",
+  "view",
+  "mode",
+  "window",
+  "help",
+]);
+
+/** Pure helper returning the next active menu after clicking a trigger. */
+export function resolveMenuTriggerClick(
+  currentMenu: TitlebarMenuId | null,
+  clickedMenu: string | undefined,
+): TitlebarMenuId | null {
+  if (!clickedMenu || !VALID_MENUS.has(clickedMenu)) {
+    return null;
+  }
+  const typed = clickedMenu as TitlebarMenuId;
+  return currentMenu === typed ? null : typed;
+}
+
+/** Pure helper returning the next active menu when hovering a trigger while a menu is open. */
+export function resolveMenuTriggerHover(
+  currentMenu: TitlebarMenuId | null,
+  hoveredMenu: string | undefined,
+): TitlebarMenuId | null {
+  if (!currentMenu || !hoveredMenu || !VALID_MENUS.has(hoveredMenu)) {
+    return currentMenu;
+  }
+  return hoveredMenu as TitlebarMenuId;
+}
+
+/** Updates `.is-checked` and `aria-checked` attributes on a checkable menu item. */
+function setMenuItemChecked(elementId: string, checked: boolean): void {
+  const el = document.getElementById(elementId);
+  if (!el) {
+    return;
+  }
+  el.classList.toggle("is-checked", checked);
+  el.setAttribute("aria-checked", String(checked));
+}
+
+/** Synchronizes open menu visibility and all `View` / `Mode` checkmarks with `appState`. */
+function syncMenuDomWithState(
+  snapshot: AppStateSnapshot,
+  menuTriggers: NodeListOf<HTMLButtonElement>,
+  dropdownMenus: NodeListOf<HTMLElement>,
+): void {
+  for (const btn of menuTriggers) {
+    const isActive = btn.dataset.menu === snapshot.activeMenu;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-expanded", String(isActive));
+  }
+
+  for (const menu of dropdownMenus) {
+    menu.classList.toggle("open", menu.dataset.menu === snapshot.activeMenu);
+  }
+
+  // View menu checkmarks (reflect current open state of each panel).
+  setMenuItemChecked("menu-item-view-left-sidebar", snapshot.sidebarOpen);
+  setMenuItemChecked("menu-item-view-right-sidebar", snapshot.rightSidebarOpen);
+  setMenuItemChecked("menu-item-view-git-diff", snapshot.gitDiffOpen);
+  setMenuItemChecked("menu-item-view-terminal", snapshot.terminalOpen);
+
+  // Mode menu radio checkmarks (Work vs Research).
+  setMenuItemChecked("menu-item-mode-work", snapshot.activeMode === "work");
+  setMenuItemChecked("menu-item-mode-research", snapshot.activeMode === "research");
+}
+
+/** Initializes all titlebar dropdown menus and binds their actions. */
+export function setupMenus(): void {
+  const menuTriggers = document.querySelectorAll<HTMLButtonElement>(".menu-trigger");
+  const dropdownMenus = document.querySelectorAll<HTMLElement>(".dropdown-menu");
+
+  for (const trigger of menuTriggers) {
+    trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const next = resolveMenuTriggerClick(appState.getActiveMenu(), trigger.dataset.menu);
+      appState.setActiveMenu(next);
+    });
+
+    trigger.addEventListener("mouseenter", () => {
+      const next = resolveMenuTriggerHover(appState.getActiveMenu(), trigger.dataset.menu);
+      appState.setActiveMenu(next);
+    });
+  }
+
+  // Prevent clicks inside an open dropdown surface from bubbling to `window` before item click runs.
+  for (const menu of dropdownMenus) {
+    menu.addEventListener("click", (event) => {
+      event.stopPropagation();
+    });
+  }
+
+  syncMenuDomWithState(appState.getSnapshot(), menuTriggers, dropdownMenus);
+  appState.subscribe((snapshot) => {
+    syncMenuDomWithState(snapshot, menuTriggers, dropdownMenus);
+  });
+
+  window.addEventListener("click", () => {
+    if (appState.getActiveMenu() !== null) {
+      appState.setActiveMenu(null);
+    }
+  });
+
+  window.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key === "Escape" && appState.getActiveMenu() !== null) {
+      event.preventDefault();
+      appState.setActiveMenu(null);
+    }
+  });
+
+  setupFileMenuActions();
+  setupViewMenuActions();
+  setupModeMenuActions();
+  setupWindowMenuActions();
+  setupHelpMenuActions();
+}
+
+function bindMenuAction(elementId: string, handler: () => void | Promise<void>): void {
+  document.getElementById(elementId)?.addEventListener("click", () => {
+    appState.setActiveMenu(null);
+    void Promise.resolve(handler()).catch((err) => {
+      console.warn(`[Titlebar:Menu] Action "${elementId}" failed:`, err);
+    });
+  });
+}
+
+function setupFileMenuActions(): void {
+  bindMenuAction("menu-item-new-chat", async () => {
+    const session = await createNewSessionIpc(
+      appState.getActiveMode(),
+      appState.getActiveWorkspaceDir(),
+    );
+    appState.setActiveSessionId(session.id);
+  });
+
+  bindMenuAction("menu-item-open-project", () => {
+    // State-driven stub until `left-sidebar` project picker UI is mounted.
+    appState.setSidebarOpen(true);
+  });
+
+  bindMenuAction("menu-item-settings", () => {
+    appState.setSettingsOpen(true);
+  });
+}
+
+function setupViewMenuActions(): void {
+  bindMenuAction("menu-item-view-left-sidebar", () => {
+    appState.toggleSidebar();
+  });
+
+  bindMenuAction("menu-item-view-right-sidebar", () => {
+    appState.toggleRightSidebar();
+  });
+
+  bindMenuAction("menu-item-view-git-diff", () => {
+    appState.toggleGitDiff();
+  });
+
+  bindMenuAction("menu-item-view-terminal", () => {
+    appState.toggleTerminal();
+  });
+}
+
+function setupModeMenuActions(): void {
+  bindMenuAction("menu-item-mode-work", () => {
+    appState.setActiveMode("work");
+  });
+
+  bindMenuAction("menu-item-mode-research", () => {
+    appState.setActiveMode("research");
+  });
+}
+
+function setupWindowMenuActions(): void {
+  bindMenuAction("menu-item-close-window", () => closeWindowIpc());
+  bindMenuAction("menu-item-exit", () => exitApplicationIpc());
+}
+
+function setupHelpMenuActions(): void {
+  bindMenuAction("menu-item-documentation", () => openExternalUrlIpc(DOCUMENTATION_URL));
+  bindMenuAction("menu-item-check-update", () => {
+    // State-driven placeholder until the updater UI module is mounted.
+  });
+  bindMenuAction("menu-item-report-bug", () => openExternalUrlIpc(REPORT_BUG_URL));
+  bindMenuAction("menu-item-about", () => {
+    appState.setSettingsOpen(true);
+  });
+  bindMenuAction("menu-item-follow-creator", () => openExternalUrlIpc(FOLLOW_CREATOR_URL));
+  bindMenuAction("menu-item-see-repo", () => openExternalUrlIpc(REPOSITORY_URL));
+}
