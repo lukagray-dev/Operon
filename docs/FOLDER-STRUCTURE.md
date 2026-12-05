@@ -79,7 +79,8 @@ Operon/
 │   ├── STORAGE-WORKSPACE-AND-MEMORY.md
 │   ├── SYSTEM-PROMPT-AND-SESSIONS.md
 │   ├── TOOLS-AND-RESEARCH.md
-│   └── RPC-AND-TRANSPORTS.md
+│   ├── RPC-AND-TRANSPORTS.md
+│   └── UI-ARCHITECTURE-AND-MOCKING.md
 ├── scripts/                        # Cross-surface build, Desktop/Mobile/Chrome runners, catalog sync & Native Messaging setup
 │   ├── build-all.mjs
 │   ├── tauri-prepare.mjs
