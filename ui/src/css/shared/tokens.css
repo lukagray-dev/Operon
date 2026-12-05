@@ -184,6 +184,14 @@
   --titlebar-icon-hit-height: 24px;
   --dropdown-width: 232px;
 
+  /* Left Sidebar & Cross-Surface Drawer Geometry */
+  --sidebar-width: 260px;
+  --sidebar-min-width: 200px;
+  --sidebar-max-width: 450px;
+  --drawer-mobile-width: min(75vw, 320px);
+  /* Explicit exception in docs/ui/LEFT-SIDEBAR.md for the Research mode heading accent */
+  --mode-research-color: #4da3ff;
+
   /* Bundled Typography Defaults (zero system fallbacks) */
   --mono-font: "Operon KodeMono";
   --assistant-font: "Operon Literata";

@@ -2,14 +2,16 @@
  * Stateful in-memory JSON-RPC 2.0 mock transport (`?mock=1`).
  *
  * Architectural rule (`docs/UI-ARCHITECTURE-AND-MOCKING.md`):
- * All dummy data, simulated desktop window state, and fake push notifications
- * live strictly inside this transport module—never inside feature UI modules.
- * When the real Rust backend (`operon-rs` / `operon-bridge` / Tauri Desktop) handles
- * an RPC method, zero lines of feature UI code need to change.
+ * All dummy data, simulated desktop window state, Google OAuth fixtures,
+ * and fake push notifications live strictly inside this transport module—never
+ * inside feature UI modules. When the real Rust backend (`operon-rs` /
+ * `operon-bridge` / Tauri Desktop) implements an RPC method, zero lines of
+ * feature UI code need to change.
  */
 
 import type { RawRpcTransport } from "./rpc.js";
 import type {
+  GoogleAccountProfile,
   HostKind,
   JsonRpcRequest,
   JsonRpcResponse,
@@ -18,7 +20,7 @@ import type {
   SessionSummary,
 } from "./types.js";
 
-/** Diagnostic snapshot exposed via `getMockState()` or `system.*` for inspection/testing. */
+/** Diagnostic snapshot of simulated Desktop native window state. */
 export interface MockWindowState {
   isMaximized: boolean;
   isMinimized: boolean;
@@ -27,13 +29,35 @@ export interface MockWindowState {
 }
 
 /**
+ * Inline CSP-safe monochrome avatar SVG (`data:image/svg+xml`) so strict
+ * `img-src 'self' data:` policies never block the dummy signed-in profile image.
+ */
+const DUMMY_GOOGLE_AVATAR_DATA_URI =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+      `<rect width="64" height="64" rx="32" fill="#262626"/>` +
+      `<circle cx="32" cy="24" r="11" fill="#ffffff"/>` +
+      `<path d="M14 54c3.5-10 11-15 18-15s14.5 5 18 15" fill="#ffffff"/>` +
+      `</svg>`,
+  );
+
+const DUMMY_GOOGLE_ACCOUNT: GoogleAccountProfile = {
+  sub: "109876543210987654321",
+  email: "alex.mercer@operon.dev",
+  name: "Alex Mercer",
+  avatar_url: DUMMY_GOOGLE_AVATAR_DATA_URI,
+};
+
+/**
  * Creates an isolated stateful `RawRpcTransport` for `?mock=1` previews and unit tests.
- * Each invocation gets its own in-memory session manifest and window state so tests
- * never leak state across cases.
+ * Each invocation gets its own in-memory session manifest, auth state, and window state
+ * so tests never leak state across cases.
  */
 export function createMockTransport(host: HostKind): RawRpcTransport {
   const notificationListeners = new Set<(rawNotification: string) => void>();
   let sequenceCounter = 1;
+  let signedInAccount: GoogleAccountProfile | null = null;
 
   // Simulated Desktop native window state used by titlebar controls.
   const windowState: MockWindowState = {
@@ -43,7 +67,8 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     openedUrls: [],
   };
 
-  // Initial spec-exact `index.json` session fixtures covering Research, Work, and Channel modes.
+  // Initial spec-exact `index.json` session fixtures covering Research, Project Work,
+  // Standalone Work, and Channel sessions.
   const sessions: SessionSummary[] = [
     {
       id: "res_01J9X8K2M4N6P8Q0R2S4T6V8W0",
@@ -56,9 +81,24 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       created_at: "2026-12-01T15:10:00Z",
       updated_at: "2026-12-01T15:14:22Z",
       message_count: 6,
-      pinned: false,
+      pinned: true,
       archived: false,
       content_hash: "sha256:9f86d081884c7d659a2feaa0c55ad015",
+    },
+    {
+      id: "res_01J9X8K2M4N6P8Q0R2S4T6V8W1",
+      mode: "research",
+      channel: null,
+      role: "owner",
+      title: "Apple Liquid Glass CSS Backdrop Benchmarks",
+      host: "desktop",
+      workspace_dir: null,
+      created_at: "2026-12-02T11:20:00Z",
+      updated_at: "2026-12-02T11:42:10Z",
+      message_count: 8,
+      pinned: false,
+      archived: false,
+      content_hash: "sha256:b3d9f01884c7d659a2feaa0c55ad0911",
     },
     {
       id: "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
@@ -76,12 +116,42 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       content_hash: "sha256:4a44dc15364204a80fe80e9039455cc1",
     },
     {
+      id: "wrk_01J9X9A1B2C3D4E5F6G7H8J9K2",
+      mode: "work",
+      channel: null,
+      role: "owner",
+      title: "Build cross-surface Liquid Glass sidebar",
+      host: "vscode",
+      workspace_dir: "D:\\Operon",
+      created_at: "2026-12-03T10:15:00Z",
+      updated_at: "2026-12-03T10:45:00Z",
+      message_count: 9,
+      pinned: false,
+      archived: false,
+      content_hash: "sha256:7d12dc15364204a80fe80e9039455aa2",
+    },
+    {
+      id: "wrk_01J9X9B1B2C3D4E5F6G7H8J9K1",
+      mode: "work",
+      channel: null,
+      role: "owner",
+      title: "Draft weekly release checklist",
+      host: "desktop",
+      workspace_dir: null,
+      created_at: "2026-12-02T14:00:00Z",
+      updated_at: "2026-12-02T14:22:00Z",
+      message_count: 5,
+      pinned: false,
+      archived: false,
+      content_hash: "sha256:6b21cc15364204a80fe80e9039455dd3",
+    },
+    {
       id: "chn_01J9XA00000000000000000001",
       mode: "work",
       channel: "whatsapp",
       role: "guest",
-      title: "Client inquiry on project timeline",
-      host: "desktop",
+      title: "Client inquiry (+9198...)",
+      host: null,
       workspace_dir: null,
       created_at: "2026-12-02T09:00:00Z",
       updated_at: "2026-12-02T09:12:00Z",
@@ -89,6 +159,21 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       pinned: false,
       archived: false,
       content_hash: "sha256:2c26b46b68ffc68ff99b453c1d304134",
+    },
+    {
+      id: "chn_01J9XA00000000000000000002",
+      mode: "work",
+      channel: "telegram",
+      role: "owner",
+      title: "Build server status check",
+      host: null,
+      workspace_dir: null,
+      created_at: "2026-12-03T08:30:00Z",
+      updated_at: "2026-12-03T08:40:00Z",
+      message_count: 3,
+      pinned: false,
+      archived: false,
+      content_hash: "sha256:9f26b46b68ffc68ff99b453c1d304998",
     },
   ];
 
@@ -131,6 +216,13 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     const prefix = mode === "research" ? "res" : "wrk";
     const suffix = String(sequenceCounter++).padStart(26, "0");
     return `${prefix}_${suffix}`;
+  }
+
+  function findSessionIndex(sessionId: unknown): number {
+    if (typeof sessionId !== "string" || !sessionId.trim()) {
+      return -1;
+    }
+    return sessions.findIndex((item) => item.id === sessionId);
   }
 
   function handleMethod(
@@ -184,12 +276,56 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, { ok: true });
       }
 
+      // --- Google OAuth Mock RPCs ---
+      case "auth.status":
+        return okReply(id, {
+          signed_in: signedInAccount !== null,
+          account: signedInAccount,
+        });
+
+      case "auth.signin":
+        signedInAccount = { ...DUMMY_GOOGLE_ACCOUNT };
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/config/profile.json"],
+          scopes: ["config"],
+        });
+        return okReply(id, {
+          signed_in: true,
+          account: signedInAccount,
+        });
+
+      case "auth.signout":
+        signedInAccount = null;
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/config/profile.json"],
+          scopes: ["config"],
+        });
+        return okReply(id, {
+          signed_in: false,
+          account: null,
+        });
+
       // --- Session Manifest RPCs ---
       case "session.list": {
         const modeFilter = typeof params.mode === "string" ? params.mode : null;
-        const filtered = modeFilter
-          ? sessions.filter((item) => item.mode === modeFilter)
-          : [...sessions];
+        const includeArchived = params.archived === true;
+        const query =
+          typeof params.query === "string" ? params.query.trim().toLowerCase() : "";
+
+        const filtered = sessions.filter((item) => {
+          if (!includeArchived && item.archived) {
+            return false;
+          }
+          if (modeFilter && item.mode !== modeFilter) {
+            return false;
+          }
+          if (query) {
+            const titleMatch = item.title.toLowerCase().includes(query);
+            const workspaceMatch = (item.workspace_dir ?? "").toLowerCase().includes(query);
+            return titleMatch || workspaceMatch;
+          }
+          return true;
+        });
         return okReply(id, { sessions: filtered });
       }
 
@@ -202,7 +338,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           mode,
           channel: null,
           role: "owner",
-          title: typed.title?.trim() || (mode === "research" ? "New Research" : "New Conversation"),
+          title:
+            typed.title?.trim() ||
+            (mode === "research" ? "New Research" : "New Conversation"),
           host,
           workspace_dir: mode === "research" ? null : (typed.workspace_dir ?? null),
           created_at: now,
@@ -218,6 +356,116 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           scopes: ["index", "session"],
         });
         return okReply(id, { session });
+      }
+
+      case "session.rename": {
+        const idx = findSessionIndex(params.session_id);
+        const newTitle = typeof params.title === "string" ? params.title.trim() : "";
+        if (idx === -1 || !newTitle) {
+          return errReply(id, -32602, "Invalid params for session.rename");
+        }
+        sessions[idx] = {
+          ...sessions[idx],
+          title: newTitle,
+          updated_at: new Date().toISOString(),
+        };
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/index.json"],
+          scopes: ["index", "session"],
+        });
+        return okReply(id, { session: sessions[idx] });
+      }
+
+      case "session.pin": {
+        const idx = findSessionIndex(params.session_id);
+        if (idx === -1 || typeof params.pinned !== "boolean") {
+          return errReply(id, -32602, "Invalid params for session.pin");
+        }
+        sessions[idx] = {
+          ...sessions[idx],
+          pinned: params.pinned,
+          updated_at: new Date().toISOString(),
+        };
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/index.json"],
+          scopes: ["index"],
+        });
+        return okReply(id, { session: sessions[idx] });
+      }
+
+      case "session.archive": {
+        const idx = findSessionIndex(params.session_id);
+        if (idx === -1 || typeof params.archived !== "boolean") {
+          return errReply(id, -32602, "Invalid params for session.archive");
+        }
+        sessions[idx] = {
+          ...sessions[idx],
+          archived: params.archived,
+          updated_at: new Date().toISOString(),
+        };
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/index.json"],
+          scopes: ["index"],
+        });
+        return okReply(id, { session: sessions[idx] });
+      }
+
+      case "session.move": {
+        const idx = findSessionIndex(params.session_id);
+        if (idx === -1) {
+          return errReply(id, -32602, "Invalid session_id for session.move");
+        }
+        const workspaceDir =
+          typeof params.workspace_dir === "string" && params.workspace_dir.trim()
+            ? params.workspace_dir.trim()
+            : null;
+        sessions[idx] = {
+          ...sessions[idx],
+          workspace_dir: workspaceDir,
+          updated_at: new Date().toISOString(),
+        };
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/index.json"],
+          scopes: ["index", "session"],
+        });
+        return okReply(id, { session: sessions[idx] });
+      }
+
+      case "session.fork": {
+        const idx = findSessionIndex(params.session_id);
+        if (idx === -1) {
+          return errReply(id, -32602, "Invalid session_id for session.fork");
+        }
+        const source = sessions[idx];
+        const now = new Date().toISOString();
+        const forked: SessionSummary = {
+          ...source,
+          id: nextSessionId(source.mode),
+          title: `${source.title} (Fork)`,
+          created_at: now,
+          updated_at: now,
+          pinned: false,
+          content_hash: `sha256:fork_${sequenceCounter}`,
+        };
+        sessions.unshift(forked);
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/index.json"],
+          scopes: ["index", "session"],
+        });
+        return okReply(id, { session: forked });
+      }
+
+      case "session.delete": {
+        const idx = findSessionIndex(params.session_id);
+        if (idx === -1) {
+          return errReply(id, -32602, "Invalid session_id for session.delete");
+        }
+        sessions.splice(idx, 1);
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/index.json"],
+          scopes: ["index", "session"],
+        });
+        return okReply(id, { ok: true });
       }
 
       default:

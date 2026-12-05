@@ -1,10 +1,11 @@
 /**
  * Shared TypeScript wire contracts for JSON-RPC 2.0, host detection,
- * session manifests, and Desktop shell window controls.
+ * session manifests, Google OAuth status, and Desktop shell window controls.
  *
  * Keeping all canonical types in this single file ensures feature modules
- * (such as `titlebar/`) and `mockTransport.ts` speak the exact same schemas
- * defined in `docs/RPC-AND-TRANSPORTS.md` and `docs/STORAGE-WORKSPACE-AND-MEMORY.md`.
+ * (such as `titlebar/` and `left-sidebar/`) and `mockTransport.ts` speak the
+ * exact same schemas defined in `docs/RPC-AND-TRANSPORTS.md` and
+ * `docs/STORAGE-WORKSPACE-AND-MEMORY.md`.
  */
 
 /** Runtime surface hosting the shared static UI bundle. */
@@ -46,6 +47,20 @@ export interface JsonRpcNotification<TParams = unknown> {
   params: TParams;
 }
 
+/** Google account identity cached in `~/.operon/config/profile.json`. */
+export interface GoogleAccountProfile {
+  sub: string;
+  email: string;
+  name: string;
+  avatar_url: string;
+}
+
+/** Result returned by `auth.status`, `auth.signin`, and `auth.signout`. */
+export interface AuthStatusResult {
+  signed_in: boolean;
+  account: GoogleAccountProfile | null;
+}
+
 /** Lightweight session manifest entry stored in `~/.operon/index.json`. */
 export interface SessionSummary {
   id: string;
@@ -53,7 +68,7 @@ export interface SessionSummary {
   channel: string | null;
   role: SessionRole;
   title: string;
-  host: HostKind;
+  host: HostKind | null;
   workspace_dir: string | null;
   created_at: string;
   updated_at: string;
@@ -77,7 +92,7 @@ export interface SessionCreateParams {
   title?: string;
 }
 
-/** Result returned by `session.create`. */
+/** Result returned by `session.create`, `session.rename`, `session.pin`, `session.fork`, etc. */
 export interface SessionCreateResult {
   session: SessionSummary;
 }

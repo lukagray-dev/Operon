@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Operon</title>
     <link rel="stylesheet" href="./css/shared/tokens.css" />
+    <link rel="stylesheet" href="./css/shared/dialog.css" />
     <link rel="stylesheet" href="./css/titlebar/titlebar.css" />
     <link rel="stylesheet" href="./css/titlebar/menu.css" />
+    <link rel="stylesheet" href="./css/left-sidebar/sidebar.css" />
     <link rel="stylesheet" href="./css/app.css" />
   </head>
   <body>
@@ -139,10 +141,10 @@
               <div class="dropdown-menu" data-menu="mode" role="menu">
                 <button
                   id="menu-item-mode-work"
-                  class="dropdown-item is-checked"
+                  class="dropdown-item"
                   type="button"
                   role="menuitemradio"
-                  aria-checked="true"
+                  aria-checked="false"
                 >
                   <span class="dropdown-item-main">
                     <span class="dropdown-item-check" aria-hidden="true"></span>
@@ -151,10 +153,10 @@
                 </button>
                 <button
                   id="menu-item-mode-research"
-                  class="dropdown-item"
+                  class="dropdown-item is-checked"
                   type="button"
                   role="menuitemradio"
-                  aria-checked="false"
+                  aria-checked="true"
                 >
                   <span class="dropdown-item-main">
                     <span class="dropdown-item-check" aria-hidden="true"></span>
@@ -258,8 +260,226 @@
         </div>
       </header>
 
-      <!-- Main Shared Surface Viewport (Sidebars, Chat/Research, Right Panels) -->
-      <main id="main-viewport"></main>
+      <!-- Main Shared Surface Viewport (Left Sidebar + Backdrop + Central Content Pane) -->
+      <main id="main-viewport">
+        <!-- Cross-Surface Left Sidebar (Docked on Desktop, Push-Drawer on Mobile, 40% Overlay on VS Code/Chrome) -->
+        <aside id="left-sidebar" class="left-sidebar" aria-label="Navigation sidebar">
+          <!-- Mode Heading Switcher: `Operon Work >` / `Operon Research >` -->
+          <div class="sidebar-mode-header">
+            <button
+              id="btn-sidebar-mode"
+              class="btn-sidebar-mode"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+            >
+              <span class="sidebar-mode-title">
+                <span class="sidebar-mode-brand">Operon</span>
+                <span id="sidebar-mode-label" class="sidebar-mode-value is-research">Research</span>
+              </span>
+              <span class="sidebar-mode-chevron" aria-hidden="true"></span>
+            </button>
+
+            <div id="sidebar-mode-dropdown" class="dropdown-menu sidebar-mode-dropdown" role="menu">
+              <button
+                id="sidebar-mode-opt-work"
+                class="dropdown-item"
+                type="button"
+                role="menuitemradio"
+                aria-checked="false"
+              >
+                <span class="dropdown-item-main">
+                  <span class="dropdown-item-check" aria-hidden="true"></span>
+                  <span>Work</span>
+                </span>
+              </button>
+              <button
+                id="sidebar-mode-opt-research"
+                class="dropdown-item is-checked"
+                type="button"
+                role="menuitemradio"
+                aria-checked="true"
+              >
+                <span class="dropdown-item-main">
+                  <span class="dropdown-item-check" aria-hidden="true"></span>
+                  <span>Research</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Top Actions -->
+          <div class="sidebar-top">
+            <button id="btn-new-chat" class="btn-new-chat" type="button">
+              <span class="btn-new-chat-left">
+                <span class="ui-icon icon-sidebar-new-chat" aria-hidden="true"></span>
+                <span>New conversation</span>
+              </span>
+              <span class="key-badge">Ctrl+N</span>
+            </button>
+
+            <div class="sidebar-search-container">
+              <span class="ui-icon icon-sidebar-search" aria-hidden="true"></span>
+              <input
+                id="sidebar-search-input"
+                class="sidebar-search-input"
+                type="text"
+                placeholder="Search conversation..."
+                aria-label="Search conversation"
+              />
+              <button
+                id="btn-search-clear"
+                class="btn-search-clear"
+                type="button"
+                title="Clear search"
+                aria-label="Clear search"
+              >
+                <span class="ui-icon icon-sidebar-clear" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <button id="btn-sidebar-automation" class="btn-sidebar-automation" type="button">
+              <span class="ui-icon icon-sidebar-automation" aria-hidden="true"></span>
+              <span>Automation</span>
+            </button>
+          </div>
+
+          <!-- Scrollable Middle Section -->
+          <div class="sidebar-scroll-content">
+            <!-- Projects Section (Work Mode) -->
+            <section id="section-projects" class="sidebar-section" hidden>
+              <div class="section-header">
+                <button id="header-projects" class="section-header-left" type="button">
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
+                  <span>Projects</span>
+                  <span id="projects-count-badge" class="count-pill">0</span>
+                </button>
+                <button
+                  id="btn-add-project"
+                  class="section-action-btn"
+                  type="button"
+                  title="Add Project Folder"
+                  aria-label="Add Project Folder"
+                >
+                  <span class="ui-icon icon-sidebar-folder-input" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div id="projects-items-container" class="section-items"></div>
+            </section>
+
+            <!-- Standalone Chats Section -->
+            <section id="section-chats" class="sidebar-section">
+              <div class="section-header">
+                <button id="header-chats" class="section-header-left" type="button">
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
+                  <span id="chats-section-title">Chats</span>
+                  <span id="chats-count-badge" class="count-pill">0</span>
+                </button>
+                <button
+                  id="btn-add-general-chat"
+                  class="section-action-btn"
+                  type="button"
+                  title="New Conversation"
+                  aria-label="New Conversation"
+                >
+                  <span class="ui-icon icon-sidebar-new-chat" aria-hidden="true"></span>
+                </button>
+              </div>
+              <div id="chats-items-container" class="section-items"></div>
+            </section>
+
+            <!-- WhatsApp Channel Section -->
+            <section id="section-whatsapp" class="sidebar-section" hidden>
+              <div class="section-header">
+                <button id="header-whatsapp" class="section-header-left" type="button">
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
+                  <span class="ui-icon icon-sidebar-whatsapp" aria-hidden="true"></span>
+                  <span>WhatsApp</span>
+                  <span id="whatsapp-count-badge" class="count-pill">0</span>
+                </button>
+              </div>
+              <div id="whatsapp-items-container" class="section-items"></div>
+            </section>
+
+            <!-- Telegram Channel Section -->
+            <section id="section-telegram" class="sidebar-section" hidden>
+              <div class="section-header">
+                <button id="header-telegram" class="section-header-left" type="button">
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
+                  <span class="ui-icon icon-sidebar-telegram" aria-hidden="true"></span>
+                  <span>Telegram</span>
+                  <span id="telegram-count-badge" class="count-pill">0</span>
+                </button>
+              </div>
+              <div id="telegram-items-container" class="section-items"></div>
+            </section>
+          </div>
+
+          <!-- Bottom Google Auth / Profile + Dropup Menu -->
+          <div class="sidebar-bottom">
+            <div id="sidebar-profile-dropup" class="dropdown-menu sidebar-profile-dropup" role="menu">
+              <button id="profile-menu-settings" class="dropdown-item" type="button" role="menuitem">
+                <span class="dropdown-item-main">
+                  <span class="ui-icon icon-sidebar-settings" aria-hidden="true"></span>
+                  <span>Settings</span>
+                </span>
+                <span class="dropdown-item-shortcut key-badge">Ctrl+,</span>
+              </button>
+              <div class="dropdown-separator" role="separator"></div>
+              <button id="profile-menu-signout" class="dropdown-item danger" type="button" role="menuitem">
+                <span class="dropdown-item-main">
+                  <span class="ui-icon icon-sidebar-sign-out" aria-hidden="true"></span>
+                  <span>Sign Out</span>
+                </span>
+              </button>
+            </div>
+
+            <button id="btn-sidebar-auth" class="btn-sidebar-auth" type="button">
+              <span class="ui-icon icon-sidebar-google" aria-hidden="true"></span>
+              <span>Sign-In/Up with Google</span>
+            </button>
+
+            <button
+              id="btn-sidebar-profile"
+              class="btn-sidebar-profile"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              hidden
+            >
+              <span class="sidebar-profile-identity">
+                <img id="sidebar-profile-avatar" class="sidebar-profile-avatar" src="" alt="" />
+                <span class="sidebar-profile-text">
+                  <span id="sidebar-profile-name" class="sidebar-profile-name"></span>
+                  <span id="sidebar-profile-email" class="sidebar-profile-email"></span>
+                </span>
+              </span>
+              <span class="ui-icon icon-sidebar-more-vertical" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <!-- Desktop Right Resize Handle -->
+          <div id="sidebar-resize-handle" class="sidebar-resize-handle" aria-hidden="true"></div>
+        </aside>
+
+        <!-- Tap/Click Backdrop for Mobile Push-Drawer and VS Code/Chrome 40% Overlay -->
+        <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+
+        <!-- Central Content Pane (contains non-desktop top-left drawer toggle button) -->
+        <section id="content-pane" class="main-content-layout">
+          <div class="main-content-header-bar">
+            <button
+              id="btn-main-sidebar-toggle"
+              class="main-sidebar-toggle-btn"
+              type="button"
+              title="Toggle Sidebar"
+              aria-label="Toggle Sidebar"
+            >
+              <span id="main-sidebar-toggle-icon" class="ui-icon icon-sidebar-toggle-closed" aria-hidden="true"></span>
+            </button>
+          </div>
+        </section>
+      </main>
     </div>
 
     <!-- Strict CSP-compliant static ES module entry point (no inline scripts) -->

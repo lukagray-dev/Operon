@@ -162,7 +162,7 @@ test("appState tracks View panel toggles, Mode switching, and notifies only on r
   assert.equal(appState.toggleRightSidebar(), true);
   assert.equal(appState.toggleGitDiff(), true);
   assert.equal(appState.toggleTerminal(), true);
-  appState.setActiveMode("research");
+  assert.equal(appState.setActiveMode("work"), true);
   appState.setActiveMenu("mode");
 
   const snap = appState.getSnapshot();
@@ -170,7 +170,7 @@ test("appState tracks View panel toggles, Mode switching, and notifies only on r
   assert.equal(snap.rightSidebarOpen, true);
   assert.equal(snap.gitDiffOpen, true);
   assert.equal(snap.terminalOpen, true);
-  assert.equal(snap.activeMode, "research");
+  assert.equal(snap.activeMode, "work");
   assert.equal(snap.activeMenu, "mode");
   assert.equal(notifications, 6);
 

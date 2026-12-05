@@ -1,56 +1,98 @@
 /**
  * Shared reactive UI state store for cross-component coordination.
  *
- * Holds pure in-memory UI state (sidebar visibility, right sidebar, git diff,
- * terminal drawer, active mode, maximize state, and open titlebar menu) with
- * zero DOM dependencies so it remains 100% unit-testable in Node.
+ * Holds pure in-memory UI state (host defaults, sidebar visibility, right sidebar,
+ * git diff, terminal drawer, active mode, maximize state, open menu, and Google auth)
+ * with zero DOM dependencies so it remains 100% unit-testable in Node.
  */
 
-import type { SessionMode } from "./types.js";
+import type { GoogleAccountProfile, HostKind, SessionMode } from "./types.js";
 
-/** Identifiers matching the five top-level titlebar menus (`data-menu="..."`). */
+/** Identifiers matching the five top-level Desktop titlebar menus (`data-menu="..."`). */
 export type TitlebarMenuId = "file" | "view" | "mode" | "window" | "help";
 
 /** Immutable snapshot of the shared UI state exposed to subscribers. */
 export interface AppStateSnapshot {
+  hostKind: HostKind;
   sidebarOpen: boolean;
   rightSidebarOpen: boolean;
   gitDiffOpen: boolean;
   terminalOpen: boolean;
   settingsOpen: boolean;
+  automationOpen: boolean;
   activeMode: SessionMode;
   isMaximized: boolean;
   activeMenu: TitlebarMenuId | null;
   activeSessionId: string | null;
   activeWorkspaceDir: string | null;
+  authAccount: GoogleAccountProfile | null;
 }
 
 type StateChangeListener = (snapshot: AppStateSnapshot) => void;
 
 const DEFAULT_SNAPSHOT: AppStateSnapshot = {
+  hostKind: "desktop",
   sidebarOpen: true,
   rightSidebarOpen: false,
   gitDiffOpen: false,
   terminalOpen: false,
   settingsOpen: false,
-  activeMode: "work",
+  automationOpen: false,
+  activeMode: "research",
   isMaximized: false,
   activeMenu: null,
   activeSessionId: null,
   activeWorkspaceDir: null,
+  authAccount: null,
 };
 
 /**
- * Central state coordinator shared by the titlebar and upcoming feature panels
- * (`left-sidebar`, `right-sidebar`, `main-content`, and `settings`).
+ * Resolves whether `host` can currently switch into `targetMode`.
+ *
+ * Mobile runs strictly in AI Research locally; switching to Work on Mobile will
+ * later show the Remote Cockpit connection view, and is currently a no-op.
+ */
+export function canSwitchModeOnHost(host: HostKind, targetMode: SessionMode): boolean {
+  if (host === "mobile" && targetMode === "work") {
+    return false;
+  }
+  return true;
+}
+
+/** Computes initial surface-specific `sidebarOpen` and `activeMode` defaults. */
+export function resolveHostDefaults(host: HostKind): Pick<AppStateSnapshot, "hostKind" | "sidebarOpen" | "activeMode"> {
+  switch (host) {
+    case "mobile":
+      return { hostKind: host, sidebarOpen: false, activeMode: "research" };
+    case "desktop":
+      return { hostKind: host, sidebarOpen: true, activeMode: "research" };
+    case "vscode":
+    case "chrome":
+      return { hostKind: host, sidebarOpen: false, activeMode: "work" };
+  }
+}
+
+/**
+ * Central state coordinator shared by `titlebar/`, `left-sidebar/`,
+ * and upcoming surface panels (`right-sidebar`, `main-content`, `settings`).
  */
 export class AppStateManager {
   private state: AppStateSnapshot = { ...DEFAULT_SNAPSHOT };
   private readonly listeners = new Set<StateChangeListener>();
 
+  /** Applies surface-specific startup defaults (sidebar drawer state & default mode). */
+  public initHostDefaults(host: HostKind): void {
+    const defaults = resolveHostDefaults(host);
+    this.update(defaults);
+  }
+
   /** Returns a shallow copy of the full state snapshot. */
   public getSnapshot(): AppStateSnapshot {
     return { ...this.state };
+  }
+
+  public getHostKind(): HostKind {
+    return this.state.hostKind;
   }
 
   public getSidebarOpen(): boolean {
@@ -123,12 +165,34 @@ export class AppStateManager {
     return next;
   }
 
+  public getAutomationOpen(): boolean {
+    return this.state.automationOpen;
+  }
+
+  public setAutomationOpen(open: boolean): void {
+    this.update({ automationOpen: open });
+  }
+
+  public toggleAutomation(): boolean {
+    const next = !this.state.automationOpen;
+    this.update({ automationOpen: next });
+    return next;
+  }
+
   public getActiveMode(): SessionMode {
     return this.state.activeMode;
   }
 
-  public setActiveMode(mode: SessionMode): void {
+  /**
+   * Switches between `research` and `work` modes when permitted on the active surface.
+   * Returns `true` if mode changed or already matched, or `false` if blocked (e.g., Mobile -> Work).
+   */
+  public setActiveMode(mode: SessionMode): boolean {
+    if (!canSwitchModeOnHost(this.state.hostKind, mode)) {
+      return false;
+    }
     this.update({ activeMode: mode });
+    return true;
   }
 
   public getIsMaximized(): boolean {
@@ -161,6 +225,21 @@ export class AppStateManager {
 
   public setActiveWorkspaceDir(workspaceDir: string | null): void {
     this.update({ activeWorkspaceDir: workspaceDir });
+  }
+
+  public selectSession(sessionId: string | null, workspaceDir: string | null): void {
+    this.update({
+      activeSessionId: sessionId,
+      activeWorkspaceDir: workspaceDir,
+    });
+  }
+
+  public getAuthAccount(): GoogleAccountProfile | null {
+    return this.state.authAccount;
+  }
+
+  public setAuthAccount(account: GoogleAccountProfile | null): void {
+    this.update({ authAccount: account });
   }
 
   /** Registers a listener invoked synchronously whenever any tracked field changes. */
