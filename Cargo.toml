@@ -8,10 +8,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/operon-common",
-    "crates/operon-research",
-    "crates/operon-agent",
-    "crates/operon-rpc",
+    "crates/operon-rs",
+    "crates/operon-bridge",
     "apps/tauri/src-tauri",
 ]
 
@@ -26,11 +24,9 @@ rust-version = "1.85"
 # Centralized dependency definitions used across all crates and Tauri.
 # Keeping versions here prevents version skew and duplicate compilation.
 [workspace.dependencies]
-# Internal workspace crates (acyclic dependency graph: common -> research/agent -> rpc)
-operon-common = { path = "crates/operon-common" }
-operon-research = { path = "crates/operon-research" }
-operon-agent = { path = "crates/operon-agent" }
-operon-rpc = { path = "crates/operon-rpc" }
+# Internal workspace crates (linear dependency graph: operon-rs -> operon-bridge)
+operon-rs = { path = "crates/operon-rs" }
+operon-bridge = { path = "crates/operon-bridge" }
 
 # Serialization & structured error handling
 serde = { version = "1.0", features = ["derive"] }

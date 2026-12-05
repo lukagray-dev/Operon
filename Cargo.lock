@@ -2130,39 +2130,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
-name = "operon-agent"
+name = "operon-bridge"
 version = "0.1.0"
 dependencies = [
- "operon-common",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "operon-common"
-version = "0.1.0"
-dependencies = [
+ "operon-rs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
 
 [[package]]
-name = "operon-research"
+name = "operon-rs"
 version = "0.1.0"
 dependencies = [
- "operon-common",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "operon-rpc"
-version = "0.1.0"
-dependencies = [
- "operon-agent",
- "operon-common",
- "operon-research",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2172,7 +2152,7 @@ dependencies = [
 name = "operon-tauri"
 version = "0.1.0"
 dependencies = [
- "operon-rpc",
+ "operon-bridge",
  "tauri",
  "tauri-build",
 ]

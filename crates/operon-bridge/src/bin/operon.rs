@@ -9,7 +9,7 @@ use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::process;
 
-use operon_rpc::RpcRouter;
+use operon_bridge::RpcRouter;
 
 /// Daemon version read from Cargo at compile time.
 const DAEMON_VERSION: &str = env!("CARGO_PKG_VERSION");

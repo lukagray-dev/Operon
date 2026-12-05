@@ -1,8 +1,8 @@
 # Operon Permission & Tools Mapping
 
-This document defines the canonical security, directory sandboxing, and tool execution policy for **Operon's agentic Work and Channel workflows (`crates/operon-agent`)**, persisted locally at `~/.operon/config/permissions.json` and synchronized across devices via the user's hidden Google Drive `appDataFolder` (see `docs/STORAGE-WORKSPACE-AND-MEMORY.md`).
+This document defines the canonical security, directory sandboxing, and tool execution policy for **Operon's agentic Work and Channel workflows (`crates/operon-rs`)**, persisted locally at `~/.operon/config/permissions.json` and synchronized across devices via the user's hidden Google Drive `appDataFolder` (see `docs/STORAGE-WORKSPACE-AND-MEMORY.md`).
 
-> **Scope Note (AI Research Isolation):** `permissions.json` and `PermissionEvaluator` govern `Operon Work` and messaging channel sessions (`mode == "work"`), **not** `Operon AI Research` (`mode == "research"` in `crates/operon-research`), which operates outside `permissions.json` and unconditionally loads `web_search`, `web_fetch`, and `ask_question` with `"permission": "allow"`.
+> **Scope Note (AI Research Isolation):** `permissions.json` and `PermissionEvaluator` govern `Operon Work` and messaging channel sessions (`mode == "work"`), **not** `Operon AI Research` (`mode == "research"` in `crates/operon-rs`), which operates outside `permissions.json` and unconditionally loads only `web_search`, `web_fetch`, and `ask_question` with `"permission": "allow"`.
 
 ## Core Security Principles
 
@@ -15,7 +15,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
 
 ## Canonical Schema (`~/.operon/config/permissions.json`)
 
-**Implementation Note:** The `#` comments below are included for documentation clarity. On disk, `~/.operon/config/permissions.json` is stored as standard comment-free JSON for `serde_json` parsing in `operon-common`.
+**Implementation Note:** The `#` comments below are included for documentation clarity. On disk, `~/.operon/config/permissions.json` is stored as standard comment-free JSON for `serde_json` parsing in `operon-rs`.
 
 ```json
 {
@@ -26,7 +26,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
       # Only when `true` can the agent invoke tools during Owner sessions; when `false`, it acts as pure chat.
       "tools_enabled": true,
 
-      # Directories that `operon-agent` is allowed to read/modify when the Owner is messaging.
+      # Directories that `operon-rs` is allowed to read/modify when the Owner is messaging.
       # Pre-populated with `~/.operon/workspace` on first boot; grows when Owner selects "Allow & Add to Allowlist".
       "allowed_directories": [
         "~/.operon/workspace",
@@ -84,7 +84,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
       # The Owner can enable this in Settings if they want external guests/clients to use specific tools.
       "tools_enabled": false,
 
-      # Directories `operon-agent` may touch when a Guest is messaging (empty `[]` by default; controlled by Owner in Settings).
+      # Directories `operon-rs` may touch when a Guest is messaging (empty `[]` by default; controlled by Owner in Settings).
       "allowed_directories": [],
 
       # Tools that depend on a directory path (defaults to `deny_all` for guest)
@@ -139,18 +139,18 @@ This document defines the canonical security, directory sandboxing, and tool exe
 
 ### Master Toggle (`tools_enabled`)
 
-* **`profiles.owner.tools_enabled`** *(Default: `true`)*: Controls whether `operon-agent` can invoke any tool during Owner sessions. Toggling this to `false` in Settings turns Operon Work into a pure conversational assistant without losing saved per-tool preferences.
+* **`profiles.owner.tools_enabled`** *(Default: `true`)*: Controls whether `operon-rs` can invoke any tool during Owner sessions. Toggling this to `false` in Settings turns Operon Work into a pure conversational assistant without losing saved per-tool preferences.
 * **`profiles.guest.tools_enabled`** *(Default: `false`)*: Locked off by default so external WhatsApp/Telegram contacts cannot trigger local tools until the Owner explicitly enables Guest Tool Access in Settings.
 
 ### Directory Allowlist (`allowed_directories`)
 
-* **Owner Allowlist:** `profiles.owner.allowed_directories` defines the root folders `operon-agent` can touch when the **Owner** is messaging. Initialized with `["~/.operon/workspace"]` on first boot and updated whenever the Owner chooses **Allow & Add to Allowlist** on an out-of-bounds directory prompt or changes in settings.
-* **Guest Allowlist:** `profiles.guest.allowed_directories` defines the root folders `operon-agent` can touch when a **Guest** is messaging. Initialized as `[]` by default and paired with `workspace.guest_default_dir` in `config/config.json`.
+* **Owner Allowlist:** `profiles.owner.allowed_directories` defines the root folders `operon-rs` can touch when the **Owner** is messaging. Initialized with `["~/.operon/workspace"]` on first boot and updated whenever the Owner chooses **Allow & Add to Allowlist** on an out-of-bounds directory prompt or changes in settings.
+* **Guest Allowlist:** `profiles.guest.allowed_directories` defines the root folders `operon-rs` can touch when a **Guest** is messaging. Initialized as `[]` by default and paired with `workspace.guest_default_dir` in `config/config.json`.
 * **Cross-OS Sync Resilience:** Because `config/permissions.json` syncs across Windows, macOS, Linux, Android, and iOS, entries whose root path does not exist on the current OS are skipped during evaluation and preserved verbatim when saving `permissions.json`.
 
-## Rust Enforcement Pipeline (`crates/operon-agent`)
+## Rust Enforcement Pipeline (`crates/operon-rs`)
 
-Every tool call passes through a centralized `PermissionEvaluator` gate in `operon-agent` before execution:
+Every tool call passes through a centralized `PermissionEvaluator` gate in `operon-rs` before execution:
 
 ```text
 Tool Call Request (role: Owner | Guest, tool_name, args)
@@ -234,7 +234,7 @@ Tools that do not depend on a local workspace directory path:
 
 ### MCP (`mcp_tools`)
 
-When an MCP server is configured in `~/.operon/config/mcp.json` and connected in Settings, `operon-agent` discovers its available tools via the MCP `tools/list` handshake and automatically registers the server under `mcp_tools.servers.<mcp_id>` (for both `owner` and `guest`).
+When an MCP server is configured in `~/.operon/config/mcp.json` and connected in Settings, `operon-rs` discovers its available tools via the MCP `tools/list` handshake and automatically registers the server under `mcp_tools.servers.<mcp_id>` (for both `owner` and `guest`).
 
 * **Initial Defaults:** Newly registered MCP servers initialize with `"mode": "ask_all"` for `owner` and `"mode": "deny_all"` for `guest`, with all discovered tool keys populated underneath.
 * **Granular Per-Tool Control:** Each exposed tool appears grouped under its MCP server in the Permissions UI; toggling an individual tool automatically switches that server's `mode` to `"custom"` so the Owner can independently set `"allow"`, `"ask"`, or `"deny"` per tool.

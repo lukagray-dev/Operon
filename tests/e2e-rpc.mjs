@@ -17,7 +17,7 @@ const daemonBin = resolve(repoRoot, "target", "debug", binName);
 
 test("operon --stdio frames multiple JSON-RPC 2.0 requests cleanly", (t) => {
   if (!existsSync(daemonBin)) {
-    t.skip(`Build daemon first with cargo build -p operon-rpc (${daemonBin})`);
+    t.skip(`Build daemon first with cargo build -p operon-bridge (${daemonBin})`);
     return;
   }
 
@@ -41,7 +41,7 @@ test("operon --stdio frames multiple JSON-RPC 2.0 requests cleanly", (t) => {
 
 test("operon --native-messaging handles 4-byte LE length-prefixed Chrome frames", (t) => {
   if (!existsSync(daemonBin)) {
-    t.skip(`Build daemon first with cargo build -p operon-rpc (${daemonBin})`);
+    t.skip(`Build daemon first with cargo build -p operon-bridge (${daemonBin})`);
     return;
   }
 

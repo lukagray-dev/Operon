@@ -1,6 +1,6 @@
 # Operon Tools & Grounded Research Specification (`docs/TOOLS-AND-RESEARCH.md`)
 
-This document defines the canonical tool taxonomy, LLM-facing tool descriptions (injected into `initial_snapshot.loaded_tools`), cross-provider JSON input schemas, **pure raw-text `tool_result` contracts**, self-correcting error recovery, and the grounded `operon-research` web search/fetch pipeline implemented across `crates/operon-agent` and `crates/operon-research`.
+This document defines the canonical tool taxonomy, LLM-facing tool descriptions (injected into `initial_snapshot.loaded_tools`), cross-provider JSON input schemas, **pure raw-text `tool_result` contracts**, self-correcting error recovery, and the grounded AI Research web search/fetch pipeline implemented inside `crates/operon-rs`.
 
 ---
 
@@ -25,7 +25,7 @@ Every built-in tool in Operon belongs to one of two categories based strictly on
 * **Shallow, Non-Conditional Schemas (1B–3B Friendly):** Full-file writes (`write_file`, `memory_write`) are separated from search-and-replace edits (`edit_file`, `memory_edit`) so every tool avoids conditional `content`-vs-`edits` branching and keeps nesting shallow with clear `required` fields.
 * **Cross-Provider Schema Portability:**
   * **No `oneOf` or `default` in JSON Schemas:** Union operators (`oneOf`) and `"default"` keys are omitted from `input_schema` (because Google Gemini's OpenAPI-subset `FunctionDeclaration.parameters` rejects them and small models perform better on single uniform types). All defaults are documented inside each parameter's `description` and applied deterministically in Rust.
-  * **Adapter Stripping & Rust Validation:** Provider adapters strip any validation keywords unsupported by a target provider endpoint (such as `minimum`, `maximum`, `minItems`, or `maxItems` on legacy endpoints), while `operon-agent` / `operon-research` always enforces all bounds deterministically in Rust before tool execution.
+  * **Adapter Stripping & Rust Validation:** Provider adapters strip any validation keywords unsupported by a target provider endpoint (such as `minimum`, `maximum`, `minItems`, or `maxItems` on legacy endpoints), while `operon-rs` always enforces all bounds deterministically in Rust before tool execution.
   * **Constrained Decoding Without Forced Temperature:** Never force or override `temperature` on tool turns (preserve each provider/model's native default or user-configured value so thinking models and creative file generation are unaffected). Instead, enable strict/grammar-constrained schema decoding where supported (`strict: true` on OpenAI-compatible APIs, GBNF grammars on local runners) paired with deterministic Rust validation.
 
 ### 1.3 Self-Correcting Error & Validation Contract
@@ -50,7 +50,7 @@ Every tool failure (`is_error: true`) acts as a structured recovery prompt rathe
 
 ---
 
-## 2. Filesystem Tools (`fs_tools` — `crates/operon-agent`)
+## 2. Filesystem Tools (`fs_tools` — `crates/operon-rs`)
 
 All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `session.workspace_dir` is `null` and a relative path is supplied, the tool fails immediately with `is_error: true`.
 
@@ -456,7 +456,7 @@ Dedicated purely to surgical `old_string` $\rightarrow$ `new_string` replacement
 
 ---
 
-## 3. Global Tools (`global_tools` — `crates/operon-agent`)
+## 3. Global Tools (`global_tools` — `crates/operon-rs`)
 
 Global tools do not take workspace directory paths and are evaluated under `profiles[role].global_tools` (except `todo_*` and `ask_question`, which are exempt built-ins).
 
@@ -912,9 +912,9 @@ Manages the live `session.todos` array persisted at the top level of `<session-i
 
 ---
 
-## 4. Grounded `operon-research` Pipeline (`crates/operon-research`)
+## 4. Grounded AI Research Pipeline (`crates/operon-rs`)
 
-`operon-research` powers **Operon AI Research** (`mode == "research"`, `res_<ULID>`). It runs completely isolated from `fs_tools`, `run_command`, `memory_write`, `memory_edit`, `subagent`, and MCP servers, exposing only `web_search`, `web_fetch`, and `ask_question`.
+Operon AI Research (`mode == "research"`, `res_<ULID>`) runs inside `crates/operon-rs` completely isolated at runtime from `fs_tools`, `run_command`, `memory_write`, `memory_edit`, `subagent`, and MCP servers, exposing only `web_search`, `web_fetch`, and `ask_question`.
 
 ### 4.1 Search-Fetch-Synthesize Loop
 
@@ -935,7 +935,7 @@ User Research Query
        ▼
 [3. Grounded Synthesis & Citation Extraction]
        │  • Model writes structured Markdown citing facts inline as `[[1]]`, `[[2]]`
-       │  • `operon-research` parses all `[[n]]` tokens, validates `1 <= n <= sources.len()`,
+       │  • `operon-rs` parses all `[[n]]` tokens, validates `1 <= n <= sources.len()`,
        │    and records `cited_source_indices` on the assistant message
        ▼
 [4. UI Rendering (`ui/`)]
@@ -949,8 +949,8 @@ User Research Query
 2. **URL Normalization & Deduplication:**
    * Normalizes each result URL (lowercasing scheme/host, stripping trailing slashes and `utm_*` tracking parameters).
    * If the normalized URL already exists in `session.sources` at `existing.index`, `web_search` reuses `[existing.index]` instead of creating a duplicate entry.
-3. **Metadata Extraction:** For each new source, `operon-research` populates `index`, `url`, `domain` (without `www.`), `title`, `snippet`, `favicon_url` (`https://<domain>/favicon.ico`), and `fetched_full_text` (`false` until fetched via `web_fetch`).
-4. **`web_fetch` on Unsearched URLs:** If `web_fetch` is called on a URL not yet in `session.sources`, `operon-research` registers it with the next sequential index (`sources.len() + 1`, `fetched_full_text: true`) and includes `[n]` in the `=== Fetched [n]: <Title> (<URL>) ===` header so the model can cite it with `[[n]]`.
-5. **Citation Validation:** Before finalizing the assistant turn, `operon-research` scans the Markdown text (outside fenced code blocks) for `\[\[(\d+)\]\]`:
+3. **Metadata Extraction:** For each new source, `operon-rs` populates `index`, `url`, `domain` (without `www.`), `title`, `snippet`, `favicon_url` (`https://<domain>/favicon.ico`), and `fetched_full_text` (`false` until fetched via `web_fetch`).
+4. **`web_fetch` on Unsearched URLs:** If `web_fetch` is called on a URL not yet in `session.sources`, `operon-rs` registers it with the next sequential index (`sources.len() + 1`, `fetched_full_text: true`) and includes `[n]` in the `=== Fetched [n]: <Title> (<URL>) ===` header so the model can cite it with `[[n]]`.
+5. **Citation Validation:** Before finalizing the assistant turn, `operon-rs` scans the Markdown text (outside fenced code blocks) for `\[\[(\d+)\]\]`:
    * Valid indices (`1..=sources.len()`) are deduplicated in order of appearance into `message.cited_source_indices`.
    * Out-of-range hallucinated markers (e.g., `[[99]]` when only `12` sources exist) are stripped cleanly before persisting so the UI never renders broken citation pills.

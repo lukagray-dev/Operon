@@ -3,7 +3,7 @@
  *
  * Orchestrates the exact build order defined in `docs/FOLDER-STRUCTURE.md`:
  * 1. Compile `ui/` (`ui/src/` -> `ui/dist/`)
- * 2. Build `operon` daemon binary (`cargo build -p operon-rpc`)
+ * 2. Build `operon` daemon binary (`cargo build -p operon-bridge`)
  * 3. Build `apps/vscode/` TypeScript extension host (`out/`)
  * 4. Copy `ui/dist/` and the `operon` binary into `apps/vscode/{ui,bin}` and
  *    `apps/chrome/{ui,bin}` (all gitignored build staging folders).
@@ -48,7 +48,7 @@ run(npmCmd, ["run", "build"], uiDir);
 const skipCargo = process.argv.includes("--skip-cargo");
 const compiledDaemon = resolve(repoRoot, "target", profile, binName);
 if (!skipCargo || !existsSync(compiledDaemon)) {
-  const cargoArgs = ["build", "-p", "operon-rpc"];
+  const cargoArgs = ["build", "-p", "operon-bridge"];
   if (isRelease) {
     cargoArgs.push("--release");
   }

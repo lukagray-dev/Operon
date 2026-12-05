@@ -19,11 +19,9 @@ Operon/
 │   ├── settings.json
 │   └── extensions.json
 │
-├── crates/                         # Shared Rust engine & daemon (no UI or host-shell code)
-│   ├── operon-common/              # Foundation crate: shared types, ~/.operon/ store, OAuth/Drive sync, LLM clients
-│   ├── operon-research/            # Grounded web_search/web_fetch AI Research synthesis pipeline
-│   ├── operon-agent/               # Operon Work autonomous agent (tools, SOUL.md/MEMORY.md, MCP, cron, channels)
-│   └── operon-rpc/                 # Unified JSON-RPC 2.0 router lib (`src/lib.rs`) + `operon` daemon (`src/bin/operon.rs`)
+├── crates/                         # Shared Rust engine & bridge (no UI or host-shell code)
+│   ├── operon-rs/                  # Self-contained core engine (store, sync, LLM clients, Work/Research/Browser, permissions, MCP, cron, channels)
+│   └── operon-bridge/              # Unified JSON-RPC 2.0 router lib (`src/lib.rs`) + `operon` daemon (`src/bin/operon.rs`)
 │
 ├── ui/                             # Single shared static frontend (pure TypeScript + HTML + CSS)
 │   ├── package.json                # Minimal build/test scripts & TypeScript devDependencies (no Vite/frameworks)
@@ -97,20 +95,24 @@ Operon/
 ### 1. Rust Workspace (`Cargo.toml` + `crates/`)
 
 * **Centralized Dependencies & Release Profile:** Root `Cargo.toml` defines `[workspace]` (`members = ["crates/*", "apps/tauri/src-tauri"]`), `[workspace.dependencies]`, and a size-optimized `[profile.release]` (`opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`).
-* **Acyclic Crate Dependency Graph:**
+* **Linear Crate & Host Dependency Graph:**
 
 ```text
-          operon-rpc  (router lib + `operon` daemon binary)
-          /        \
-   operon-agent   operon-research
-          \        /
-         operon-common  (types, ~/.operon/ JSON+MD store, OAuth/Drive sync, BYOK LLM clients)
+┌──────────────┬───────────────┬──────────────┐
+│ apps/tauri   │  apps/vscode  │ apps/chrome  │  (All 4 frontends / host shells)
+└──────┬───────┴───────┬───────┴──────┬───────┘
+       │               │              │
+       └───────────────┼──────────────┘
+                       ▼
+                operon-bridge    (JSON-RPC 2.0 router lib + `operon` daemon binary)
+                       │
+                       ▼
+                   operon-rs     (Self-contained core engine: store, sync, LLM clients,
+                                  Work/Research/Browser runtimes, permissions, MCP, cron, channels)
 ```
 
-* **`operon-common`:** Holds shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/index.json`, `config/*.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, and BYOK LLM provider clients.
-* **`operon-research`:** Implements the grounded `web_search` + `web_fetch` AI Research synthesis pipeline—isolated from autonomous OS/shell execution.
-* **`operon-agent`:** Implements the `Operon Work` runtime (autonomous filesystem/shell tools, `SOUL.md` / `MEMORY.md` memory, MCP server client, scheduled heartbeats/cron, and messaging channels).
-* **`operon-rpc`:** Exposes the unified JSON-RPC 2.0 router as a library (`src/lib.rs`, compiled directly into `apps/tauri/src-tauri` for Mobile IPC) and provides the lightweight `operon` daemon binary (`src/bin/operon.rs` for `--stdio` and Chrome `--native-messaging`).
+* **`operon-rs`:** Self-contained core engine holding shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/index.json`, `config/*.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, BYOK LLM provider clients, `PermissionEvaluator`, the `Operon Work` runtime (autonomous filesystem/shell tools, `SOUL.md` / `MEMORY.md` memory, MCP server client, scheduled heartbeats/cron, messaging channels), the grounded `AI Research` (`web_search` + `web_fetch`) synthesis pipeline, and browser automation tools.
+* **`operon-bridge`:** Exposes the unified JSON-RPC 2.0 router as a library (`src/lib.rs`, compiled directly into `apps/tauri/src-tauri` for Mobile IPC) and provides the lightweight `operon` daemon binary (`src/bin/operon.rs` for `--stdio` and Chrome `--native-messaging`).
 
 ### 2. Shared Frontend (`ui/`) vs. Repo Assets (`assets/`)
 
@@ -125,7 +127,7 @@ Operon/
 
 ### 3. Host Shells (`apps/`)
 
-* **`apps/tauri/src-tauri/`:** Single Tauri v2 crate for Desktop and Mobile (`#[cfg(mobile)]` calls `operon_rpc::RpcRouter` over Tauri IPC; `#[cfg(not(mobile))]` spawns `operon --stdio` via `DaemonBridge`). Embeds `../../../ui/dist` at build time.
+* **`apps/tauri/src-tauri/`:** Single Tauri v2 crate for Desktop and Mobile (`#[cfg(mobile)]` calls `operon_bridge::RpcRouter` over Tauri IPC; `#[cfg(not(mobile))]` spawns `operon --stdio` via `DaemonBridge`). Embeds `../../../ui/dist` at build time.
 * **`apps/vscode/`:** Node extension host (`extension.ts`) that spawns `operon --stdio`, bridges IDE capabilities, and serves `ui/` (with `../../ui/dist` dev fallback) inside a strict-CSP Webview.
 * **`apps/chrome/`:** MV3 side-panel extension that loads `ui/` (staged from `ui/dist/` because Chromium forbids `../` traversal outside the extension root) and connects to `operon --native-messaging` via `dev.operon.host`.
 

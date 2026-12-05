@@ -1,12 +1,12 @@
 # ==============================================================================
-# operon-common
+# operon-rs
 # ==============================================================================
-# Foundation crate at the bottom of Operon's acyclic dependency graph.
-# Holds shared types, JSON-RPC 2.0 wire structs, host capability rules, and
-# domain errors used by `operon-research`, `operon-agent`, and `operon-rpc`.
+# Self-contained core engine for Operon: shared domain types, ~/.operon/ store,
+# OAuth/Drive sync, BYOK LLM clients, Work runtime, AI Research pipeline,
+# Browser tools, permissions, MCP servers, scheduling, and channels.
 
 [package]
-name = "operon-common"
+name = "operon-rs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

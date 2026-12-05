@@ -1,12 +1,12 @@
 # ==============================================================================
-# operon-rpc
+# operon-bridge
 # ==============================================================================
 # Unified JSON-RPC 2.0 router library (embedded directly by Tauri Mobile) and
 # headless `operon` daemon binary (spawned over stdin/stdout by Desktop, VS Code,
 # and Chrome Native Messaging).
 
 [package]
-name = "operon-rpc"
+name = "operon-bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,7 +14,7 @@ authors.workspace = true
 rust-version.workspace = true
 
 [lib]
-name = "operon_rpc"
+name = "operon_bridge"
 path = "src/lib.rs"
 
 [[bin]]
@@ -22,9 +22,7 @@ name = "operon"
 path = "src/bin/operon.rs"
 
 [dependencies]
-operon-common.workspace = true
-operon-research.workspace = true
-operon-agent.workspace = true
+operon-rs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

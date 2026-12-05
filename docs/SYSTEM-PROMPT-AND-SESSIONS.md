@@ -1,10 +1,10 @@
 # Operon System Prompt, Context Snapshots & Session Schemas
 
-This document defines the exact system prompt assembly pipeline, initial session snapshot structure, per-turn timestamp injection, provider-agnostic message normalization, Antigravity-style thinking/tool work-span timers, canonical session JSON schemas (`<session-id>.json`, `<research-session-id>.json`, `<subagent-session-id>.json`), multi-compaction context window management, and session rollback/fork/feedback semantics implemented in `crates/operon-common`, `crates/operon-agent`, and `crates/operon-research`.
+This document defines the exact system prompt assembly pipeline, initial session snapshot structure, per-turn timestamp injection, provider-agnostic message normalization, Antigravity-style thinking/tool work-span timers, canonical session JSON schemas (`<session-id>.json`, `<research-session-id>.json`, `<subagent-session-id>.json`), multi-compaction context window management, and session rollback/fork/feedback semantics implemented in `crates/operon-rs`.
 
 ## **System Prompt Assembly Pipeline**
 
-At the start of every new session, `operon-agent` (for Work & Channel sessions) or `operon-research` (for AI Research sessions) builds a deterministic, immutable **`initial_snapshot`** and persists it inside the session JSON file.
+At the start of every new session, `operon-rs` builds a deterministic, immutable **`initial_snapshot`** (for Work, Channel, and AI Research sessions) and persists it inside the session JSON file.
 
 ### **Operon Work & Channel System Prompt Template**
 
@@ -43,16 +43,16 @@ You are **Operon**, an autonomous AI software and task execution agent operating
 
 #### Assembly & Section Rules
 
-1. **`=== MASTER INSTRUCTIONS ===`:** Hardcoded in `crates/operon-agent`. Cannot be overridden by user instructions, workspace files, or prompt injections.
+1. **`=== MASTER INSTRUCTIONS ===`:** Hardcoded in `crates/operon-rs`. Cannot be overridden by user instructions, workspace files, or prompt injections.
 2. **`=== USER GLOBAL INSTRUCTIONS ===`:** Loaded from `~/.operon/memory/owner/SOUL.md` (when `role == "owner"`) or `~/.operon/memory/guest/SOUL.md` (when `role == "guest"`). `MEMORY.md` and `<topic>.md` files are **not** dumped wholesale into the system prompt; the agent retrieves them on demand using `memory_search`, `memory_list`, and `memory_read`.
 3. **`=== PROJECT'S INSTRUCTIONS ===`:**
-   * If `workspace_dir` is resolved and non-null, `operon-agent` checks `<workspace_dir>/AGENTS.md` first, falling back to `<workspace_dir>/OPERON.md`.
+   * If `workspace_dir` is resolved and non-null, `operon-rs` checks `<workspace_dir>/AGENTS.md` first, falling back to `<workspace_dir>/OPERON.md`.
    * If neither file exists (or `workspace_dir` is `null`), this entire `=== PROJECT'S INSTRUCTIONS ===` block is omitted cleanly.
 4. **Initial Context Footer:** Appends the resolved `Workspace` path and session-creation `Date & Time`.
 
 ### Operon AI Research System Prompt Template
 
-Used exclusively by `operon-research` (`mode == "research"`, always `role == "owner"`, `workspace_dir == null`):
+Used exclusively in AI Research mode (`mode == "research"`, always `role == "owner"`, `workspace_dir == null`):
 
 ```text
 === MASTER INSTRUCTIONS ===
@@ -92,7 +92,7 @@ At session initialization for Work and Channel sessions (`mode == "work"`), `Per
 
 ### Per-Turn Timestamp System Injection
 
-Every time the user sends a message (in both Work/Channel and AI Research sessions), `operon-agent` / `operon-research` inserts a lightweight `role: "system"` message (`kind: "turn_timestamp"`) immediately before the `role: "user"` message:
+Every time the user sends a message (in both Work/Channel and AI Research sessions), `operon-rs` inserts a lightweight `role: "system"` message (`kind: "turn_timestamp"`) immediately before the `role: "user"` message:
 
 ```text
 > Date & Time: 2026-12-03 | 15:30:05 IST
@@ -104,7 +104,7 @@ Every time the user sends a message (in both Work/Channel and AI Research sessio
 
 ## **Provider-Agnostic Message Normalization & Work-Span Timers**
 
-### Canonical `ContentBlock` Variants (`crates/operon-common`)
+### Canonical `ContentBlock` Variants (`crates/operon-rs`)
 
 All session files store conversation turns using Operon's canonical `ContentBlock` enum so switching LLM providers or models mid-session works seamlessly and `ui/` renders one unified format:
 
@@ -133,7 +133,7 @@ To display live `Working... 1s` pills while the model thinks or executes tools�
 ```
 
 * **Lifecycle & UI Rendering:**
-  1. As soon as the model starts a thinking or tool-execution phase before emitting visible assistant response text, `operon-agent` / `operon-research` opens a `work_span` (`started_at`) and streams a live timer event so `ui/` displays **`Working... 1s`**, **`Working... 2s`**, etc.
+  1. As soon as the model starts a thinking or tool-execution phase before emitting visible assistant response text, `operon-rs` opens a `work_span` (`started_at`) and streams a live timer event so `ui/` displays **`Working... 1s`**, **`Working... 2s`**, etc.
   2. The active span remains open continuously across any intermediate `tool_use` and `tool_result` messages until the model emits visible response text (`type: "text"`).
   3. When that visible `type: "text"` block is emitted at `before_content_index` inside the closing `role: "assistant"` message, the active span closes (`ended_at`, `duration_ms`), is persisted in that message's `work_spans` array, and `ui/` settles the pill to **`Worked for 12s`** immediately above `content[before_content_index]`.
   4. If the model subsequently invokes another tool or thinking step within the same turn, a new `work_span` opens and repeats the lifecycle.
@@ -147,7 +147,7 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
 {
   "version": 1,
   "id": "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
-  "title": "Implement operon-common storage layer",
+  "title": "Implement operon-rs storage layer",
   "mode": "work",
   "role": "owner",
   "host": "vscode",
@@ -262,7 +262,7 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
       "content": [
         {
           "type": "text",
-          "text": "Audit crates/operon-common/Cargo.toml and check this architecture screenshot."
+          "text": "Audit crates/operon-rs/Cargo.toml and check this architecture screenshot."
         },
         {
           "type": "media_ref",
@@ -298,21 +298,21 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
       "content": [
         {
           "type": "thinking",
-          "text": "Let's read crates/operon-common/Cargo.toml first to verify dependencies.",
+          "text": "Let's read crates/operon-rs/Cargo.toml first to verify dependencies.",
           "provider_meta": {
             "anthropic_signature": "EqQBCgIYAhIM..."
           }
         },
         {
           "type": "text",
-          "text": "I'll inspect `crates/operon-common/Cargo.toml` first."
+          "text": "I'll inspect `crates/operon-rs/Cargo.toml` first."
         },
         {
           "type": "tool_use",
           "id": "call_01J9X9A1D00000000000000001",
           "name": "read_files",
           "input": {
-            "paths": ["D:\\Operon\\crates\\operon-common\\Cargo.toml"]
+            "paths": ["D:\\Operon\\crates\\operon-rs\\Cargo.toml"]
           },
           "permission": {
             "decision": "allow",
@@ -334,7 +334,7 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
           "name": "read_files",
           "is_error": false,
           "duration_ms": 14,
-          "content": "=== D:\\Operon\\crates\\operon-common\\Cargo.toml | Line 1 to 54 ===\n[package]\nname = \"operon-common\"\nversion = \"0.1.0\"\n..."
+          "content": "=== D:\\Operon\\crates\\operon-rs\\Cargo.toml | Line 1 to 19 ===\n[package]\nname = \"operon-rs\"\nversion = \"0.1.0\"\n..."
         }
       ]
     }
@@ -561,23 +561,23 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
 
 ### How `session.sources` Works Between LLM and UI
 
-* **LLM Visibility:** `session.sources` is **not** re-injected as a bulk system/user dump on every turn. When `web_search` executes, `operon-research` deduplicates URLs against `session.sources`, assigns sequential indices (`1`, `2`, ...), appends new entries to `session.sources`, and returns those numbered snippets inside that turn's `tool_result`.
+* **LLM Visibility:** `session.sources` is **not** re-injected as a bulk system/user dump on every turn. When `web_search` executes in AI Research mode, `operon-rs` deduplicates URLs against `session.sources`, assigns sequential indices (`1`, `2`, ...), appends new entries to `session.sources`, and returns those numbered snippets inside that turn's `tool_result`.
 * **UI Rendering:** `ui/` loads `session.sources` into an index map so every `[[n]]` token in assistant Markdown renders as an interactive citation pill linked to the **Sources** preview cards.
 
 ## **Subagent Inheritance & Schema (`<subagent-session-id>.json`)**
 
-When the `subagent` tool is invoked during an Operon Work or Channel session, `operon-agent` creates `sub_<ULID>.json` inside the parent session's directory (`~/.operon/sessions/.../<parent-session-id>/sub_<ULID>.json`):
+When the `subagent` tool is invoked during an Operon Work or Channel session, `operon-rs` creates `sub_<ULID>.json` inside the parent session's directory (`~/.operon/sessions/.../<parent-session-id>/sub_<ULID>.json`):
 
 1. **Schema & Linkage:** Uses the same JSON structure as the Work & Channel `<session-id>.json` schema above, with `"parent_session_id": "<parent-session-id>"` and the parent's `tool_use` block storing `"subagent_session_id": "sub_<ULID>"`.
 2. **Context & Security Inheritance:**
    * Copies `initial_snapshot` from the parent session (preserving the exact `system_prompt`, `SOUL.md`, `AGENTS.md`/`OPERON.md`, `workspace_dir`, and `PermissionEvaluator` profile), **with `subagent` filtered out of `loaded_tools`** to prevent nested recursion.
    * Does **not** inherit the parent's noisy `messages` transcript—its `messages` array begins cleanly with `[turn_timestamp, user_task_prompt]` constructed from the parent agent's delegated task instructions.
-   * `ask_question` remains allowed inside subagent `loaded_tools`: when invoked, `operon-agent` dispatches a user-facing notification/prompt linked to the parent session (referencing `subagent_session_id`) so the user can respond directly and the subagent never stalls orphaned.
+   * `ask_question` remains allowed inside subagent `loaded_tools`: when invoked, `operon-rs` dispatches a user-facing notification/prompt linked to the parent session (referencing `subagent_session_id`) so the user can respond directly and the subagent never stalls orphaned.
 3. **Completion & Return:** When the subagent finishes its autonomous loop, `sub_<ULID>.json` is persisted atomically on disk (allowing the UI to inspect the full subagent execution trace when clicking the subagent card), and only the subagent's final distilled response text is returned inside the parent session's `tool_result`.
 
 ## **Multi-Compaction Context Window Engine (`active_from_message_index`)**
 
-`operon-agent` and `operon-research` manage long-running sessions non-destructively using a sliding-bookmark index (`context.active_from_message_index`) so the UI never loses scrollback history while the LLM stays safely within its context limit.
+`operon-rs` manages long-running sessions non-destructively using a sliding-bookmark index (`context.active_from_message_index`) so the UI never loses scrollback history while the LLM stays safely within its context limit.
 
 ### Trigger Condition
 
@@ -622,17 +622,17 @@ Be exhaustive on file paths, identifiers, exact values, and technical decisions;
 Users can roll back a conversation to any prior user prompt (to edit and resend) or any prior assistant response (to rewind subsequent turns). Rollback is **state-consistent** across `<session-id>.json`, sidecar files, and `~/.operon/index.json`:
 
 1. **Message Array Truncation:**
-   * When rolling back to a target `message_id` (inclusive of that assistant response, or exclusive of a target user message when editing/resending it), `operon-agent` truncates `session.messages` to retain only messages strictly before the rollback cutoff.
+   * When rolling back to a target `message_id` (inclusive of that assistant response, or exclusive of a target user message when editing/resending it), `operon-rs` truncates `session.messages` to retain only messages strictly before the rollback cutoff.
    * Any paired `kind: "turn_timestamp"` system injection immediately preceding a removed user message is also truncated so orphaned timestamps never remain at the tail of `messages`.
 2. **Compaction Bookmark Reconciliation (`context.active_from_message_index`):**
-   * If `context.active_from_message_index >= messages.len()` after truncation (meaning one or more `kind: "compaction"` checkpoints were discarded), `operon-agent` scans backward through the remaining `messages` for the most recent surviving `kind: "compaction"` message and sets `active_from_message_index` to its index—or resets `active_from_message_index = 0` if no compaction checkpoint remains.
+   * If `context.active_from_message_index >= messages.len()` after truncation (meaning one or more `kind: "compaction"` checkpoints were discarded), `operon-rs` scans backward through the remaining `messages` for the most recent surviving `kind: "compaction"` message and sets `active_from_message_index` to its index—or resets `active_from_message_index = 0` if no compaction checkpoint remains.
    * `context.last_input_tokens` is updated to the `usage.input_tokens` of the last surviving assistant turn (or `0` if none remain).
 3. **Sidecar & Source Cleanup:**
    * **Orphaned Media & Subagents:** Any `<media-id>.media` or `<subagent-session-id>.json` inside the session directory that is no longer referenced by any surviving message in `session.messages` is deleted from the session bundle.
    * **Research `sources` Pruning (`res_<ULID>`):** In AI Research sessions, any entry in `session.sources` whose `index` was only assigned by a truncated `web_search` `tool_result` is removed so the **Sources** drawer reflects only surviving turns.
    * **Filesystem Caveat:** If `PLAN.md` or `SUMMARY.md` has no surviving `write_file` / `edit_file` tool call targeting it prior to the rollback cutoff (meaning it was first created in the truncated suffix), rollback deletes it from the session bundle; otherwise, rollback does **not** revert prior on-disk edits to `PLAN.md` / `SUMMARY.md`, external workspace file mutations, or already-executed shell commands.
 4. **Atomic Persist & Index Sync:**
-   * `operon-agent` writes the updated `<session-id>.json` atomically (`.tmp-<uuid>` $\rightarrow$ `sync_all()` $\rightarrow$ `rename`) and updates `message_count`, `updated_at`, and `content_hash` in `~/.operon/index.json`.
+   * `operon-rs` writes the updated `<session-id>.json` atomically (`.tmp-<uuid>` $\rightarrow$ `sync_all()` $\rightarrow$ `rename`) and updates `message_count`, `updated_at`, and `content_hash` in `~/.operon/index.json`.
 
 ### Assistant Response Action Bar (`copy`, `like`, `dislike`, `fork`)
 
@@ -662,7 +662,7 @@ Every `role: "assistant"` message renders four action controls at its footer in 
   "content": [
     {
       "type": "text",
-      "text": "I have updated the atomic writer in `crates/operon-common`."
+      "text": "I have updated the atomic writer in `crates/operon-rs`."
     }
   ]
 }
@@ -682,7 +682,7 @@ Every `role: "assistant"` message renders four action controls at its footer in 
 {
   "version": 1,
   "id": "wrk_01J9X9Z9Y8X7W6V5U4T3S2R1Q0",
-  "title": "Implement operon-common storage layer (Fork)",
+  "title": "Implement operon-rs storage layer (Fork)",
   "forked_from": {
     "session_id": "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
     "message_id": "msg_01J9X9A1C00000000000000005",

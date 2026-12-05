@@ -1,14 +1,14 @@
 //! Tauri v2 application library shared across Desktop and Mobile targets.
 //!
 //! Exposes a single Tauri IPC command (`rpc_call`) to the shared static UI:
-//! - On **Mobile** (`#[cfg(mobile)]`), routes directly through embedded `operon_rpc::RpcRouter`.
+//! - On **Mobile** (`#[cfg(mobile)]`), routes directly through embedded `operon_bridge::RpcRouter`.
 //! - On **Desktop** (`#[cfg(not(mobile))]`), forwards to the `operon` daemon over stdio.
 
 #[cfg(not(mobile))]
 mod daemon;
 
 #[cfg(mobile)]
-use operon_rpc::RpcRouter;
+use operon_bridge::RpcRouter;
 #[cfg(mobile)]
 use tauri::State;
 

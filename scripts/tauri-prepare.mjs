@@ -38,7 +38,7 @@ const targetPlatform = (process.env.TAURI_ENV_PLATFORM ?? "").toLowerCase();
 const isMobile = targetPlatform === "android" || targetPlatform === "ios";
 
 if (!uiOnly && !isMobile) {
-  const cargoArgs = ["build", "-p", "operon-rpc"];
+  const cargoArgs = ["build", "-p", "operon-bridge"];
   if (process.env.TAURI_ENV_DEBUG === "false") {
     cargoArgs.push("--release");
   }

@@ -2,7 +2,7 @@
 # operon-tauri (Desktop + Mobile Tauri v2 Shell)
 # ==============================================================================
 # Single Tauri v2 crate targeting Windows/macOS/Linux and Android/iOS.
-# - Mobile builds embed `operon-rpc` directly in-process over Tauri IPC.
+# - Mobile builds embed `operon-bridge` directly in-process over Tauri IPC.
 # - Desktop builds spawn the headless `operon` daemon over stdin/stdout.
 
 [package]
@@ -26,5 +26,5 @@ path = "src/main.rs"
 tauri-build.workspace = true
 
 [dependencies]
-operon-rpc.workspace = true
+operon-bridge.workspace = true
 tauri.workspace = true

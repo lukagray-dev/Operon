@@ -1,6 +1,6 @@
 # Operon Storage, Workspace & Memory Specification
 
-This document defines the canonical local filesystem layout, JSON/Markdown configuration schemas, workspace isolation rules, session storage structure, memory sandboxing, and cross-device synchronization architecture inside `~/.operon/`. It serves as the single source of truth for `crates/operon-common` and `crates/operon-agent`.
+This document defines the canonical local filesystem layout, JSON/Markdown configuration schemas, workspace isolation rules, session storage structure, memory sandboxing, and cross-device synchronization architecture inside `~/.operon/`. It serves as the single source of truth for `crates/operon-rs`.
 
 ## **Canonical Directory Tree (`~/.operon/`)**
 
@@ -66,7 +66,7 @@ All Operon configuration, persistent memory, default workspace files, and sessio
 
 ## **First-Boot Initialization & Bootstrap Rules**
 
-When `operon-common` initializes `~/.operon/` on first launch (or when any required directory/file is missing), it executes an idempotent bootstrap routine using atomic file writes:
+When `operon-rs` initializes `~/.operon/` on first launch (or when any required directory/file is missing), it executes an idempotent bootstrap routine using atomic file writes:
 
 1. **Directory Creation:** Creates `~/.operon/`, `config/`, `memory/owner/`, `memory/guest/`, `workspace/`, `sessions/research/`, `sessions/work/owner/`, `sessions/work/guest/`, `sessions/whatsapp/owner/`, `sessions/whatsapp/guest/`, `sessions/telegram/owner/`, and `sessions/telegram/guest/`.
 2. **Default Config Files:** Writes default JSON structures for `index.json`, `config/profile.json`, `config/config.json`, `config/permissions.json`, `config/channels.json`, `config/mcp.json`, and `config/cron.json` if absent.
@@ -111,7 +111,7 @@ Maintained in `~/.operon/index.json` so the UI left sidebar (`ui/`) can render a
       "mode": "work",
       "channel": null,
       "role": "owner",
-      "title": "Implement operon-common storage layer",
+      "title": "Implement operon-rs storage layer",
       "host": "vscode",
       "workspace_dir": "D:\\Operon",
       "created_at": "2026-12-01T16:00:00Z",
@@ -225,7 +225,7 @@ Stores user interface preferences (matching `docs/UI-PREFERANCES.md`), default n
 
 Follows the exact schema and three-state evaluation rules (`allow` / `ask` / `deny`) defined in `docs/PERMISSION-and-TOOLS.md`, located at `~/.operon/config/permissions.json`.
 
-* **Cross-OS Path Resilience:** Because `permissions.json` syncs across Windows, macOS, Linux, Android, and iOS, `allowed_directories` may contain paths from multiple machines (e.g., `D:\Operon` alongside `/Users/alex/projects`). During evaluation, `operon-agent` **skips any entry whose root path does not exist on the current OS** while **preserving all entries verbatim when writing `permissions.json`** so paths from other synced devices are never erased.
+* **Cross-OS Path Resilience:** Because `permissions.json` syncs across Windows, macOS, Linux, Android, and iOS, `allowed_directories` may contain paths from multiple machines (e.g., `D:\Operon` alongside `/Users/alex/projects`). During evaluation, `operon-rs` **skips any entry whose root path does not exist on the current OS** while **preserving all entries verbatim when writing `permissions.json`** so paths from other synced devices are never erased.
 
 ### `config/channels.json` (Messaging Channels & Owner Allowlist)
 
@@ -251,7 +251,7 @@ Stores messaging connector configuration (WhatsApp, Telegram, and future channel
 }
 ```
 
-* **Role & Storage Resolution Rule:** When a message arrives from a messaging channel (e.g., `whatsapp` or `telegram`), `operon-agent` normalizes the sender identifier (E.164 phone number for WhatsApp; numeric string ID for Telegram) and checks `channels[platform].owner_allowlist`:
+* **Role & Storage Resolution Rule:** When a message arrives from a messaging channel (e.g., `whatsapp` or `telegram`), `operon-rs` normalizes the sender identifier (E.164 phone number for WhatsApp; numeric string ID for Telegram) and checks `channels[platform].owner_allowlist`:
   * Match found $\rightarrow$ `role = "owner"` (routes memory to `memory/owner/` and session files to `sessions/<channel>/owner/<session-id>/`).
   * No match $\rightarrow$ `role = "guest"` (routes memory to `memory/guest/` and session files to `sessions/<channel>/guest/<session-id>/`).
 
@@ -326,15 +326,15 @@ Stores recurring agent tasks and heartbeats separately from static app preferenc
    * Because external guests interact through messaging channels (WhatsApp, Telegram, etc.) and cannot open a local project folder directly, their default working directory is governed by `workspace.guest_default_dir` in `config/config.json` (configurable by the Owner in Settings, alongside `profiles.guest.allowed_directories`):
      * **When `workspace.guest_default_dir` is set** (and exists inside `profiles.guest.allowed_directories`): That directory is injected as `workspace_dir` in the Guest's system prompt snapshot, while any additional folders in `profiles.guest.allowed_directories` remain accessible if explicitly referenced in the messages.
      * **When `workspace.guest_default_dir` is `null` or unset:**
-       * If `profiles.guest.allowed_directories` contains one or more valid local directories, `operon-agent` falls back to the **first valid entry** in `profiles.guest.allowed_directories` as `workspace_dir`.
+       * If `profiles.guest.allowed_directories` contains one or more valid local directories, `operon-rs` falls back to the **first valid entry** in `profiles.guest.allowed_directories` as `workspace_dir`.
        * If `profiles.guest.allowed_directories` is **empty (`[]`)** (even if the Owner toggled `profiles.guest.tools_enabled: true`), `workspace_dir` resolves to `null` ("No workspace directory configured"). Non-filesystem global tools (`web_search`, `web_fetch`, etc.) still operate according to `profiles.guest.global_tools`, while any `fs_tools` call is deterministically blocked at Step 2 (`DENY`) with a clear message instructing the model that no guest directory has been permitted by the Owner.
 
 ### Out-of-Bounds Directory Approval (`config/permissions.json` Step 2)
 
-As specified in **Step 2 (`Directory Boundary Check`)** of `docs/PERMISSION-and-TOOLS.md`, `PermissionEvaluator` in `crates/operon-agent` enforces role-aware out-of-bounds directory handling whenever an `fs_tool` targets a path outside `profiles[role].allowed_directories`:
+As specified in **Step 2 (`Directory Boundary Check`)** of `docs/PERMISSION-and-TOOLS.md`, `PermissionEvaluator` in `crates/operon-rs` enforces role-aware out-of-bounds directory handling whenever an `fs_tool` targets a path outside `profiles[role].allowed_directories`:
 
 * **Guest Sessions (`role == "guest"`):** If `profiles.guest.allowed_directories` is empty or the canonical target path falls outside `profiles.guest.allowed_directories`, `PermissionEvaluator` **immediately fails closed (`DENY`)** without prompting.
-* **Owner Sessions (`role == "owner"`):** Whenever the agent invokes an `fs_tool` targeting a directory outside `profiles.owner.allowed_directories` (whether upon opening a new project directory or touching an external path mid-session), `operon-agent` suspends the tool call and dispatches a three-option out-of-bounds directory access prompt to the Owner:
+* **Owner Sessions (`role == "owner"`):** Whenever the agent invokes an `fs_tool` targeting a directory outside `profiles.owner.allowed_directories` (whether upon opening a new project directory or touching an external path mid-session), `operon-rs` suspends the tool call and dispatches a three-option out-of-bounds directory access prompt to the Owner:
   1. **Allow & Add to Allowlist:** Canonicalizes the project/directory root, appends it to `profiles.owner.allowed_directories` in `config/permissions.json`, and executes the tool (subject to Step 3 per-tool rules).
   2. **Allow Once:** Approves **strictly this single tool invocation** in memory without persisting to `config/permissions.json` and without caching for the session. If the model attempts to access the same out-of-bounds directory on a subsequent tool call, the Owner is prompted again.
   3. **Deny:** Blocks the tool call and returns a structured `PermissionDenied` message to the LLM.
@@ -348,7 +348,7 @@ Memory is strictly partitioned into `memory/owner/` and `memory/guest/` and acce
 * **Role-Bound Root Resolution:**
   * When `session.role == "owner"`, all `memory_*` tools resolve relative paths strictly against `~/.operon/memory/owner/`.
   * When `session.role == "guest"`, all `memory_*` tools resolve relative paths strictly against `~/.operon/memory/guest/`.
-* **Path Traversal Prevention:** `operon-agent` canonicalizes every `memory_*` target path and verifies `canonical_target.starts_with(role_memory_root)`. Any `..` escape attempt is rejected immediately.
+* **Path Traversal Prevention:** `operon-rs` canonicalizes every `memory_*` target path and verifies `canonical_target.starts_with(role_memory_root)`. Any `..` escape attempt is rejected immediately.
 * **Filesystem Tool Isolation:** Standard `fs_tools` (`read_files`, `write_file`, `edit_file`, `grep_search`, `view_media`, etc.) are **blocked from accessing `~/.operon/memory/`** unless the Owner explicitly adds `~/.operon/memory` to `allowed_directories`. This prevents prompt-injected workspace files or guest sessions from reading or tampering with `SOUL.md` or `MEMORY.md` via filesystem tools.
 
 ### Shared Grep Engine for `memory_search`
@@ -389,7 +389,7 @@ Work sessions and messaging channel sessions are partitioned by role (`owner/` v
 
 ## **Local Concurrency, Atomic Writes & Watchers** 
 
-Because **Operon Desktop**, **Operon for VS Code**, and **Operon for Chrome** run concurrently on the same machine and share `~/.operon/`, `operon-common` enforces strict file-safety guarantees:
+Because **Operon Desktop**, **Operon for VS Code**, and **Operon for Chrome** run concurrently on the same machine and share `~/.operon/`, `operon-rs` enforces strict file-safety guarantees:
 
 1. **Atomic Write-Temp-Rename:** Every JSON or Markdown mutation writes first to a temporary sibling file (`.tmp-<uuid>`) in the same directory, flushes (`sync_all()`), and atomically renames it over the target path (`std::fs::rename`). Readers never observe torn or half-written JSON files.
 2. **Scoped Write Locks:** Within a single `operon` daemon process, mutations to `index.json` or a specific `<session-id>.json` acquire an async per-file `tokio::sync::Mutex` so concurrent subagents or background cron jobs never clobber updates.
@@ -421,6 +421,6 @@ Operon synchronizes user state across Desktop, Mobile, VS Code, and Chrome using
 
 * **Logical Path Keying:** Because Google Drive `appDataFolder` stores files by logical name/metadata, each synced file is tracked in Drive by its relative POSIX path from `~/.operon/` (e.g., `config/mcp.json`, `sessions/whatsapp/guest/chn_01.../chn_01....json`) alongside its SHA-256 checksum.
 * **Last-Write-Wins + Safe Conflict Backup:**
-  1. On app boot, sign-in, and periodic background sync intervals (plus immediate push after session turns), `operon-common` compares local file SHA-256 hashes and `updated_at` timestamps against Drive `appDataFolder` metadata.
+  1. On app boot, sign-in, and periodic background sync intervals (plus immediate push after session turns), `operon-rs` compares local file SHA-256 hashes and `updated_at` timestamps against Drive `appDataFolder` metadata.
   2. Newer remote files download atomically to disk; newer local files upload to Drive.
   3. If both local and remote versions of the same file were modified offline since the last synced hash, the newer timestamp wins as the canonical file, and the losing copy is preserved locally as `<filename>.conflict-<unix-ts>` so zero user data is ever lost.
