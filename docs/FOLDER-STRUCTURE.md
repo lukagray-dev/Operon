@@ -114,6 +114,351 @@ Operon/
 * **`operon-rs`:** Self-contained core engine holding shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/index.json`, `config/*.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, BYOK LLM provider clients, `PermissionEvaluator`, the `Operon Work` runtime (autonomous filesystem/shell tools, `SOUL.md` / `MEMORY.md` memory, MCP server client, scheduled heartbeats/cron, messaging channels), the grounded `AI Research` (`web_search` + `web_fetch`) synthesis pipeline, and browser automation tools.
 * **`operon-bridge`:** Exposes the unified JSON-RPC 2.0 router as a library (`src/lib.rs`, compiled directly into `apps/tauri/src-tauri` for Mobile IPC) and provides the lightweight `operon` daemon binary (`src/bin/operon.rs` for `--stdio` and Chrome `--native-messaging`).
 
+#### Internal Structure of `crates/operon-rs/`
+
+`crates/operon-rs/src/` organizes subsystems as internal Rust modules (avoiding nested sub-crate boilerplate while keeping clean module boundaries, `#[cfg]` mobile gating, and `< 1,000` LOC per file):
+
+```text
+crates/operon-rs/
+├── Cargo.toml
+└── src/
+    ├── lib.rs                              # Public engine facade + `prelude` re-exported to `operon-bridge`
+    ├── error.rs                            # Unified `OperonError` & `Result<T>`
+    │
+    ├── events/                             # Zero-I/O bidirectional types (`SessionEvent`, `SessionCommand`, `WorkSpan` ticks)
+    │   ├── mod.rs
+    │   └── session.rs
+    │
+    ├── providers/                          # LLM provider identity, catalog, discovery & redacted credentials
+    │   ├── mod.rs
+    │   ├── provider.rs                     # `Provider` enum & wire family mapping
+    │   ├── model.rs                        # `ModelConfig` & `ModelSpec`
+    │   ├── catalog.rs                      # Built-in model context limits & capability metadata
+    │   ├── discovery.rs                    # Live provider `/models` discovery
+    │   ├── credentials.rs                  # `SecretString` (log-redacted) & `ApiCredentials`
+    │   ├── capabilities.rs                 # Vision/video, streaming & auth header capabilities
+    │   └── data/
+    │       └── models.json
+    │
+    ├── config/                             # `~/.operon/` paths, atomic I/O, `notify` watcher, JSON schemas & bootstrap
+    │   ├── mod.rs
+    │   ├── paths.rs                        # `OperonPaths` (`~/.operon/`, tilde expansion, mobile private storage)
+    │   ├── atomic.rs                       # `.tmp-<uuid>` -> `sync_all()` -> `rename` + per-file `tokio::sync::Mutex`
+    │   ├── watcher.rs                      # 150ms debounced `notify` watcher -> `storage.changed`
+    │   ├── schema/                         # Comment-free `serde_json` config schemas (`version: 1`)
+    │   │   ├── mod.rs
+    │   │   ├── index.rs                    # `index.json` session manifest & `content_hash`
+    │   │   ├── profile.rs                  # `config/profile.json` (Google metadata, BYOK keys, defaults, autofill)
+    │   │   ├── app.rs                      # `config/config.json` (UI fonts, workspace defaults, sync flags)
+    │   │   ├── permissions.rs              # `config/permissions.json` (`owner` / `guest` allowlists & tool policies)
+    │   │   ├── channels.rs                 # `config/channels.json` (WhatsApp/Telegram config & `owner_allowlist`)
+    │   │   ├── mcp.rs                      # `config/mcp.json` (stdio & HTTP MCP server definitions)
+    │   │   └── cron.rs                     # `config/cron.json` (scheduled jobs, heartbeats & `last_run_at`)
+    │   └── loader/
+    │       ├── mod.rs
+    │       ├── bootstrap.rs                # First-boot `~/.operon/` directory, JSON & `SOUL.md`/`MEMORY.md` creation
+    │       └── persistence.rs              # Atomic load/save + cross-OS `allowed_directories` preservation
+    │
+    ├── sync/                               # Zero-server Google auth & Drive sync
+    │   ├── mod.rs
+    │   ├── oauth.rs                        # Google OAuth 2.0 PKCE + OS Keychain / Android Keystore / iOS Keychain
+    │   └── drive.rs                        # `appDataFolder` SHA-256/timestamp diffing & `.conflict-<ts>` backups
+    │
+    ├── policy/                             # `PermissionEvaluator` 5-step gate & approval routing
+    │   ├── mod.rs
+    │   ├── evaluator.rs                    # Exemptions -> `tools_enabled` -> dir sandbox -> rule -> dispatch
+    │   ├── path_guard.rs                   # Canonical path containment, cross-OS skip & `memory/` protection
+    │   └── approval.rs                     # Owner 3-choice OOB prompt, `ask` suspension & Guest 5-min timeout
+    │
+    ├── context/                            # Canonical message model + pre-turn context pipeline
+    │   ├── mod.rs
+    │   ├── types.rs                        # `ContentBlock`, `Message`, `InitialSnapshot`, `WorkSpan`, `SourceEntry`, `TodoItem`
+    │   ├── normalize/                      # Provider wire adapters & streaming assembly
+    │   │   ├── mod.rs
+    │   │   ├── assembler.rs                # `StreamAssembler` (tool arg buffers & `reasoning_signature` flushing)
+    │   │   ├── openai/                     # OpenAI Chat Completions & OpenRouter compatible adapter
+    │   │   │   ├── mod.rs
+    │   │   │   ├── messages.rs
+    │   │   │   ├── tools.rs
+    │   │   │   └── stream.rs
+    │   │   ├── anthropic/                  # Anthropic Messages API & thinking-block signature continuity
+    │   │   │   ├── mod.rs
+    │   │   │   ├── messages.rs
+    │   │   │   ├── tools.rs
+    │   │   │   ├── reasoning.rs
+    │   │   │   └── stream.rs
+    │   │   └── google/                     # Google Gemini `GenerateContent` adapter & `turn_timestamp` folding
+    │   │       ├── mod.rs
+    │   │       ├── messages.rs
+    │   │       ├── tools.rs
+    │   │       └── stream.rs
+    │   ├── sanitizer/                      # Pure pre-flight cleanup (zero I/O)
+    │   │   ├── mod.rs
+    │   │   ├── orphans.rs                  # Drop unmatched `tool_use` / `tool_result` blocks
+    │   │   ├── timestamp.rs                # Per-turn `turn_timestamp` injection & provider wire translation
+    │   │   └── integrity.rs                # Role alternation, call-ID dedup & UI-metadata stripping
+    │   ├── token_tracker/                  # Prompt token estimation & `95%` compaction trigger
+    │   │   ├── mod.rs
+    │   │   ├── budget.rs
+    │   │   └── estimator.rs
+    │   └── compaction/                     # Pure non-destructive sliding-bookmark compaction algorithm (no runner/store side effects)
+    │       ├── mod.rs
+    │       ├── prompt.rs                   # Fixed `=== COMPACTION INSTRUCTIONS ===` prompt
+    │       └── engine.rs                   # Summarizes `active_from_message_index..` into a `kind: "compaction"` checkpoint
+    │
+    ├── tools/                              # Dispatcher + built-in tool groups (3-part raw-text error contract)
+    │   ├── mod.rs
+    │   ├── dispatcher/
+    │   │   ├── mod.rs
+    │   │   ├── dispatch.rs                 # Pre-execution JSON arg validation, execution & raw-text error formatting
+    │   │   ├── register.rs                 # Tool schema registry & `initial_snapshot.loaded_tools` filtering
+    │   │   └── ledger.rs                   # `ReadLedger` (read-before-write/edit tracking; cleared on compaction)
+    │   ├── fs/                             # Path-dependent `fs_tools` (7 tools)
+    │   │   ├── mod.rs
+    │   │   ├── read_files/                 # Targeted `#start-end` / `#start-EOF`, binary guard, 1,000-line cap
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── list_dir/                   # `[DIR]`/`[FILE]` listing with sizes & depth 1..=10
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── glob_search/                # `.gitignore`-aware glob matching via `globset` + `ignore`
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── grep_search/                # Shared regex search engine (also reused by `memory_search`)
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── write_file/                 # Atomic batch `create` / `overwrite` / `append`
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── edit_file/                  # Multi-hunk exact + 6-pass fuzzy search-and-replace
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   └── view_media/                 # Image/video multimodal loader (MIME, 20 MB cap, capability check)
+    │   │       ├── mod.rs
+    │   │       ├── args.rs
+    │   │       ├── executor.rs
+    │   │       ├── output.rs
+    │   │       ├── error.rs
+    │   │       └── tests.rs
+    │   ├── memory/                         # Role-isolated `memory/{owner|guest}/` tools (6 tools)
+    │   │   ├── mod.rs
+    │   │   ├── guard.rs                    # Role-root resolution, `..` traversal guard & `SOUL.md`/`MEMORY.md` lock
+    │   │   ├── memory_list/
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── memory_read/
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── memory_search/              # Reuses `fs::grep_search` scoped to active role memory root
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── memory_write/
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   ├── memory_edit/
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   └── memory_delete/
+    │   │       ├── mod.rs
+    │   │       ├── args.rs
+    │   │       ├── executor.rs
+    │   │       ├── output.rs
+    │   │       ├── error.rs
+    │   │       └── tests.rs
+    │   ├── web/                            # Grounded internet tools (shared by Work & AI Research)
+    │   │   ├── mod.rs
+    │   │   ├── web_search/                 # DuckDuckGo search
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   └── web_fetch/                  # SSRF guard + HTML-to-Markdown extraction
+    │   │       ├── mod.rs
+    │   │       ├── args.rs
+    │   │       ├── executor.rs
+    │   │       ├── output.rs
+    │   │       ├── error.rs
+    │   │       └── tests.rs
+    │   ├── shell/                          # Non-mobile `#[cfg]` shell execution
+    │   │   ├── mod.rs
+    │   │   └── run_command/                # Stateless subprocess, `CI=true`, 10,000-char output cap
+    │   │       ├── mod.rs
+    │   │       ├── args.rs
+    │   │       ├── executor.rs
+    │   │       ├── output.rs
+    │   │       ├── error.rs
+    │   │       └── tests.rs
+    │   ├── session_tools/                  # Built-in exempt conversational & task-tracking tools
+    │   │   ├── mod.rs
+    │   │   ├── todo/
+    │   │   │   ├── mod.rs
+    │   │   │   ├── store.rs                # Session-scoped `todos` state backing `todo_*`
+    │   │   │   ├── todo_create/
+    │   │   │   │   ├── mod.rs
+    │   │   │   │   ├── args.rs
+    │   │   │   │   ├── executor.rs
+    │   │   │   │   ├── output.rs
+    │   │   │   │   ├── error.rs
+    │   │   │   │   └── tests.rs
+    │   │   │   ├── todo_update/
+    │   │   │   │   ├── mod.rs
+    │   │   │   │   ├── args.rs
+    │   │   │   │   ├── executor.rs
+    │   │   │   │   ├── output.rs
+    │   │   │   │   ├── error.rs
+    │   │   │   │   └── tests.rs
+    │   │   │   └── todo_list/
+    │   │   │       ├── mod.rs
+    │   │   │       ├── args.rs
+    │   │   │       ├── executor.rs
+    │   │   │       ├── output.rs
+    │   │   │       ├── error.rs
+    │   │   │       └── tests.rs
+    │   │   ├── ask_question/               # Always-allowed interactive clarification prompt
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   └── subagent/                   # `subagent` schema/args/output (child loop executed by `session::runner::subagent`)
+    │   │       ├── mod.rs
+    │   │       ├── args.rs
+    │   │       ├── executor.rs
+    │   │       ├── output.rs
+    │   │       ├── error.rs
+    │   │       └── tests.rs
+    │   └── browser/                        # Owner-only browser automation tools (Chrome Native Messaging / Desktop CDP; non-mobile `#[cfg]`)
+    │       ├── mod.rs                      # `BrowserHost` async trait implemented/bridged by `operon-bridge`
+    │       ├── browser_tabs/               # List, switch, open & close browser tabs
+    │       │   ├── mod.rs
+    │       │   ├── args.rs
+    │       │   ├── executor.rs
+    │       │   ├── output.rs
+    │       │   ├── error.rs
+    │       │   └── tests.rs
+    │       ├── browser_navigate/           # Navigate to URL, back, forward & reload
+    │       │   ├── mod.rs
+    │       │   ├── args.rs
+    │       │   ├── executor.rs
+    │       │   ├── output.rs
+    │       │   ├── error.rs
+    │       │   └── tests.rs
+    │       ├── browser_snapshot/           # Page text + interactive accessibility tree (`[e1]..[eN]` refs) + optional screenshot
+    │       │   ├── mod.rs
+    │       │   ├── args.rs
+    │       │   ├── executor.rs
+    │       │   ├── output.rs
+    │       │   ├── error.rs
+    │       │   └── tests.rs
+    │       ├── browser_click/              # Click/focus/toggle an element ref (`[eN]`) + optional key press
+    │       │   ├── mod.rs
+    │       │   ├── args.rs
+    │       │   ├── executor.rs
+    │       │   ├── output.rs
+    │       │   ├── error.rs
+    │       │   └── tests.rs
+    │       ├── browser_fill/               # Batch form-filling (`[{ ref, value }]`) with `profile.json` autofill
+    │       │   ├── mod.rs
+    │       │   ├── args.rs
+    │       │   ├── executor.rs
+    │       │   ├── output.rs
+    │       │   ├── error.rs
+    │       │   └── tests.rs
+    │       └── browser_scroll/             # Scroll page or element ref (`up`, `down`, `top`, `bottom`)
+    │           ├── mod.rs
+    │           ├── args.rs
+    │           ├── executor.rs
+    │           ├── output.rs
+    │           ├── error.rs
+    │           └── tests.rs
+    │
+    ├── mcp/                                # Model Context Protocol client (non-mobile `#[cfg]`)
+    │   ├── mod.rs
+    │   ├── client.rs                       # MCP `tools/list` & `tools/call` session handshake
+    │   ├── transport.rs                    # `stdio` subprocess & HTTP transports
+    │   └── registry.rs                     # Auto-registration into `mcp_tools.servers.<mcp_id>`
+    │
+    ├── session/                            # Core agent runner & session bundle persistence (Work, Channel & AI Research modes)
+    │   ├── mod.rs
+    │   ├── lifecycle.rs                    # Session state machine (`Idle`, `Running`, `Paused`, `Done`, `Failed`)
+    │   ├── store/                          # Atomic bundle persistence under `~/.operon/sessions/`
+    │   │   ├── mod.rs
+    │   │   ├── work.rs                     # `sessions/work/` (Desktop/VS Code/Chrome/Mobile) & `sessions/<channel>/` (`<id>.json`, `PLAN.md`, `SUMMARY.md`)
+    │   │   ├── research.rs                 # `sessions/research/<res-id>/<res-id>.json` & `sources`
+    │   │   ├── subagent.rs                 # Isolated `<subagent-session-id>.json` logs
+    │   │   ├── media.rs                    # `<media-id>.media` binary attachment storage
+    │   │   └── history.rs                  # Rollback truncation + bookmark reconciliation, `fork` & `like`/`dislike`
+    │   └── runner/                         # Agent turn loop & runtime orchestration
+    │       ├── mod.rs
+    │       ├── loop_impl.rs                # Turn execution cycle & streaming dispatch
+    │       ├── prompt.rs                   # `initial_snapshot` assembly (Work/Channel `SOUL.md`/`AGENTS.md`, Chrome tab/autofill context & Research prompt + tool filter)
+    │       ├── citations.rs                # AI Research `session.sources` URL dedup, sequential `[n]` & `[[n]]` validation
+    │       ├── compaction.rs               # Runner hook: pre-turn `95%` check, calls `context::compaction`, resets `ReadLedger` & persists
+    │       ├── tool_dispatch.rs            # `PermissionEvaluator` gate + `Dispatcher` execution
+    │       ├── work_spans.rs               # Live `Working... Ns` / `Worked for Ns` span lifecycle
+    │       ├── subagent.rs                 # Isolated child worker execution (`subagent` stripped)
+    │       ├── commands.rs                 # Inbound `Approve`, `Deny`, `AskResponse` & `Cancel` handling
+    │       └── http.rs                     # Streaming HTTP/SSE transport
+    │
+    ├── channels/                           # External messaging bridges (non-mobile `#[cfg]`)
+    │   ├── mod.rs
+    │   ├── router.rs                       # Sender normalization, `owner_allowlist` -> `Owner`/`Guest` & Guest escalation
+    │   ├── whatsapp/                       # WhatsApp multi-device connector (`.auth/`)
+    │   └── telegram/                       # Telegram Bot API connector
+    │
+    └── cron/                               # Scheduled jobs & heartbeats (non-mobile `#[cfg]`)
+        ├── mod.rs
+        ├── scheduler.rs                    # `config/cron.json` runner spawning isolated `wrk_<ULID>` sessions
+        └── delivery.rs                     # Post-run delivery to configured `channel` / `target_id`
+```
+
 ### 2. Shared Frontend (`ui/`) vs. Repo Assets (`assets/`)
 
 * **Strict Asset Separation:**

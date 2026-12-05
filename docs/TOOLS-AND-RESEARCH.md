@@ -8,7 +8,7 @@ This document defines the canonical tool taxonomy, LLM-facing tool descriptions 
 
 ### 1.1 Directory-Dependency Taxonomy
 
-Every built-in tool in Operon belongs to one of two categories based strictly on whether its primary target is a local filesystem path:
+Every built-in tool in Operon belongs to one of three categories based on whether its primary target is a local filesystem path, a path-independent global capability, or a host browser session:
 
 1. **Filesystem Tools (`fs_tools`) — Path-Dependent (7 Tools):**
    * `read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`.
@@ -18,10 +18,14 @@ Every built-in tool in Operon belongs to one of two categories based strictly on
    * `run_command`, `web_search`, `web_fetch`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`, `memory_list`, `memory_delete`, `subagent`, `todo_create`, `todo_update`, `todo_list`, and `ask_question`.
    * Do not take workspace directory paths as primary inputs (`todo_*` and `ask_question` remain exempt from per-tool `permissions.json` rules as defined in `docs/PERMISSION-and-TOOLS.md`).
 
+3. **Browser Tools (`browser_tools`) — Host-Bound, Owner-Only (6 Tools):**
+   * `browser_tabs`, `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_scroll`.
+   * Owner-only (`role == "owner"`; omitted on `guest` and `mobile`). Executed via `BrowserHost` over Chrome Native Messaging (`host == "chrome"`) or Desktop CDP / an attached Chrome bridge (`host == "desktop"`, `vscode`, etc.).
+
 ### 1.2 Universal Raw-Text Format, Cross-Provider Schemas & Small-Model Ergonomics
 
 * **Pure Raw Text Output:** Every tool returns **pure raw text** (never serialized JSON) inside `ContentBlock::ToolResult.content`, framed by uniform `=== <Summary Header> ===` banners. This eliminates JSON-escaping overhead, reduces token usage, and keeps LLM context windows clean.
-* **Batch-First Tool Descriptions:** Every tool that supports multi-item execution (`read_files`, `write_file`, `edit_file`, `grep_search`, `view_media`, `memory_read`, `memory_write`, `memory_edit`, `todo_create`, `todo_update`) explicitly instructs the model in its `description` to **prefer batching multiple targets/operations into a single tool call** rather than issuing sequential one-by-one tool calls.
+* **Batch-First Tool Descriptions:** Every tool that supports multi-item execution (`read_files`, `write_file`, `edit_file`, `grep_search`, `view_media`, `memory_read`, `memory_write`, `memory_edit`, `todo_create`, `todo_update`, `browser_fill`) explicitly instructs the model in its `description` to **prefer batching multiple targets/operations into a single tool call** rather than issuing sequential one-by-one tool calls.
 * **Shallow, Non-Conditional Schemas (1B–3B Friendly):** Full-file writes (`write_file`, `memory_write`) are separated from search-and-replace edits (`edit_file`, `memory_edit`) so every tool avoids conditional `content`-vs-`edits` branching and keeps nesting shallow with clear `required` fields.
 * **Cross-Provider Schema Portability:**
   * **No `oneOf` or `default` in JSON Schemas:** Union operators (`oneOf`) and `"default"` keys are omitted from `input_schema` (because Google Gemini's OpenAPI-subset `FunctionDeclaration.parameters` rejects them and small models perform better on single uniform types). All defaults are documented inside each parameter's `description` and applied deterministically in Rust.
@@ -912,11 +916,281 @@ Manages the live `session.todos` array persisted at the top level of `<session-i
 
 ---
 
-## 4. Grounded AI Research Pipeline (`crates/operon-rs`)
+## 4. Browser Tools (`browser_tools` — Owner-Only, `crates/operon-rs`)
 
-Operon AI Research (`mode == "research"`, `res_<ULID>`) runs inside `crates/operon-rs` completely isolated at runtime from `fs_tools`, `run_command`, `memory_write`, `memory_edit`, `subagent`, and MCP servers, exposing only `web_search`, `web_fetch`, and `ask_question`.
+Shared by **Operon for Chrome** (`host == "chrome"`) and **Operon Work** on Desktop (`host == "desktop"`, `vscode`, etc.) through the `BrowserHost` trait in `crates/operon-rs`. All 6 tools use stable snapshot element references (`[e1]`, `[e2]`, ...) rather than brittle CSS selectors, run strictly for `role == "owner"`, and return pure raw text.
 
-### 4.1 Search-Fetch-Synthesize Loop
+### 4.1 `browser_tabs`
+
+* **LLM Tool Description (`description`):**
+  > Inspect or manage open browser tabs (`"list"`, `"switch"`, `"open"`, or `"close"`). Always call `"list"` first before switching to or closing an unfamiliar tab ID. For `"open"`, pass an HTTP(S) `url`; for `"switch"` or `"close"`, pass the numeric `tab_id` returned by `"list"`.
+
+* **Input Schema:**
+
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["list", "switch", "open", "close"],
+        "description": "Tab action to perform."
+      },
+      "tab_id": {
+        "type": "integer",
+        "description": "Target tab ID (required for 'switch' and 'close')."
+      },
+      "url": {
+        "type": "string",
+        "description": "HTTP or HTTPS URL to open in a new tab (used when action='open')."
+      }
+    },
+    "required": ["action"]
+  }
+  ```
+
+* **Raw-Text Output Format:**
+
+  ```text
+  === Open Browser Tabs (3 tabs; active: 104) ===
+  * [104] (active) Operon Architecture — Google Docs | https://docs.google.com/...
+    [108] Rust crates.io | https://crates.io/
+    [112] GitHub Pull Requests | https://github.com/...
+  ```
+
+---
+
+### 4.2 `browser_navigate`
+
+* **LLM Tool Description (`description`):**
+  > Navigate the active (or specified) browser tab to an HTTP or HTTPS URL, or trigger browser history navigation (`"back"`, `"forward"`, `"reload"`). Waits briefly for the page DOM to settle before returning the updated URL and title. Call `browser_snapshot` afterward to inspect the new page content and element refs.
+
+* **Input Schema:**
+
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["goto", "back", "forward", "reload"],
+        "description": "Navigation mode ('goto' requires `url`)."
+      },
+      "url": {
+        "type": "string",
+        "description": "Target HTTP or HTTPS URL when action='goto'."
+      },
+      "tab_id": {
+        "type": "integer",
+        "description": "Optional target tab ID (defaults to the active tab if omitted)."
+      }
+    },
+    "required": ["action"]
+  }
+  ```
+
+* **Execution Rules:**
+  * Allows `http://` and `https://` URLs only; rejects `file://`, `chrome://`, `javascript:`, and `data:` schemes with `=== ERROR: Invalid URL (browser_navigate) ===`.
+  * Invalidates cached element refs (`[eN]`) for that tab after navigation.
+
+* **Raw-Text Output Format:**
+
+  ```text
+  === Navigated Tab 104 ===
+  Title: Rust Book — Ownership
+  URL: https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
+  Status: loaded (refs cleared; call browser_snapshot to inspect elements)
+  ```
+
+---
+
+### 4.3 `browser_snapshot`
+
+* **LLM Tool Description (`description`):**
+  > Capture the current page's readable text content and interactive accessibility tree with short element references (`[e1]`, `[e2]`, ...). Always call this before `browser_click` or `browser_fill` so you have up-to-date element refs. Set `include_screenshot: true` only when visual layout inspection is required and the active model supports vision.
+
+* **Input Schema:**
+
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "tab_id": {
+        "type": "integer",
+        "description": "Optional target tab ID (defaults to the active tab if omitted)."
+      },
+      "max_chars": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 50000,
+        "description": "Maximum characters of page text and tree output (defaults to 15,000 if omitted, max 50,000)."
+      },
+      "include_screenshot": {
+        "type": "boolean",
+        "description": "Whether to attach a viewport PNG screenshot for vision-capable models (defaults to false if omitted)."
+      }
+    }
+  }
+  ```
+
+* **Execution Rules:**
+  * Assigns deterministic per-snapshot interactive refs (`[e1]..[eN]`) mapped internally in `BrowserHost` to DOM/AXNode handles.
+  * When `include_screenshot: true` is passed on a non-vision model, falls back gracefully with a note in the banner rather than failing the text snapshot.
+
+* **Raw-Text Output Format:**
+
+  ```text
+  === Browser Snapshot (Tab 104: Apply — Senior Rust Engineer) ===
+  URL: https://jobs.example.com/apply/42
+  --- Interactive Elements ---
+  [e1] textbox "Full Name" (required, value="")
+  [e2] textbox "Email" (required, value="")
+  [e3] combobox "Location" (options: ["Remote", "San Francisco", "London"])
+  [e4] checkbox "I agree to terms" (checked=false)
+  [e5] button "Submit Application"
+  --- Page Text ---
+  Senior Rust Engineer — Full-time...
+  ```
+
+---
+
+### 4.4 `browser_click`
+
+* **LLM Tool Description (`description`):**
+  > Click, focus, or toggle an interactive browser element using its `[eN]` reference from the latest `browser_snapshot` (e.g., `"e5"`). Optionally set `press_enter: true` to submit immediately after focusing/activating. Re-run `browser_snapshot` if the click triggers a navigation or DOM change.
+
+* **Input Schema:**
+
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "ref": {
+        "type": "string",
+        "description": "Element reference ID from the latest browser_snapshot (e.g., 'e5')."
+      },
+      "tab_id": {
+        "type": "integer",
+        "description": "Optional target tab ID (defaults to the active tab if omitted)."
+      },
+      "press_enter": {
+        "type": "boolean",
+        "description": "Whether to send an Enter key press after clicking (defaults to false if omitted)."
+      }
+    },
+    "required": ["ref"]
+  }
+  ```
+
+* **Execution Rules:**
+  * If `ref` is stale or unknown (page navigated or element detached), fails with `=== ERROR: Stale Element Ref (browser_click) ===` instructing the model to re-run `browser_snapshot`.
+
+* **Raw-Text Output Format:**
+
+  ```text
+  === Clicked [e5] button "Submit Application" (Tab 104) ===
+  Current URL: https://jobs.example.com/apply/42/confirmation
+  ```
+
+---
+
+### 4.5 `browser_fill`
+
+* **LLM Tool Description (`description`):**
+  > Fill one or multiple form inputs, textareas, or select dropdowns in a single batch call using `[eN]` element refs from the latest `browser_snapshot`. Always batch all related form fields together in `fields` instead of calling `browser_fill` one input at a time. Supports Owner autofill values injected from `config/profile.json`.
+
+* **Input Schema:**
+
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "fields": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One or more form field updates to apply sequentially.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Element reference ID from browser_snapshot (e.g., 'e1')."
+            },
+            "value": {
+              "type": "string",
+              "description": "Text to enter or option label/value to select."
+            }
+          },
+          "required": ["ref", "value"]
+        }
+      },
+      "tab_id": {
+        "type": "integer",
+        "description": "Optional target tab ID (defaults to the active tab if omitted)."
+      }
+    },
+    "required": ["fields"]
+  }
+  ```
+
+* **Execution Rules:**
+  * Dispatches proper input/change events per field (so React/Vue/controlled inputs update state cleanly).
+  * Reports per-field `[OK]` / `[FAILED]` status without aborting earlier successful fields; never logs sensitive filled values back in verbose echoes beyond a short confirmation length/prefix when appropriate.
+
+* **Raw-Text Output Format:**
+
+  ```text
+  === Filled 3 of 3 field(s) (Tab 104) ===
+  [OK] [e1] textbox "Full Name"
+  [OK] [e2] textbox "Email"
+  [OK] [e3] combobox "Location" -> "Remote"
+  ```
+
+---
+
+### 4.6 `browser_scroll`
+
+* **LLM Tool Description (`description`):**
+  > Scroll the active browser viewport (or a specific scrollable element ref) `"up"`, `"down"`, `"top"`, or `"bottom"` to reveal additional content or trigger lazy-loaded sections.
+
+* **Input Schema:**
+
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "direction": {
+        "type": "string",
+        "enum": ["up", "down", "top", "bottom"],
+        "description": "Scroll direction."
+      },
+      "ref": {
+        "type": "string",
+        "description": "Optional scrollable container ref from browser_snapshot (scrolls the main page if omitted)."
+      },
+      "tab_id": {
+        "type": "integer",
+        "description": "Optional target tab ID (defaults to the active tab if omitted)."
+      }
+    },
+    "required": ["direction"]
+  }
+  ```
+
+* **Raw-Text Output Format:**
+
+  ```text
+  === Scrolled down on Tab 104 ===
+  Viewport offset: y=840px / scrollHeight=3120px
+  ```
+
+---
+
+## 5. Grounded AI Research Pipeline (`crates/operon-rs`)
+
+Operon AI Research (`mode == "research"`, `res_<ULID>`) runs inside `crates/operon-rs` completely isolated at runtime from `fs_tools`, `browser_tools`, `run_command`, `memory_write`, `memory_edit`, `subagent`, and MCP servers, exposing only `web_search`, `web_fetch`, and `ask_question`.
+
+### 5.1 Search-Fetch-Synthesize Loop
 
 ```text
 User Research Query
@@ -943,7 +1217,7 @@ User Research Query
           • Renders bottom/drawer Source Cards from `session.sources`
 ```
 
-### 4.2 Session-Wide Source Registry & Deduplication Rules
+### 5.2 Session-Wide Source Registry & Deduplication Rules
 
 1. **Sequential Global Indexing:** Within a single `res_<ULID>` session, source numbers start at `1` and increment monotonically across follow-up turns (`[1]..[8]` on Turn 1, `[9]..[14]` on Turn 2).
 2. **URL Normalization & Deduplication:**

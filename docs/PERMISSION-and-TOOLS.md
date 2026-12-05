@@ -61,6 +61,17 @@ This document defines the canonical security, directory sandboxing, and tool exe
         "memory_delete": "deny"
       },
 
+      # Owner-only browser automation tools (defaults to `ask_all` for owner; never exposed to guests or mobile)
+      "browser_tools": {
+        "mode": "custom",
+        "browser_tabs": "allow",
+        "browser_navigate": "ask",
+        "browser_snapshot": "allow",
+        "browser_click": "ask",
+        "browser_fill": "ask",
+        "browser_scroll": "allow"
+      },
+
       # Per-server MCP tool permissions (each newly connected server in `config/mcp.json` defaults to `ask_all` for owner)
       "mcp_tools": {
         "servers": {
@@ -156,11 +167,14 @@ Every tool call passes through a centralized `PermissionEvaluator` gate in `oper
 Tool Call Request (role: Owner | Guest, tool_name, args)
        │
        ▼
-[0. Built-in Session Tool Exemptions]
+[0. Built-in Exemptions & Role Scope]
        │  • `ask_question` ──► ALLOW immediately (even if `tools_enabled == false`)
        │  • `todo_create` / `todo_update` / `todo_list`:
        │       ├── If `profiles[role].tools_enabled == true`  ──► ALLOW immediately
        │       └── If `profiles[role].tools_enabled == false` ──► DENY
+       │  • `browser_*` tools:
+       │       ├── If `role == "guest"` or no `BrowserHost` backend (e.g., Mobile) ──► DENY
+       │       └── Otherwise ──► CONTINUE
        │  • All other tools ──► CONTINUE
        ▼
 [1. Master Kill Switch]
@@ -209,7 +223,7 @@ When an Owner session invokes an `fs_tool` on a path outside `profiles.owner.all
 
 ## Tools Mapping
 
-**Category Modes (`mode`):** Each tool group (`fs_tools`, `global_tools`, and each `mcp_tools.servers.<mcp_id>` entry) supports `"allow_all"`, `"ask_all"`, `"deny_all"`, or `"custom"`. Setting `"mode": "custom"` evaluates each individual tool key; preset modes override individual keys in that group without erasing them.
+**Category Modes (`mode`):** Each tool group (`fs_tools`, `global_tools`, `browser_tools`, and each `mcp_tools.servers.<mcp_id>` entry) supports `"allow_all"`, `"ask_all"`, `"deny_all"`, or `"custom"`. Setting `"mode": "custom"` evaluates each individual tool key; preset modes override individual keys in that group without erasing them.
 
 ### Filesystem Tools (`fs_tools`)
 
@@ -231,6 +245,17 @@ Tools that do not depend on a local workspace directory path:
 * `run_command` — Non-interactive shell command execution on the host OS (including file deletion via `rm` / `del`).
 * `memory_search` / `memory_read` / `memory_write` / `memory_edit` / `memory_list` / `memory_delete` — Role-isolated operations strictly scoped to `~/.operon/memory/owner/` (for Owner sessions) or `~/.operon/memory/guest/` (for Guest sessions).
 * `subagent` — Spawns an isolated worker agent on a separate thread (`<subagent-session-id>.json` inside the active session bundle) to handle delegated subtasks. Inherits the parent session's security context (`owner` or `guest`), enforcing the exact same `PermissionEvaluator` rules, `allowed_directories`, and approval routing as the spawning agent.
+
+### Browser Tools (`browser_tools` — Owner Only)
+
+Owner-only browser automation tools executed through `BrowserHost` via Chrome Native Messaging (`host == "chrome"`) or Desktop CDP / an attached Chrome bridge (`host == "desktop"`, `vscode`, etc.). Automatically omitted on Mobile and hard-denied for all Guest sessions:
+
+* `browser_tabs` — List open tabs, switch the active tab, open a new tab, or close a tab.
+* `browser_navigate` — Navigate a tab to an HTTP(S) URL or trigger `back`, `forward`, or `reload`.
+* `browser_snapshot` — Capture clean page text, interactive accessibility-tree element refs (`[e1]..[eN]`), and an optional screenshot.
+* `browser_click` — Click, focus, or toggle an element ref (`[eN]`) with an optional key press.
+* `browser_fill` — Batch-fill multiple form inputs/selects (`[{ ref, value }]`), supporting `config/profile.json` autofill data.
+* `browser_scroll` — Scroll the viewport or a scrollable element ref (`up`, `down`, `top`, `bottom`).
 
 ### MCP (`mcp_tools`)
 
@@ -256,4 +281,4 @@ In accordance with `docs/UI-PREFERANCES.md`, the **Permissions** panel in Settin
   * `"allow"` — Monochrome active pill (`#FFFFFF` background, `#000000` text).
   * `"ask"` — Translucent glass highlight indicating interactive owner confirmation.
   * `"deny"` — Semantic Crimson Red tint (`--danger-glass` fill with `--danger-border`).
-* **High-Risk Guardrail Warnings:** Enabling `tools_enabled: true` on `guest` or setting `run_command`, `write_file`, `edit_file`, or destructive MCP tools to `"allow"` renders a Crimson Red (`--danger-base: #D70015`) warning banner alerting the Owner to host-machine exposure.
+* **High-Risk Guardrail Warnings:** Enabling `tools_enabled: true` on `guest` or setting `run_command`, `write_file`, `edit_file`, `browser_click`, `browser_fill`, `browser_navigate`, or destructive MCP tools to `"allow"` renders a Crimson Red (`--danger-base: #D70015`) warning banner alerting the Owner to host-machine or browser-session exposure.
