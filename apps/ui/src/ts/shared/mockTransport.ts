@@ -15,6 +15,8 @@ import type {
   HostKind,
   JsonRpcRequest,
   JsonRpcResponse,
+  OpenInTarget,
+  SessionBundle,
   SessionCreateParams,
   SessionMode,
   SessionSummary,
@@ -26,6 +28,8 @@ export interface MockWindowState {
   isMinimized: boolean;
   isClosed: boolean;
   openedUrls: string[];
+  newWindowCount: number;
+  openedTargets: Array<{ target: OpenInTarget; path: string }>;
 }
 
 /**
@@ -65,6 +69,8 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     isMinimized: false,
     isClosed: false,
     openedUrls: [],
+    newWindowCount: 0,
+    openedTargets: [],
   };
 
   // Initial spec-exact `index.json` session fixtures covering Research, Project Work,
@@ -267,12 +273,32 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "window.start_dragging":
         return okReply(id, { ok: true });
 
+      case "window.new":
+        windowState.newWindowCount += 1;
+        return okReply(id, { ok: true });
+
       case "shell.open_external": {
         const url = typeof params.url === "string" ? params.url.trim() : "";
         if (!url) {
           return errReply(id, -32602, "Invalid params: url must be a non-empty string");
         }
         windowState.openedUrls.push(url);
+        return okReply(id, { ok: true });
+      }
+
+      case "shell.open_in": {
+        const target = typeof params.target === "string" ? params.target.trim() : "";
+        const path = typeof params.path === "string" ? params.path.trim() : "";
+        const validTargets: ReadonlySet<string> = new Set([
+          "vscode",
+          "antigravity",
+          "explorer",
+          "terminal",
+        ]);
+        if (!validTargets.has(target) || !path) {
+          return errReply(id, -32602, "Invalid params for shell.open_in");
+        }
+        windowState.openedTargets.push({ target: target as OpenInTarget, path });
         return okReply(id, { ok: true });
       }
 
@@ -327,6 +353,76 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           return true;
         });
         return okReply(id, { sessions: filtered });
+      }
+
+      case "session.get": {
+        const idx = findSessionIndex(params.session_id);
+        if (idx === -1) {
+          return errReply(id, -32602, "Invalid session_id for session.get");
+        }
+        const summary = sessions[idx];
+        const bundle: SessionBundle = {
+          version: 1,
+          id: summary.id,
+          title: summary.title,
+          mode: summary.mode,
+          role: summary.role,
+          host: summary.host,
+          channel: summary.channel,
+          workspace_dir: summary.workspace_dir,
+          created_at: summary.created_at,
+          updated_at: summary.updated_at,
+          todos:
+            summary.mode === "work"
+              ? [
+                  {
+                    id: "todo_01",
+                    content: "Inspect existing module boundaries",
+                    status: "completed",
+                  },
+                  {
+                    id: "todo_02",
+                    content: "Implement cross-surface UI and unit tests",
+                    status: "in_progress",
+                  },
+                ]
+              : undefined,
+          sources:
+            summary.mode === "research"
+              ? [
+                  {
+                    index: 1,
+                    title: "Operon Architecture Reference",
+                    url: "https://github.com/lukagray-dev/Operon",
+                  },
+                ]
+              : undefined,
+          messages: [
+            {
+              id: `msg_${summary.id}_1`,
+              role: "user",
+              kind: "message",
+              timestamp: summary.created_at,
+              content: [{ type: "text", text: `Start working on: ${summary.title}` }],
+            },
+            {
+              id: `msg_${summary.id}_2`,
+              role: "assistant",
+              kind: "message",
+              timestamp: summary.updated_at,
+              content: [
+                {
+                  type: "text",
+                  text:
+                    summary.mode === "research"
+                      ? `Here is the grounded research overview for **${summary.title}** [[1]].`
+                      : `Completed initial setup for **${summary.title}**.`,
+                },
+              ],
+            },
+          ],
+        };
+        return okReply(id, { session: bundle });
       }
 
       case "session.create": {

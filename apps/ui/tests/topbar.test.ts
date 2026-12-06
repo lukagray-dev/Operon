@@ -1,0 +1,323 @@
+/**
+ * Comprehensive unit tests for the cross-surface Main Content Topbar:
+ * - Surface & session visibility matrix (`desktop`, `mobile`, `vscode`, `chrome`)
+ * - Mobile 3-capsule idle (`Operon <Mode>`, `Settings` + `New Chat`) vs active session rules
+ * - `•••` overflow & capability flags (`Copy working directory`, `Open in`, `Move to project`)
+ * - Floating menu & cascading submenu viewport clamping (`computeDropdownCoordinates`, `computeSubmenuCoordinates`)
+ * - `formatSessionAsMarkdown` & `buildSessionDeeplink`
+ * - `appState.overviewOpen` toggle & empty-session reset
+ * - Topbar JSON-RPC 2.0 wrappers (`session.get`, `session.archive`, `window.new`, `shell.open_in`)
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  getSessionBundleIpc,
+  archiveSessionIpc,
+  openInAppIpc,
+  openNewWindowIpc,
+} from "../src/ts/main-content/topbar/ipc.js";
+import {
+  buildSessionDeeplink,
+  buildTopbarDisplayModel,
+  computeDropdownCoordinates,
+  computeSubmenuCoordinates,
+  formatSessionAsMarkdown,
+} from "../src/ts/main-content/topbar/state.js";
+import { createMockTransport } from "../src/ts/shared/mockTransport.js";
+import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
+import { appState } from "../src/ts/shared/state.js";
+import type { SessionBundle, SessionSummary } from "../src/ts/shared/types.js";
+
+const SAMPLE_SESSIONS: SessionSummary[] = [
+  {
+    id: "res_01",
+    mode: "research",
+    channel: null,
+    role: "owner",
+    title: "Tauri IPC Latency Study",
+    host: "mobile",
+    workspace_dir: null,
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-01T10:05:00Z",
+    message_count: 4,
+    pinned: false,
+    archived: false,
+    content_hash: "h1",
+  },
+  {
+    id: "wrk_01",
+    mode: "work",
+    channel: null,
+    role: "owner",
+    title: "Build Shared Topbar",
+    host: "desktop",
+    workspace_dir: "D:\\Operon",
+    created_at: "2026-12-02T10:00:00Z",
+    updated_at: "2026-12-02T10:20:00Z",
+    message_count: 8,
+    pinned: true,
+    archived: false,
+    content_hash: "h2",
+  },
+  {
+    id: "chn_01",
+    mode: "work",
+    channel: "whatsapp",
+    role: "guest",
+    title: "Client inquiry",
+    host: null,
+    workspace_dir: null,
+    created_at: "2026-12-03T09:00:00Z",
+    updated_at: "2026-12-03T09:10:00Z",
+    message_count: 2,
+    pinned: false,
+    archived: false,
+    content_hash: "h3",
+  },
+];
+
+test("buildTopbarDisplayModel enforces Desktop empty vs active session rules", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("desktop");
+
+  // Idle (no session opened): left shows nothing; right shows only Right Sidebar.
+  const idle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(idle.hasActiveSession, false);
+  assert.equal(idle.showLeftTitle, false);
+  assert.equal(idle.showMoreButton, false);
+  assert.equal(idle.showSettingsButton, false);
+  assert.equal(idle.showNewChatButton, false);
+  assert.equal(idle.showShareButton, false);
+  assert.equal(idle.showSummaryButton, false);
+  assert.equal(idle.showRightSidebarButton, true);
+
+  // Active Work session with workspace_dir: shows title + More, Share, Summary, Right Sidebar.
+  appState.setActiveMode("work");
+  appState.selectSession("wrk_01", "D:\\Operon");
+  appState.setOverviewOpen(true);
+
+  const active = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(active.hasActiveSession, true);
+  assert.equal(active.showLeftTitle, true);
+  assert.equal(active.sessionTitle, "Build Shared Topbar");
+  assert.equal(active.showMoreButton, true);
+  assert.equal(active.showShareButton, true);
+  assert.equal(active.showSummaryButton, true);
+  assert.equal(active.showRightSidebarButton, true);
+  assert.equal(active.showNewChatButton, false);
+  assert.equal(active.summaryActive, true);
+  assert.equal(active.overflowShareInMore, false);
+  assert.equal(active.overflowSummaryInMore, false);
+  assert.equal(active.canCopyWorkingDir, true);
+  assert.equal(active.canOpenIn, true);
+  assert.equal(active.canOpenWorkspaceTargets, true);
+  assert.equal(active.canMoveToProject, true);
+
+  appState.resetForTests();
+});
+
+test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("mobile");
+
+  // Idle: middle capsule shows `Operon Research`, right capsule shows Settings + New Chat.
+  const idle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(idle.showLeftTitle, false);
+  assert.equal(idle.showMobileModeTitle, true);
+  assert.equal(idle.showMobileSessionTitle, false);
+  assert.equal(idle.mobileModeLabel, "Research");
+  assert.equal(idle.isResearchMode, true);
+  assert.equal(idle.showMoreButton, false);
+  assert.equal(idle.showSettingsButton, true);
+  assert.equal(idle.showNewChatButton, true);
+  assert.equal(idle.showRightSidebarButton, false);
+
+  // Active Research session: middle shows title, right shows `•••` + New Chat;
+  // Share, Summary, Right Sidebar, and Settings overflow into `•••`.
+  appState.selectSession("res_01", null);
+  const active = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(active.showMobileModeTitle, false);
+  assert.equal(active.showMobileSessionTitle, true);
+  assert.equal(active.sessionTitle, "Tauri IPC Latency Study");
+  assert.equal(active.showMoreButton, true);
+  assert.equal(active.showSettingsButton, false);
+  assert.equal(active.showNewChatButton, true);
+  assert.equal(active.showShareButton, false);
+  assert.equal(active.showSummaryButton, false);
+  assert.equal(active.showRightSidebarButton, false);
+  assert.equal(active.overflowShareInMore, true);
+  assert.equal(active.overflowSummaryInMore, true);
+  assert.equal(active.overflowRightSidebarInMore, true);
+  assert.equal(active.overflowSettingsInMore, true);
+  assert.equal(active.canOpenIn, false);
+  assert.equal(active.canCopyWorkingDir, false);
+  assert.equal(active.canMoveToProject, false);
+
+  appState.resetForTests();
+});
+
+test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
+  for (const host of ["vscode", "chrome"] as const) {
+    appState.resetForTests();
+    appState.initHostDefaults(host);
+
+    const idle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+    assert.equal(idle.showLeftTitle, false);
+    assert.equal(idle.showMoreButton, false);
+    assert.equal(idle.showSettingsButton, false);
+    assert.equal(idle.showNewChatButton, true);
+    assert.equal(idle.showRightSidebarButton, true);
+    assert.equal(idle.showShareButton, false);
+    assert.equal(idle.showSummaryButton, false);
+
+    // Research session has no workspace_dir: Open in shows `New window` but disables folder apps.
+    appState.selectSession("res_01", null);
+    const researchActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+    assert.equal(researchActive.showLeftTitle, true);
+    assert.equal(researchActive.showMoreButton, true);
+    assert.equal(researchActive.showNewChatButton, true);
+    assert.equal(researchActive.showRightSidebarButton, true);
+    assert.equal(researchActive.overflowShareInMore, true);
+    assert.equal(researchActive.overflowSummaryInMore, true);
+    assert.equal(researchActive.overflowRightSidebarInMore, false);
+    assert.equal(researchActive.canOpenIn, true);
+    assert.equal(researchActive.canOpenWorkspaceTargets, false);
+    assert.equal(researchActive.canCopyWorkingDir, false);
+    assert.equal(researchActive.canMoveToProject, false);
+
+    // Channel session is Work mode but must not allow Move to project.
+    appState.selectSession("chn_01", null);
+    const channelActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+    assert.equal(channelActive.canMoveToProject, false);
+  }
+
+  appState.resetForTests();
+});
+
+test("appState.overviewOpen toggles cleanly and resets when clearing active session", () => {
+  appState.resetForTests();
+  appState.selectSession("wrk_01", "D:\\Operon");
+  assert.equal(appState.toggleOverview(), true);
+  assert.equal(appState.getOverviewOpen(), true);
+
+  appState.selectSession(null, null);
+  assert.equal(appState.getOverviewOpen(), false);
+  appState.resetForTests();
+});
+
+test("formatSessionAsMarkdown and buildSessionDeeplink produce spec-compliant output", () => {
+  assert.equal(buildSessionDeeplink("wrk_01"), "operon://session/wrk_01");
+
+  const bundle: SessionBundle = {
+    version: 1,
+    id: "res_01",
+    title: "Liquid Glass Spec",
+    mode: "research",
+    role: "owner",
+    host: "desktop",
+    channel: null,
+    workspace_dir: null,
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-01T10:05:00Z",
+    sources: [{ index: 1, title: "Operon Docs", url: "https://example.com/docs" }],
+    todos: [{ id: "t1", content: "Verify layout", status: "completed" }],
+    messages: [
+      {
+        id: "m0",
+        role: "system",
+        kind: "turn_timestamp",
+        timestamp: "2026-12-01T10:00:00Z",
+        content: [{ type: "text", text: "> Date & Time: 2026-12-01" }],
+      },
+      {
+        id: "m1",
+        role: "user",
+        kind: "message",
+        timestamp: "2026-12-01T10:00:01Z",
+        content: [{ type: "text", text: "Summarize tokens." }],
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        kind: "message",
+        timestamp: "2026-12-01T10:00:05Z",
+        content: [
+          { type: "thinking", text: "Checking CSS variables" },
+          { type: "text", text: "Tokens live in `tokens.css` [[1]]." },
+        ],
+      },
+    ],
+  };
+
+  const md = formatSessionAsMarkdown(bundle);
+  assert.ok(md.includes("# Liquid Glass Spec"));
+  assert.ok(md.includes("- **Mode:** AI Research"));
+  assert.ok(!md.includes("> Date & Time:"), "turn_timestamp should be omitted");
+  assert.ok(md.includes("## User\n\nSummarize tokens."));
+  assert.ok(md.includes("Tokens live in `tokens.css` [[1]]."));
+  assert.ok(md.includes("1. [Operon Docs](https://example.com/docs)"));
+  assert.ok(md.includes("- [x] Verify layout"));
+});
+
+test("computeDropdownCoordinates and computeSubmenuCoordinates clamp inside wide and narrow viewports", () => {
+  const wideDrop = computeDropdownCoordinates(
+    { left: 1080, right: 1110, top: 42, bottom: 72 },
+    200,
+    280,
+    1280,
+    800,
+  );
+  assert.equal(wideDrop.left, 910);
+  assert.equal(wideDrop.top, 78);
+
+  // On a wide desktop viewport, submenu opens cleanly to the left of the parent dropdown.
+  const wideSub = computeSubmenuCoordinates(
+    { top: 180, bottom: 210 },
+    { left: 910, right: 1110 },
+    192,
+    150,
+    1280,
+    800,
+  );
+  assert.equal(wideSub.left, 712);
+  assert.equal(wideSub.top, 176);
+
+  // On a narrow 320px Chrome side panel, submenu clamps strictly inside [8, 320 - 192 - 8].
+  const narrowSub = computeSubmenuCoordinates(
+    { top: 200, bottom: 230 },
+    { left: 112, right: 312 },
+    192,
+    150,
+    320,
+    600,
+  );
+  assert.ok(narrowSub.left >= 8);
+  assert.ok(narrowSub.left + 192 <= 312);
+});
+
+test("Topbar IPC wrappers integrate cleanly with RpcClient and mockTransport", async () => {
+  const client = new RpcClient(createMockTransport("desktop"));
+  resetRpcForTests(client);
+
+  try {
+    const bundle = await getSessionBundleIpc("wrk_01J9X9A1B2C3D4E5F6G7H8J9K0");
+    assert.equal(bundle.id, "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0");
+    assert.ok(bundle.messages.length >= 2);
+
+    await openNewWindowIpc();
+    await openInAppIpc("vscode", "D:\\Operon");
+    await assert.rejects(() => openInAppIpc("vscode", "  "), /RPC -32602/);
+
+    const archived = await archiveSessionIpc("wrk_01J9X9A1B2C3D4E5F6G7H8J9K0", true);
+    assert.equal(archived.archived, true);
+
+    const listed = await client.call<{ sessions: SessionSummary[] }>("session.list");
+    assert.equal(
+      listed.sessions.some((s) => s.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0"),
+      false,
+    );
+  } finally {
+    resetRpcForTests(null);
+  }
+});

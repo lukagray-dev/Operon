@@ -16,6 +16,7 @@ export interface AppStateSnapshot {
   hostKind: HostKind;
   sidebarOpen: boolean;
   rightSidebarOpen: boolean;
+  overviewOpen: boolean;
   gitDiffOpen: boolean;
   terminalOpen: boolean;
   settingsOpen: boolean;
@@ -36,6 +37,7 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   hostKind: "desktop",
   sidebarOpen: true,
   rightSidebarOpen: false,
+  overviewOpen: false,
   gitDiffOpen: false,
   terminalOpen: false,
   settingsOpen: false,
@@ -124,6 +126,20 @@ export class AppStateManager {
   public toggleRightSidebar(): boolean {
     const next = !this.state.rightSidebarOpen;
     this.update({ rightSidebarOpen: next });
+    return next;
+  }
+
+  public getOverviewOpen(): boolean {
+    return this.state.overviewOpen;
+  }
+
+  public setOverviewOpen(open: boolean): void {
+    this.update({ overviewOpen: open });
+  }
+
+  public toggleOverview(): boolean {
+    const next = !this.state.overviewOpen;
+    this.update({ overviewOpen: next });
     return next;
   }
 
@@ -255,6 +271,8 @@ export class AppStateManager {
     this.update({
       activeSessionId: sessionId,
       activeWorkspaceDir: workspaceDir,
+      // When leaving a session back to empty state, close the session-scoped Summary panel too.
+      overviewOpen: sessionId === null ? false : this.state.overviewOpen,
     });
   }
 

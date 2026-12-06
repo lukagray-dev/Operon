@@ -1,0 +1,507 @@
+/* ============================================================================
+ * Main Content Topbar & Liquid Glass `•••` Overflow Menu
+ * Adapts across `desktop`, `mobile`, `vscode`, and `chrome` via `[data-host]`
+ * Strict OLED Monochrome + Apple Liquid Glass (`docs/UI-PREFERANCES.md`)
+ * ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+ * Base Topbar Container (Desktop / VS Code / Chrome: Transparent & Borderless)
+ * ---------------------------------------------------------------------------- */
+.main-topbar {
+  height: 40px;
+  min-height: 40px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  background: transparent;
+  border: none;
+  position: relative;
+  z-index: 20;
+  user-select: none;
+  -webkit-user-select: none;
+  flex-shrink: 0;
+}
+
+/* ----------------------------------------------------------------------------
+ * Left Section (Sidebar Toggle on Non-Desktop + Active Session Title)
+ * ---------------------------------------------------------------------------- */
+.topbar-left-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Desktop owns its sidebar toggle inside `#brand-container` in the Titlebar */
+html[data-host="desktop"] .main-sidebar-toggle-btn {
+  display: none;
+}
+
+/* VS Code & Chrome sidebar toggle: clean flat button matching transparent bar */
+.main-sidebar-toggle-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.main-sidebar-toggle-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.main-sidebar-toggle-btn .ui-icon {
+  width: 16px;
+  height: 16px;
+  background-color: var(--text-secondary);
+}
+
+.main-sidebar-toggle-btn:hover .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.topbar-session-title {
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(520px, 100%);
+  cursor: text;
+}
+
+.topbar-session-title[hidden] {
+  display: none;
+}
+
+/* ----------------------------------------------------------------------------
+ * Center Capsule (Hidden on Desktop/VS Code/Chrome; Liquid Glass Pill on Mobile)
+ * ---------------------------------------------------------------------------- */
+.topbar-center-capsule {
+  display: none;
+}
+
+.topbar-mobile-mode-title[hidden],
+.topbar-mobile-session-title[hidden] {
+  display: none;
+}
+
+/* ----------------------------------------------------------------------------
+ * Right Section & Action Buttons
+ * ---------------------------------------------------------------------------- */
+.topbar-right-section {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.topbar-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.topbar-btn[hidden] {
+  display: none;
+}
+
+.topbar-btn .ui-icon {
+  width: 16px;
+  height: 16px;
+  background-color: var(--text-secondary);
+}
+
+.topbar-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.topbar-btn:hover .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.topbar-btn.active {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+
+.topbar-btn.active .ui-icon {
+  background-color: var(--text-primary);
+}
+
+/* ----------------------------------------------------------------------------
+ * Mobile 3-Capsule Floating Liquid Glass Bar (Modeled on Nexus TopCapsuleBar.kt)
+ * ---------------------------------------------------------------------------- */
+html[data-host="mobile"] .main-topbar {
+  height: auto;
+  min-height: 54px;
+  padding: 8px 12px;
+  gap: 8px;
+}
+
+html[data-host="mobile"] .topbar-left-section {
+  flex: 0 0 auto;
+}
+
+html[data-host="mobile"] .topbar-session-title {
+  display: none;
+}
+
+html[data-host="mobile"] .main-sidebar-toggle-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-specular-top);
+}
+
+html[data-host="mobile"] .main-sidebar-toggle-btn:hover {
+  background: var(--glass-bg-elevated);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+html[data-host="mobile"] .main-sidebar-toggle-btn .ui-icon {
+  background-color: var(--text-primary);
+}
+
+html[data-host="mobile"] .topbar-center-capsule {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-specular-top);
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-host="mobile"] .topbar-mobile-mode-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+html[data-host="mobile"] .topbar-mobile-brand {
+  color: var(--text-primary);
+}
+
+html[data-host="mobile"] .topbar-mobile-mode-value.is-research {
+  color: var(--mode-research-color);
+}
+
+html[data-host="mobile"] .topbar-mobile-mode-value.is-work {
+  color: var(--text-secondary);
+}
+
+html[data-host="mobile"] .topbar-mobile-session-title {
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+html[data-host="mobile"] .topbar-right-section {
+  height: 38px;
+  padding: 0 4px;
+  gap: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-specular-top);
+}
+
+html[data-host="mobile"] .topbar-btn {
+  width: 32px;
+  height: 32px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Liquid Glass `•••` More Dropdown & Cascading Submenus (`Copy >`, `Open in >`)
+ * ---------------------------------------------------------------------------- */
+.topbar-more-menu,
+.topbar-submenu {
+  position: fixed;
+  z-index: 10000;
+  min-width: 196px;
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  border-radius: var(--radius-badge);
+  box-shadow:
+    var(--glass-specular-top),
+    var(--glass-shadow);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: dropdownReveal 160ms var(--ease-spring);
+}
+
+.topbar-submenu {
+  z-index: 10010;
+  min-width: 192px;
+}
+
+.topbar-menu-item {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.topbar-menu-item-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.topbar-menu-item-main > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-menu-item .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background-color: var(--text-secondary);
+}
+
+.topbar-menu-item:hover:not(:disabled),
+.topbar-menu-item.is-submenu-open:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.topbar-menu-item:hover:not(:disabled) .ui-icon,
+.topbar-menu-item.is-submenu-open:not(:disabled) .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.topbar-menu-item:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.topbar-menu-item-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.topbar-menu-item-shortcut {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.topbar-menu-item-chevron {
+  width: 13px;
+  height: 13px;
+  background-color: var(--text-muted);
+}
+
+.topbar-menu-item.is-checked {
+  color: var(--text-primary);
+}
+
+.topbar-menu-item.danger {
+  color: #ff453a;
+}
+
+.topbar-menu-item.danger .ui-icon {
+  background-color: #ff453a;
+}
+
+.topbar-menu-item.danger:hover:not(:disabled) {
+  background-color: var(--danger-glass);
+  color: #ff6961;
+}
+
+.topbar-menu-item.danger:hover:not(:disabled) .ui-icon {
+  background-color: #ff6961;
+}
+
+.topbar-menu-separator {
+  height: 1px;
+  background-color: rgba(255, 255, 255, 0.1);
+  margin: 3px 6px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Bundled Topbar SVG Mask Classes (`apps/ui/src/assets/icons/`)
+ * ---------------------------------------------------------------------------- */
+.icon-topbar-ellipsis {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/ellipsis.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/ellipsis.svg");
+}
+
+.icon-topbar-settings {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/settings.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/settings.svg");
+}
+
+.icon-topbar-new-chat {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/new-chat.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/new-chat.svg");
+}
+
+.icon-topbar-share {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/share.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/share.svg");
+}
+
+.icon-topbar-check {
+  -webkit-mask-image: url("../../../assets/icons/settings/check.svg");
+  mask-image: url("../../../assets/icons/settings/check.svg");
+}
+
+.icon-topbar-summary {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/summary.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/summary.svg");
+}
+
+.icon-topbar-right-sidebar {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/panel-right.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/panel-right.svg");
+}
+
+.icon-topbar-pencil {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/pencil.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/pencil.svg");
+}
+
+.icon-topbar-pin {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/pin.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/pin.svg");
+}
+
+.icon-topbar-fork {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/git-fork.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/git-fork.svg");
+}
+
+.icon-topbar-copy {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/copy.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/copy.svg");
+}
+
+.icon-topbar-open-in {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/arrow-up-right.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/arrow-up-right.svg");
+}
+
+.icon-topbar-archive {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/archive.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/archive.svg");
+}
+
+.icon-topbar-trash {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/trash.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/trash.svg");
+}
+
+.icon-topbar-move {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/folder-input.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/folder-input.svg");
+}
+
+.icon-topbar-chevron-right {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/chevron-right.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/chevron-right.svg");
+}
+
+.icon-topbar-new-window {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/app-window.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/app-window.svg");
+}
+
+.icon-topbar-vscode {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/vscode.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/vscode.svg");
+}
+
+.icon-topbar-antigravity {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/antigravity.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/antigravity.svg");
+}
+
+.icon-topbar-explorer {
+  -webkit-mask-image: url("../../../assets/icons/left-sidebar/folder.svg");
+  mask-image: url("../../../assets/icons/left-sidebar/folder.svg");
+}
+
+.icon-topbar-terminal {
+  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/terminal.svg");
+  mask-image: url("../../../assets/icons/main-content/topbar/terminal.svg");
+}

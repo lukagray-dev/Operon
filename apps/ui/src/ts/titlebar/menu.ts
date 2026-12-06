@@ -152,7 +152,7 @@ function setupFileMenuActions(): void {
       appState.getActiveMode(),
       appState.getActiveWorkspaceDir(),
     );
-    appState.setActiveSessionId(session.id);
+    appState.selectSession(session.id, session.workspace_dir);
   });
 
   bindMenuAction("menu-item-open-project", () => {

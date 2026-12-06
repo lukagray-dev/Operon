@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="./css/titlebar/titlebar.css" />
     <link rel="stylesheet" href="./css/titlebar/menu.css" />
     <link rel="stylesheet" href="./css/left-sidebar/sidebar.css" />
+    <link rel="stylesheet" href="./css/main-content/topbar/topbar.css" />
     <link rel="stylesheet" href="./css/app.css" />
   </head>
   <body>
@@ -497,19 +498,113 @@
         <!-- Tap/Click Backdrop for Mobile Push-Drawer and VS Code/Chrome 40% Overlay -->
         <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
 
-        <!-- Central Content Pane (contains non-desktop top-left drawer toggle button) -->
+        <!-- Central Content Pane (Main Content Topbar + future chat/overview area) -->
         <section id="content-pane" class="main-content-layout">
-          <div class="main-content-header-bar">
-            <button
-              id="btn-main-sidebar-toggle"
-              class="main-sidebar-toggle-btn"
-              type="button"
-              title="Toggle Sidebar"
-              aria-label="Toggle Sidebar"
-            >
-              <span id="main-sidebar-toggle-icon" class="ui-icon icon-sidebar-toggle-closed" aria-hidden="true"></span>
-            </button>
-          </div>
+          <header id="main-content-topbar" class="main-topbar" aria-label="Session topbar">
+            <!-- Left: Non-desktop Sidebar Toggle + Desktop/IDE Session Title -->
+            <div class="topbar-left-section">
+              <button
+                id="btn-main-sidebar-toggle"
+                class="main-sidebar-toggle-btn"
+                type="button"
+                title="Toggle Sidebar"
+                aria-label="Toggle Sidebar"
+              >
+                <span
+                  id="main-sidebar-toggle-icon"
+                  class="ui-icon icon-sidebar-toggle-closed"
+                  aria-hidden="true"
+                ></span>
+              </button>
+              <span
+                id="topbar-session-title"
+                class="topbar-session-title"
+                hidden
+              ></span>
+            </div>
+
+            <!-- Center (Mobile Only): 3-Capsule Floating Title (`Operon <Mode>` or Session Title) -->
+            <div id="topbar-center-capsule" class="topbar-center-capsule" aria-live="polite">
+              <span id="topbar-mobile-mode-title" class="topbar-mobile-mode-title">
+                <span class="topbar-mobile-brand">Operon</span>
+                <span id="topbar-mobile-mode-value" class="topbar-mobile-mode-value is-research">Research</span>
+              </span>
+              <span id="topbar-mobile-session-title" class="topbar-mobile-session-title" hidden></span>
+            </div>
+
+            <!-- Right: Surface-Adapted Action Controls -->
+            <div id="topbar-right-section" class="topbar-right-section">
+              <button
+                id="btn-topbar-more"
+                class="topbar-btn"
+                type="button"
+                title="More options"
+                aria-label="More options"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                hidden
+              >
+                <span class="ui-icon icon-topbar-ellipsis" aria-hidden="true"></span>
+              </button>
+
+              <button
+                id="btn-topbar-settings"
+                class="topbar-btn"
+                type="button"
+                title="Settings"
+                aria-label="Settings"
+                hidden
+              >
+                <span class="ui-icon icon-topbar-settings" aria-hidden="true"></span>
+              </button>
+
+              <button
+                id="btn-topbar-new-chat"
+                class="topbar-btn"
+                type="button"
+                title="New conversation (Ctrl+N)"
+                aria-label="New conversation"
+                hidden
+              >
+                <span class="ui-icon icon-topbar-new-chat" aria-hidden="true"></span>
+              </button>
+
+              <button
+                id="btn-topbar-share"
+                class="topbar-btn"
+                type="button"
+                title="Share"
+                aria-label="Share"
+                hidden
+              >
+                <span id="icon-topbar-share" class="ui-icon icon-topbar-share" aria-hidden="true"></span>
+              </button>
+
+              <button
+                id="btn-topbar-summary"
+                class="topbar-btn"
+                type="button"
+                title="Session Summary"
+                aria-label="Session Summary"
+                aria-pressed="false"
+                hidden
+              >
+                <span class="ui-icon icon-topbar-summary" aria-hidden="true"></span>
+              </button>
+
+              <button
+                id="btn-topbar-right-sidebar"
+                class="topbar-btn"
+                type="button"
+                title="Toggle Right Sidebar"
+                aria-label="Toggle Right Sidebar"
+                aria-pressed="false"
+                hidden
+              >
+                <span class="ui-icon icon-topbar-right-sidebar" aria-hidden="true"></span>
+              </button>
+            </div>
+          </header>
         </section>
       </main>
     </div>

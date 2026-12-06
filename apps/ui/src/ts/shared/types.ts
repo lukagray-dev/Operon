@@ -139,3 +139,66 @@ export interface SystemInfoResult {
   operon_home: string;
   capabilities: SystemCapabilities;
 }
+
+/** Canonical message content blocks stored inside `<session-id>.json` (`docs/SYSTEM-PROMPT-AND-SESSIONS.md`). */
+export type ContentBlock =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
+  | { type: "tool_result"; tool_use_id: string; name: string; content: string; is_error: boolean }
+  | { type: "media_ref"; media_id: string; mime_type: string; filename: string; size_bytes: number };
+
+/** Single persisted conversation turn inside `<session-id>.json`. */
+export interface SessionMessage {
+  id: string;
+  role: "system" | "user" | "assistant";
+  kind: "message" | "turn_timestamp" | "compaction";
+  timestamp: string;
+  content: ContentBlock[];
+}
+
+/** Grounded web search citation metadata attached to AI Research sessions. */
+export interface SourceEntry {
+  index: number;
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
+/** Session-scoped task entry tracked by `todo_create` / `todo_update`. */
+export interface TodoItem {
+  id: string;
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
+/** Full session bundle returned by `session.get`. */
+export interface SessionBundle {
+  version: 1;
+  id: string;
+  title: string;
+  mode: SessionMode;
+  role: SessionRole;
+  host: HostKind | null;
+  channel: string | null;
+  workspace_dir: string | null;
+  created_at: string;
+  updated_at: string;
+  todos?: TodoItem[];
+  sources?: SourceEntry[];
+  messages: SessionMessage[];
+}
+
+/** Result returned by `session.get`. */
+export interface SessionGetResult {
+  session: SessionBundle;
+}
+
+/** Supported desktop applications for the Topbar `Open in >` submenu. */
+export type OpenInTarget = "vscode" | "antigravity" | "explorer" | "terminal";
+
+/** Parameters accepted by `shell.open_in`. */
+export interface ShellOpenInParams {
+  target: OpenInTarget;
+  path: string;
+}

@@ -852,7 +852,7 @@ html:not([data-host="desktop"]) .sidebar-resize-handle {
 }
 
 /* ----------------------------------------------------------------------------
- * Main Content Area & Non-Desktop Top-Left Sidebar Toggle Button
+ * Main Content Pane Base Container (topbar styles live in css/main-content/topbar/topbar.css)
  * ---------------------------------------------------------------------------- */
 #content-pane {
   flex: 1;
@@ -863,48 +863,6 @@ html:not([data-host="desktop"]) .sidebar-resize-handle {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.main-content-header-bar {
-  display: flex;
-  align-items: center;
-  padding: 10px 12px;
-  position: relative;
-  z-index: 20;
-}
-
-/* Desktop owns its sidebar toggle in the Titlebar brand button */
-html[data-host="desktop"] .main-content-header-bar {
-  display: none;
-}
-
-.main-sidebar-toggle-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-pill);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: var(--glass-border);
-  box-shadow: var(--glass-specular-top);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
-}
-
-.main-sidebar-toggle-btn:hover {
-  background: var(--glass-bg-elevated);
-  border-color: rgba(255, 255, 255, 0.26);
-}
-
-.main-sidebar-toggle-btn .ui-icon {
-  width: 16px;
-  height: 16px;
-  background-color: var(--text-primary);
 }
 
 /* ----------------------------------------------------------------------------
