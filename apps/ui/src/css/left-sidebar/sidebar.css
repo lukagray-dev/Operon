@@ -28,33 +28,34 @@ html[data-host="desktop"] .left-sidebar.collapsed {
 }
 
 /* ----------------------------------------------------------------------------
- * Top Mode Switcher Heading (`Operon Work >` / `Operon Research >`)
+ * Top Mode Switcher Heading + Header Icon Actions (`Operon <Mode> v` [New] [Search])
  * ---------------------------------------------------------------------------- */
 .sidebar-mode-header {
   position: relative;
-  padding: 10px 10px 4px 10px;
-}
-
-.btn-sidebar-mode {
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-badge);
+  padding: 10px 10px 6px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
+  gap: 6px;
 }
 
-.btn-sidebar-mode:hover,
-.btn-sidebar-mode.active {
-  background-color: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.1);
+.btn-sidebar-mode {
+  width: auto;
+  max-width: calc(100% - 66px);
+  height: 32px;
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.btn-sidebar-mode:hover .sidebar-mode-chevron,
+.btn-sidebar-mode.active .sidebar-mode-chevron {
+  background-color: var(--text-primary);
 }
 
 .sidebar-mode-title {
@@ -65,9 +66,10 @@ html[data-host="desktop"] .left-sidebar.collapsed {
   overflow: hidden;
   white-space: nowrap;
   font-family: var(--ui-font);
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .sidebar-mode-brand {
@@ -91,12 +93,12 @@ html[data-host="desktop"] .left-sidebar.collapsed {
 }
 
 .sidebar-mode-chevron {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
   background-color: var(--text-secondary);
-  -webkit-mask-image: url("../../assets/icons/left-sidebar/chevron-right.svg");
-  mask-image: url("../../assets/icons/left-sidebar/chevron-right.svg");
+  -webkit-mask-image: url("../../assets/icons/left-sidebar/chevron-down.svg");
+  mask-image: url("../../assets/icons/left-sidebar/chevron-down.svg");
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
@@ -107,54 +109,111 @@ html[data-host="desktop"] .left-sidebar.collapsed {
 }
 
 .btn-sidebar-mode.active .sidebar-mode-chevron {
-  transform: rotate(90deg);
+  transform: rotate(180deg);
 }
 
-.sidebar-mode-dropdown {
-  top: calc(100% + 2px);
-  left: 10px;
-  right: 10px;
-  min-width: 0;
-}
-
-/* ----------------------------------------------------------------------------
- * Top Actions (New Conversation, Search, Automation)
- * ---------------------------------------------------------------------------- */
-.sidebar-top {
-  padding: 6px 10px 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.btn-new-chat {
-  width: 100%;
-  height: 34px;
-  background-color: var(--bg-surface-2);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: var(--radius-badge);
-  padding: 0 10px;
-  color: var(--text-primary);
-  font-family: var(--ui-font);
-  font-size: 13px;
-  font-weight: 600;
+.sidebar-header-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sidebar-header-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition:
     background-color 140ms ease,
     border-color 140ms ease;
 }
 
-.btn-new-chat:hover {
-  background-color: var(--bg-hover);
-  border-color: rgba(255, 255, 255, 0.2);
+.sidebar-header-icon-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
-.btn-new-chat-left {
+.sidebar-header-icon-btn.active {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.sidebar-header-icon-btn .ui-icon {
+  width: 15px;
+  height: 15px;
+  background-color: var(--text-secondary);
+}
+
+.sidebar-header-icon-btn:hover .ui-icon,
+.sidebar-header-icon-btn.active .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.sidebar-mode-dropdown {
+  top: calc(100% + 2px);
+  left: 10px;
+  min-width: 176px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Top Actions (New Conversation, Expandable Search, Schedule)
+ * ---------------------------------------------------------------------------- */
+.sidebar-top {
+  padding: 6px 10px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.sidebar-top-action-btn {
+  width: 100%;
+  height: 30px;
+  border-radius: var(--radius-badge);
+  padding: 0 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.sidebar-top-action-btn[hidden] {
+  display: none;
+}
+
+.sidebar-top-action-btn:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: var(--text-primary);
+}
+
+.sidebar-top-action-btn:hover .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.sidebar-top-action-btn.active {
+  background-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+}
+
+.sidebar-top-action-left {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -162,11 +221,11 @@ html[data-host="desktop"] .left-sidebar.collapsed {
   min-width: 0;
 }
 
-.btn-new-chat-left .ui-icon {
+.sidebar-top-action-left .ui-icon {
   flex-shrink: 0;
 }
 
-.btn-new-chat-left > span:last-child {
+.sidebar-top-action-label {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -188,13 +247,21 @@ html[data-host="desktop"] .left-sidebar.collapsed {
 .sidebar-search-container {
   height: 30px;
   background-color: var(--bg-surface-2);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-badge);
-  padding: 0 8px;
+  padding: 0 8px 0 10px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   transition: border-color 150ms ease;
+}
+
+.sidebar-search-container[hidden] {
+  display: none;
+}
+
+.sidebar-search-container .ui-icon {
+  flex-shrink: 0;
 }
 
 .sidebar-search-container:focus-within {
@@ -209,7 +276,7 @@ html[data-host="desktop"] .left-sidebar.collapsed {
   outline: none;
   color: var(--text-primary);
   font-family: var(--ui-font);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .sidebar-search-input::placeholder {
@@ -217,7 +284,7 @@ html[data-host="desktop"] .left-sidebar.collapsed {
 }
 
 .btn-search-clear {
-  display: none;
+  display: inline-flex;
   width: 18px;
   height: 18px;
   align-items: center;
@@ -227,6 +294,7 @@ html[data-host="desktop"] .left-sidebar.collapsed {
   border-radius: 4px;
   cursor: pointer;
   opacity: 0.7;
+  flex-shrink: 0;
 }
 
 .btn-search-clear:hover {
@@ -234,57 +302,9 @@ html[data-host="desktop"] .left-sidebar.collapsed {
   background-color: rgba(255, 255, 255, 0.08);
 }
 
-.btn-search-clear.visible {
-  display: inline-flex;
-}
-
-.btn-sidebar-automation {
-  height: 30px;
-  border-radius: var(--radius-badge);
-  padding: 0 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  font-family: var(--ui-font);
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
-}
-
-.btn-sidebar-automation .ui-icon {
-  flex-shrink: 0;
-}
-
-.btn-sidebar-automation > span:last-child {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
-}
-
-.btn-sidebar-automation:hover {
-  background-color: rgba(255, 255, 255, 0.07);
-  color: var(--text-primary);
-}
-
-.btn-sidebar-automation.active {
-  background-color: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.14);
-  color: var(--text-primary);
-}
-
-/* Mobile and VS Code omit consumer local automations per docs/UI-ARCHITECTURE-AND-MOCKING.md */
-html[data-host="mobile"] .btn-sidebar-automation,
-html[data-host="vscode"] .btn-sidebar-automation {
+/* Mobile and VS Code omit consumer local schedules per docs/UI-ARCHITECTURE-AND-MOCKING.md */
+html[data-host="mobile"] .btn-sidebar-schedule,
+html[data-host="vscode"] .btn-sidebar-schedule {
   display: none;
 }
 
@@ -938,7 +958,7 @@ html[data-host="mobile"] .left-sidebar {
   bottom: 0;
   width: var(--drawer-mobile-width);
   min-width: 0;
-  max-width: 320px;
+  max-width: 340px;
   z-index: 600;
   border-right: none;
   transform: translateX(calc((var(--drawer-progress, 0) - 1) * 100%));
@@ -1006,6 +1026,16 @@ html[data-host="mobile"] .key-badge {
   mask-image: url("../../assets/icons/left-sidebar/automation.svg");
 }
 
+.icon-sidebar-library {
+  -webkit-mask-image: url("../../assets/icons/left-sidebar/library.svg");
+  mask-image: url("../../assets/icons/left-sidebar/library.svg");
+}
+
+.icon-sidebar-connectors {
+  -webkit-mask-image: url("../../assets/icons/left-sidebar/connectors.svg");
+  mask-image: url("../../assets/icons/left-sidebar/connectors.svg");
+}
+
 .icon-sidebar-chevron-down {
   -webkit-mask-image: url("../../assets/icons/left-sidebar/chevron-down.svg");
   mask-image: url("../../assets/icons/left-sidebar/chevron-down.svg");
@@ -1061,10 +1091,15 @@ html[data-host="mobile"] .key-badge {
   mask-image: url("../../assets/icons/left-sidebar/settings.svg");
 }
 
+/* Multi-color brand icon: rendered with background-image (never mask-image, which strips SVG colors) */
 .icon-sidebar-google {
-  background-color: #ffffff;
-  -webkit-mask-image: url("../../assets/icons/left-sidebar/google.svg");
-  mask-image: url("../../assets/icons/left-sidebar/google.svg");
+  background-color: transparent;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background-image: url("../../assets/icons/left-sidebar/google.svg");
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
 }
 
 .icon-sidebar-sign-out {

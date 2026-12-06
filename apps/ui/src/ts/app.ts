@@ -11,6 +11,7 @@ import { initLeftSidebar } from "./left-sidebar/sidebar.js";
 import { applyHostAttribute, detectHost, readBrowserEnvironment } from "./shared/host.js";
 import { initRpc } from "./shared/rpc.js";
 import { appState } from "./shared/state.js";
+import { initTooltips } from "./shared/tooltip.js";
 import { initTitlebar } from "./titlebar/titlebar.js";
 
 function bootstrap(): void {
@@ -20,6 +21,7 @@ function bootstrap(): void {
   initRpc(host);
   initTitlebar(host);
   initLeftSidebar(host);
+  initTooltips();
 }
 
 bootstrap();

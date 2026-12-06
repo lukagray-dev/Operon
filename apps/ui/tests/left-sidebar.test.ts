@@ -75,7 +75,18 @@ test("resolveHostDefaults and initHostDefaults configure surface-specific mode a
   assert.equal(appState.setActiveMode("work"), true);
   assert.equal(appState.getActiveMode(), "work");
 
+  // Library & Connectors sidebar top-action flags toggle cleanly and reset.
+  assert.equal(appState.getLibraryOpen(), false);
+  assert.equal(appState.toggleLibrary(), true);
+  assert.equal(appState.getLibraryOpen(), true);
+
+  assert.equal(appState.getConnectorsOpen(), false);
+  assert.equal(appState.toggleConnectors(), true);
+  assert.equal(appState.getConnectorsOpen(), true);
+
   appState.resetForTests();
+  assert.equal(appState.getLibraryOpen(), false);
+  assert.equal(appState.getConnectorsOpen(), false);
 });
 
 test("extractWorkspaceFolderName handles Windows and POSIX paths cleanly", () => {

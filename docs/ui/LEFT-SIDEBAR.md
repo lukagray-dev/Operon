@@ -10,8 +10,8 @@ All four surfaces load the exact same [index.html](../../apps/ui/src/index.html)
 
 | Surface (`data-host`) | Default Open? | Default Mode | Drawer Presentation | Toggle Trigger Location | Mode Switching |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`desktop`** | `true` | `research` | Docked, edge-resizable (`200px`–`450px`, capped at `75%` of viewport, default `260px`) | Titlebar `#brand-container` & `View -> Left Sidebar` (`#btn-main-sidebar-toggle` hidden) | Switches freely between `Research` and `Work` |
-| **`mobile`** | `false` | `research` | **Push Navigation Drawer** (`min(75vw, 320px)`): pushes `#content-pane` right via `--drawer-progress`, swipeable anywhere on `#main-viewport` | Top-left Liquid Glass capsule button `#btn-main-sidebar-toggle` + horizontal swipe | **Research-only locally** (see §1.1 below) |
+| **`desktop`** | `true` | `research` | Docked, edge-resizable (`200px`–`450px`, capped at `75%` of viewport, default `288px`) | Titlebar `#brand-container` & `View -> Left Sidebar` (`#btn-main-sidebar-toggle` hidden) | Switches freely between `Research` and `Work` |
+| **`mobile`** | `false` | `research` | **Push Navigation Drawer** (`min(75vw, 340px)`): pushes `#content-pane` right via `--drawer-progress`, swipeable anywhere on `#main-viewport` | Top-left Liquid Glass capsule button `#btn-main-sidebar-toggle` + horizontal swipe | **Research-only locally** (see §1.1 below) |
 | **`vscode`** | `false` | `work` | **Overlay Drawer (up to 75%)** (`width: min(75%, 340px); min-width: min(180px, 75%); max-width: 75%;`) with dimmed backdrop | Top-left `#btn-main-sidebar-toggle` inside `#content-pane` | Switches freely between `Work` and `Research` |
 | **`chrome`** | `false` | `work` | **Overlay Drawer (up to 75%)** (`width: min(75%, 340px); min-width: min(180px, 75%); max-width: 75%;`) with dimmed backdrop | Top-left `#btn-main-sidebar-toggle` inside `#content-pane` | Switches freely between `Work` and `Research` |
 
@@ -32,38 +32,47 @@ All four surfaces load the exact same [index.html](../../apps/ui/src/index.html)
 | **Tokens** | [apps/ui/src/css/shared/tokens.css](../../apps/ui/src/css/shared/tokens.css) | `--sidebar-width`, `--drawer-mobile-width`, `--mode-research-color: #4da3ff` |
 | **Sidebar CSS** | [apps/ui/src/css/left-sidebar/sidebar.css](../../apps/ui/src/css/left-sidebar/sidebar.css) | OLED monochrome + Liquid Glass styles and `[data-host]` docked / push-drawer / overlay rules |
 | **Dialog CSS/TS** | [dialog.css](../../apps/ui/src/css/shared/dialog.css) & [dialog.ts](../../apps/ui/src/ts/shared/dialog.ts) | Liquid Glass `showConfirmDialog`, `showPromptDialog`, `showSelectDialog` modals |
+| **Tooltip CSS/TS** | [tooltip.css](../../apps/ui/src/css/shared/tooltip.css) & [tooltip.ts](../../apps/ui/src/ts/shared/tooltip.ts) | Liquid Glass hover tooltips replacing native WebView `title` popups (clamped & shortcut-badged) |
 | **Controller** | [apps/ui/src/ts/left-sidebar/sidebar.ts](../../apps/ui/src/ts/left-sidebar/sidebar.ts) | Mode dropdown, search, safe DOM rendering, `...` context menu, Google profile dropup, resize |
 | **State & Grouping** | [apps/ui/src/ts/left-sidebar/state.ts](../../apps/ui/src/ts/left-sidebar/state.ts) | `buildSidebarRenderModel` grouping (`Projects`, `Chats`/`Research`, `WhatsApp`, `Telegram`) |
 | **Swipe Physics** | [apps/ui/src/ts/left-sidebar/drawerGesture.ts](../../apps/ui/src/ts/left-sidebar/drawerGesture.ts) | Mobile push-drawer horizontal swipe tracking & velocity/midpoint snap math |
 | **RPC Adapter** | [apps/ui/src/ts/left-sidebar/ipc.ts](../../apps/ui/src/ts/left-sidebar/ipc.ts) | Typed wrappers over `getRpc().call(...)` for `session.*` and `auth.*` |
-| **Assets** | `apps/ui/src/assets/icons/left-sidebar/` | Bundled monochrome SVGs including `automation.svg`, `google.svg`, `sign-out.svg`, `pin.svg`, `pencil.svg`, `trash.svg`, `git-fork.svg`, `share.svg`, `folder-input.svg` |
+| **Assets** | `apps/ui/src/assets/icons/left-sidebar/` | Bundled monochrome mask SVGs (`automation.svg`, `library.svg`, `connectors.svg`, `sign-out.svg`, `pin.svg`, `pencil.svg`, `trash.svg`, `git-fork.svg`, `share.svg`, `folder-input.svg`) plus full-color brand SVGs (`google.svg`, `connector-whatsapp.svg`, `connector-telegram.svg`) |
 
 ---
 
-## 3. Mode Heading Switcher (`Operon Work >` / `Operon Research >`)
+## 3. Sidebar Header (`Operon Work ⌄` / `Operon Research ⌄` + Icon Actions)
 
-* Located at the top of `#left-sidebar` (`#btn-sidebar-mode`):
-  * **`Operon`** text always renders in `#FFFFFF` (`--text-primary`).
-  * Active mode label (`#sidebar-mode-label`):
-    * **`Work`:** Renders in gray (`--text-secondary`, `#979797`).
-    * **`Research`:** Renders in blue (`--mode-research-color`, `#4da3ff`)—an intentional exception to the monochrome palette in [UI-PREFERANCES.md](../UI-PREFERANCES.md).
-  * Followed by a right chevron (`chevron-right.svg`) that rotates `90deg` when `#sidebar-mode-dropdown` opens.
-* Clicking `#btn-sidebar-mode` opens a **Liquid Glass** dropdown (`Work`, `Research`) with a checkmark (`settings/check.svg`) beside the active mode.
-* Both the Left Sidebar heading and the Desktop Titlebar `Mode` menu subscribe to `appState`, keeping checkmarks and labels synchronized automatically.
+* Located at the top of `#left-sidebar` inside `.sidebar-mode-header`, laid out as a horizontal flex row (`justify-content: space-between`):
+  * **Left — Heading Mode Dropdown (`#btn-sidebar-mode`):**
+    * Heading typography (`17px`, weight `700`, tight `-0.02em` tracking) so `Operon <Mode>` reads as a primary heading, with a frameless trigger (no hover pill/border container box).
+    * **`Operon`** text always renders in `#FFFFFF` (`--text-primary`).
+    * Active mode label (`#sidebar-mode-label`):
+      * **`Work`:** Renders in gray (`--text-secondary`, `#979797`).
+      * **`Research`:** Renders in blue (`--mode-research-color`, `#4da3ff`)—an intentional exception to the monochrome palette in [UI-PREFERANCES.md](../UI-PREFERANCES.md).
+    * Followed immediately beside the heading text by a downward chevron (`chevron-down.svg`) that rotates `180deg` when `#sidebar-mode-dropdown` opens.
+    * Clicking `#btn-sidebar-mode` opens a **Liquid Glass** dropdown (`Work`, `Research`) with a checkmark (`settings/check.svg`) beside the active mode.
+    * Both the Left Sidebar heading and the Desktop Titlebar `Mode` menu subscribe to `appState`, keeping checkmarks and labels synchronized automatically.
+  * **Right — Header Icon Buttons (`.sidebar-header-actions`):**
+    * **`New conversation` (`#btn-new-chat`):** Icon-only `30px × 30px` button (`edit.svg`, also `Ctrl+N`) placed directly to the left of Search; creates a new session in the active mode (`session.create`) and selects it.
+    * **`Search` (`#btn-sidebar-search`):** Icon-only `30px × 30px` button (`search.svg`) aligned at the top-right edge; toggles `#sidebar-search-container` open/closed and reflects active state via `.active` / `aria-expanded`.
 
 ---
 
 ## 4. Top Actions, Scrollable Sections & `...` Context Menu
 
-### 4.1 Top Actions (`.sidebar-top`) & Single-Line Truncation
-All text labels inside `#left-sidebar` (mode heading, `New conversation`, `Automation`, section titles, empty hints, session/project titles, and `Sign-In/Up with Google` / profile text) enforce single-line rendering (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`) so narrow widths never wrap labels onto two lines.
+### 4.1 Top Actions (`.sidebar-top`) & Inline Search Input
+All top action rows share the same flat `.sidebar-top-action-btn` styling, and all text labels inside `#left-sidebar` enforce single-line rendering (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`) so narrow widths never wrap labels onto two lines.
 
-1. **`New conversation` (`#btn-new-chat`):** Creates a new session in the active mode (`session.create`) and selects it (`Ctrl+N` shortcut badge hidden on `mobile`).
-2. **Search (`#sidebar-search-input`):** Case-insensitive filter across session titles, workspace paths, and channel names, with a clear button (`#btn-search-clear`).
-3. **`Automation` (`#btn-sidebar-automation`):** Replaces the prototype's `Plugins` button (`automation.svg`). Hidden on `mobile` and `vscode` per [UI-ARCHITECTURE-AND-MOCKING.md](../UI-ARCHITECTURE-AND-MOCKING.md) §5.
+1. **Expandable Search Bar (`#sidebar-search-container`):** Hidden (`hidden`) until the header `#btn-sidebar-search` button is clicked; focuses `#sidebar-search-input` for case-insensitive filtering across titles, workspaces, and channels, and collapses back on `#btn-search-clear`, `Escape`, toggle re-click, or empty blur.
+2. **`Schedule` (`#btn-sidebar-schedule`):** Opens the scheduled tasks / cron panel (`appState.toggleAutomation()`). Hidden when `activeMode === "research"` as well as on `mobile` and `vscode` hosts (see [UI-ARCHITECTURE-AND-MOCKING.md](../UI-ARCHITECTURE-AND-MOCKING.md) §5).
+3. **`Library` (`#btn-sidebar-library`):** Opens/toggles the artifact & file library view (`appState.toggleLibrary()`), using Lucide `library.svg`.
+4. **`Connectors` (`#btn-sidebar-connectors`):** Opens/toggles the connectors/integrations view (`appState.toggleConnectors()`), using Lucide `connectors.svg` (`plug.svg`).
 
-### 4.2 Mode- & Surface-Scoped Sections
-* **In `Research` mode:** Displays `Research` threads (`res_*`) inside `#section-chats` (Projects and Messaging Channels remain hidden).
+### 4.2 Mode- & Surface-Scoped Sections & Inline Section Chevrons
+Each collapsible section header (`.section-header`) places its collapse chevron (`chevron-down.svg`) immediately to the **right** of the section label text (`Projects ⌄ 0`, `Chats ⌄ 0`, `Research ⌄ 0`, `WhatsApp ⌄ 0`, `Telegram ⌄ 0`) rather than pinned to the far right edge, with per-section quick-action icons (such as `+` New Project) aligned on the far right.
+
+* **In `Research` mode:** Displays `Research` threads (`res_*`) inside `#section-chats` (Projects, Messaging Channels, and `Schedule` remain hidden).
 * **In `Work` mode:**
   * **`Projects` (`#section-projects`):** Groups Work sessions with a non-null `workspace_dir` by leaf folder name (`extractWorkspaceFolderName`), with per-project `New Conversation` and `+` Add Project modal (`showPromptDialog`). Hidden on `mobile`.
   * **`Chats` (`#section-chats`):** Standalone Work sessions (`channel === null && workspace_dir === null`).
@@ -85,7 +94,7 @@ Hovering or activating a conversation row (always visible on touch `mobile`) rev
 Located at the bottom of `#left-sidebar` (`.sidebar-bottom`), replacing the prototype's static Settings button:
 
 1. **Signed Out (`authAccount === null`):**
-   * Renders `#btn-sidebar-auth`: white Google `"G"` icon (`left-sidebar/google.svg`) + `Sign-In/Up with Google`.
+   * Renders `#btn-sidebar-auth`: full-color Google `"G"` icon (`left-sidebar/google.svg`, rendered via `background-image` rather than `mask-image`) + `Sign-In/Up with Google`.
    * Clicking invokes `auth.signin` via `getRpc()`. Under `?mock=1` (`mockTransport.ts`), this immediately activates the dummy signed-in Google account (`Alex Mercer`, `alex.mercer@operon.dev`, using a strict-CSP-safe `data:image/svg+xml` avatar).
 2. **Signed In (`authAccount !== null`):**
    * Renders `#btn-sidebar-profile` showing the user's circular avatar image, display name, and email.

@@ -6,6 +6,7 @@
     <title>Operon</title>
     <link rel="stylesheet" href="./css/shared/tokens.css" />
     <link rel="stylesheet" href="./css/shared/dialog.css" />
+    <link rel="stylesheet" href="./css/shared/tooltip.css" />
     <link rel="stylesheet" href="./css/titlebar/titlebar.css" />
     <link rel="stylesheet" href="./css/titlebar/menu.css" />
     <link rel="stylesheet" href="./css/left-sidebar/sidebar.css" />
@@ -264,7 +265,7 @@
       <main id="main-viewport">
         <!-- Cross-Surface Left Sidebar (Docked on Desktop, Push-Drawer on Mobile, 40% Overlay on VS Code/Chrome) -->
         <aside id="left-sidebar" class="left-sidebar" aria-label="Navigation sidebar">
-          <!-- Mode Heading Switcher: `Operon Work >` / `Operon Research >` -->
+          <!-- Mode Heading Switcher + Top-Right Icon Actions (`Operon <Work/Research> v`  [New] [Search]) -->
           <div class="sidebar-mode-header">
             <button
               id="btn-sidebar-mode"
@@ -279,6 +280,29 @@
               </span>
               <span class="sidebar-mode-chevron" aria-hidden="true"></span>
             </button>
+
+            <div class="sidebar-header-actions">
+              <button
+                id="btn-new-chat"
+                class="sidebar-header-icon-btn"
+                type="button"
+                title="New conversation (Ctrl+N)"
+                aria-label="New conversation"
+              >
+                <span class="ui-icon icon-sidebar-new-chat" aria-hidden="true"></span>
+              </button>
+
+              <button
+                id="btn-sidebar-search"
+                class="sidebar-header-icon-btn"
+                type="button"
+                title="Search conversation"
+                aria-label="Search conversation"
+                aria-expanded="false"
+              >
+                <span class="ui-icon icon-sidebar-search" aria-hidden="true"></span>
+              </button>
+            </div>
 
             <div id="sidebar-mode-dropdown" class="dropdown-menu sidebar-mode-dropdown" role="menu">
               <button
@@ -308,17 +332,9 @@
             </div>
           </div>
 
-          <!-- Top Actions -->
+          <!-- Top Actions (Expandable Search + Schedule / Library / Connectors) -->
           <div class="sidebar-top">
-            <button id="btn-new-chat" class="btn-new-chat" type="button">
-              <span class="btn-new-chat-left">
-                <span class="ui-icon icon-sidebar-new-chat" aria-hidden="true"></span>
-                <span>New conversation</span>
-              </span>
-              <span class="key-badge">Ctrl+N</span>
-            </button>
-
-            <div class="sidebar-search-container">
+            <div id="sidebar-search-container" class="sidebar-search-container" hidden>
               <span class="ui-icon icon-sidebar-search" aria-hidden="true"></span>
               <input
                 id="sidebar-search-input"
@@ -338,9 +354,25 @@
               </button>
             </div>
 
-            <button id="btn-sidebar-automation" class="btn-sidebar-automation" type="button">
-              <span class="ui-icon icon-sidebar-automation" aria-hidden="true"></span>
-              <span>Automation</span>
+            <button id="btn-sidebar-schedule" class="sidebar-top-action-btn btn-sidebar-schedule" type="button" hidden>
+              <span class="sidebar-top-action-left">
+                <span class="ui-icon icon-sidebar-automation" aria-hidden="true"></span>
+                <span class="sidebar-top-action-label">Schedule</span>
+              </span>
+            </button>
+
+            <button id="btn-sidebar-library" class="sidebar-top-action-btn btn-sidebar-library" type="button">
+              <span class="sidebar-top-action-left">
+                <span class="ui-icon icon-sidebar-library" aria-hidden="true"></span>
+                <span class="sidebar-top-action-label">Library</span>
+              </span>
+            </button>
+
+            <button id="btn-sidebar-connectors" class="sidebar-top-action-btn btn-sidebar-connectors" type="button">
+              <span class="sidebar-top-action-left">
+                <span class="ui-icon icon-sidebar-connectors" aria-hidden="true"></span>
+                <span class="sidebar-top-action-label">Connectors</span>
+              </span>
             </button>
           </div>
 
@@ -350,8 +382,8 @@
             <section id="section-projects" class="sidebar-section" hidden>
               <div class="section-header">
                 <button id="header-projects" class="section-header-left" type="button">
-                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span>Projects</span>
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span id="projects-count-badge" class="count-pill">0</span>
                 </button>
                 <button
@@ -371,8 +403,8 @@
             <section id="section-chats" class="sidebar-section">
               <div class="section-header">
                 <button id="header-chats" class="section-header-left" type="button">
-                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span id="chats-section-title">Chats</span>
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span id="chats-count-badge" class="count-pill">0</span>
                 </button>
                 <button
@@ -392,9 +424,9 @@
             <section id="section-whatsapp" class="sidebar-section" hidden>
               <div class="section-header">
                 <button id="header-whatsapp" class="section-header-left" type="button">
-                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span class="ui-icon icon-sidebar-whatsapp" aria-hidden="true"></span>
                   <span>WhatsApp</span>
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span id="whatsapp-count-badge" class="count-pill">0</span>
                 </button>
               </div>
@@ -405,9 +437,9 @@
             <section id="section-telegram" class="sidebar-section" hidden>
               <div class="section-header">
                 <button id="header-telegram" class="section-header-left" type="button">
-                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span class="ui-icon icon-sidebar-telegram" aria-hidden="true"></span>
                   <span>Telegram</span>
+                  <span class="ui-icon icon-sidebar-chevron-down chevron-icon" aria-hidden="true"></span>
                   <span id="telegram-count-badge" class="count-pill">0</span>
                 </button>
               </div>

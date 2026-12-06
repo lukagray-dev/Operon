@@ -126,8 +126,15 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
   researchOpt?.classList.toggle("is-checked", snapshot.activeMode === "research");
   researchOpt?.setAttribute("aria-checked", String(snapshot.activeMode === "research"));
 
-  const automationBtn = document.getElementById("btn-sidebar-automation");
-  automationBtn?.classList.toggle("active", snapshot.automationOpen);
+  const scheduleBtn = document.getElementById("btn-sidebar-schedule");
+  if (scheduleBtn) {
+    // Schedule is a Work-only feature and must stay hidden in Research mode.
+    scheduleBtn.hidden = snapshot.activeMode === "research";
+    scheduleBtn.classList.toggle("active", snapshot.automationOpen);
+  }
+
+  document.getElementById("btn-sidebar-library")?.classList.toggle("active", snapshot.libraryOpen);
+  document.getElementById("btn-sidebar-connectors")?.classList.toggle("active", snapshot.connectorsOpen);
 
   // Sync Google Sign-In/Up button vs Signed-In Profile footer.
   const authBtn = document.getElementById("btn-sidebar-auth");
@@ -209,8 +216,22 @@ function setupTopActions(): void {
     });
   });
 
-  document.getElementById("btn-sidebar-automation")?.addEventListener("click", () => {
+  document.getElementById("btn-sidebar-schedule")?.addEventListener("click", () => {
     appState.toggleAutomation();
+    if (appState.getHostKind() !== "desktop") {
+      appState.setSidebarOpen(false);
+    }
+  });
+
+  document.getElementById("btn-sidebar-library")?.addEventListener("click", () => {
+    appState.toggleLibrary();
+    if (appState.getHostKind() !== "desktop") {
+      appState.setSidebarOpen(false);
+    }
+  });
+
+  document.getElementById("btn-sidebar-connectors")?.addEventListener("click", () => {
+    appState.toggleConnectors();
     if (appState.getHostKind() !== "desktop") {
       appState.setSidebarOpen(false);
     }
@@ -234,27 +255,75 @@ function setupTopActions(): void {
 }
 
 function setupSearch(): void {
+  const searchBtn = document.getElementById("btn-sidebar-search");
+  const searchContainer = document.getElementById("sidebar-search-container");
   const input = document.getElementById("sidebar-search-input") as HTMLInputElement | null;
   const clearBtn = document.getElementById("btn-search-clear");
-  if (!input) {
+  if (!searchBtn || !searchContainer || !input) {
     return;
   }
 
   let debounceTimer: number | undefined;
+
+  const setSearchOpen = (open: boolean) => {
+    searchContainer.hidden = !open;
+    searchBtn.classList.toggle("active", open);
+    searchBtn.setAttribute("aria-expanded", String(open));
+  };
+
+  const openSearchField = () => {
+    setSearchOpen(true);
+    input.focus();
+  };
+
+  const closeAndClearSearch = () => {
+    window.clearTimeout(debounceTimer);
+    input.value = "";
+    sidebarState.setSearchQuery("");
+    setSearchOpen(false);
+  };
+
+  searchBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (searchContainer.hidden) {
+      openSearchField();
+    } else {
+      closeAndClearSearch();
+    }
+  });
+
   input.addEventListener("input", () => {
     const value = input.value;
-    clearBtn?.classList.toggle("visible", value.length > 0);
     window.clearTimeout(debounceTimer);
     debounceTimer = window.setTimeout(() => {
       sidebarState.setSearchQuery(value);
     }, 120);
   });
 
-  clearBtn?.addEventListener("click", () => {
-    input.value = "";
-    clearBtn.classList.remove("visible");
-    sidebarState.setSearchQuery("");
-    input.focus();
+  input.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeAndClearSearch();
+    }
+  });
+
+  input.addEventListener("blur", () => {
+    // Collapse back when empty unless the user clicked the header toggle/clear button.
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active === clearBtn || active === searchBtn) {
+        return;
+      }
+      if (!input.value.trim()) {
+        closeAndClearSearch();
+      }
+    }, 0);
+  });
+
+  clearBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeAndClearSearch();
   });
 }
 
@@ -358,7 +427,7 @@ function setupDesktopResizeHandle(host: HostKind): void {
 
   let isResizing = false;
   let startX = 0;
-  let startWidth = 260;
+  let startWidth = 288;
 
   handle.addEventListener("mousedown", (event: MouseEvent) => {
     isResizing = true;

@@ -20,6 +20,8 @@ export interface AppStateSnapshot {
   terminalOpen: boolean;
   settingsOpen: boolean;
   automationOpen: boolean;
+  libraryOpen: boolean;
+  connectorsOpen: boolean;
   activeMode: SessionMode;
   isMaximized: boolean;
   activeMenu: TitlebarMenuId | null;
@@ -38,6 +40,8 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   terminalOpen: false,
   settingsOpen: false,
   automationOpen: false,
+  libraryOpen: false,
+  connectorsOpen: false,
   activeMode: "research",
   isMaximized: false,
   activeMenu: null,
@@ -176,6 +180,26 @@ export class AppStateManager {
   public toggleAutomation(): boolean {
     const next = !this.state.automationOpen;
     this.update({ automationOpen: next });
+    return next;
+  }
+
+  public getLibraryOpen(): boolean {
+    return this.state.libraryOpen;
+  }
+
+  public toggleLibrary(): boolean {
+    const next = !this.state.libraryOpen;
+    this.update({ libraryOpen: next });
+    return next;
+  }
+
+  public getConnectorsOpen(): boolean {
+    return this.state.connectorsOpen;
+  }
+
+  public toggleConnectors(): boolean {
+    const next = !this.state.connectorsOpen;
+    this.update({ connectorsOpen: next });
     return next;
   }
 
