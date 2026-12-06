@@ -1212,7 +1212,7 @@ User Research Query
        │  • `operon-rs` parses all `[[n]]` tokens, validates `1 <= n <= sources.len()`,
        │    and records `cited_source_indices` on the assistant message
        ▼
-[4. UI Rendering (`ui/`)]
+[4. UI Rendering (`apps/ui/`)]
           • Converts valid `[[n]]` markers into interactive superscript citation pills
           • Renders bottom/drawer Source Cards from `session.sources`
 ```

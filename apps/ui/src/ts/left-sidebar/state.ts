@@ -1,5 +1,5 @@
 /**
- * Left Sidebar local state & pure session grouping logic (`ui/src/ts/left-sidebar/state.ts`).
+ * Left Sidebar local state & pure session grouping logic (`apps/ui/src/ts/left-sidebar/state.ts`).
  *
  * Keeps raw session lists, section collapse states, and deterministic grouping
  * pure and DOM-free so all filtering/sorting rules are thoroughly unit-tested.

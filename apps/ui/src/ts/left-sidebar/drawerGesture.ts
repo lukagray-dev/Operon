@@ -1,5 +1,5 @@
 /**
- * Mobile Push-Drawer Swipe Gesture Controller (`ui/src/ts/left-sidebar/drawerGesture.ts`).
+ * Mobile Push-Drawer Swipe Gesture Controller (`apps/ui/src/ts/left-sidebar/drawerGesture.ts`).
  *
  * Directly mirrors the ChatGPT-style push drawer behavior from
  * `D:\Nexus\Nexus Parent\...\PushDrawerScaffold.kt`:

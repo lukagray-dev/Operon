@@ -84,7 +84,7 @@ All JSON files use `"version": 1` for forward-compatible migrations and are seri
 
 ### `index.json` (Session Manifest)
 
-Maintained in `~/.operon/index.json` so the UI left sidebar (`ui/`) can render and filter hundreds of sessions in `< 2ms` without reading individual session directories, and so Google Drive sync can diff modified sessions by `content_hash`.
+Maintained in `~/.operon/index.json` so the UI left sidebar (`apps/ui/`) can render and filter hundreds of sessions in `< 2ms` without reading individual session directories, and so Google Drive sync can diff modified sessions by `content_hash`.
 
 ```json
 {

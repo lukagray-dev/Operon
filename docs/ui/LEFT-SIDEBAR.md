@@ -6,7 +6,7 @@ This document defines the architecture, cross-surface drawer mechanics, `Operon 
 
 ## 1. Surface Behavior & Default States (`<html data-host="...">`)
 
-All four surfaces load the exact same [index.html](../../ui/src/index.html) and [sidebar.ts](../../ui/src/ts/left-sidebar/sidebar.ts), adapting automatically via `<html data-host="...">` and `appState.initHostDefaults(host)`:
+All four surfaces load the exact same [index.html](../../apps/ui/src/index.html) and [sidebar.ts](../../apps/ui/src/ts/left-sidebar/sidebar.ts), adapting automatically via `<html data-host="...">` and `appState.initHostDefaults(host)`:
 
 | Surface (`data-host`) | Default Open? | Default Mode | Drawer Presentation | Toggle Trigger Location | Mode Switching |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -20,7 +20,7 @@ All four surfaces load the exact same [index.html](../../ui/src/index.html) and 
 * Mobile (`data-host="mobile"`) has **no local Work agent** (`tools::shell`, local workspace filesystem, MCP, and channels are omitted on mobile builds).
 * Locally, Mobile operates strictly in **`Research`** mode (`mode === "research"`).
 * **Planned Future Behavior:** Switching to `Work` on Mobile will navigate to an empty-state **Remote Cockpit** screen prompting the user to connect to a paired Desktop / VS Code host over WebSocket (`remote.*`).
-* **Current Dummy UI Behavior (`canSwitchModeOnHost` in [state.ts](../../ui/src/ts/shared/state.ts)):** Selecting `Work` in the Mobile `Operon Research >` dropdown intentionally **does nothing** (closes the dropdown and keeps `activeMode === "research"`) until the Remote Cockpit empty-state UI is built.
+* **Current Dummy UI Behavior (`canSwitchModeOnHost` in [state.ts](../../apps/ui/src/ts/shared/state.ts)):** Selecting `Work` in the Mobile `Operon Research >` dropdown intentionally **does nothing** (closes the dropdown and keeps `activeMode === "research"`) until the Remote Cockpit empty-state UI is built.
 
 ---
 
@@ -28,15 +28,15 @@ All four surfaces load the exact same [index.html](../../ui/src/index.html) and 
 
 | Layer | File | Responsibility |
 | :--- | :--- | :--- |
-| **HTML** | [ui/src/index.html](../../ui/src/index.html) | `#left-sidebar` (mode heading, actions, sections, profile dropup), `#drawer-backdrop`, `#content-pane` top-left toggle |
-| **Tokens** | [ui/src/css/shared/tokens.css](../../ui/src/css/shared/tokens.css) | `--sidebar-width`, `--drawer-mobile-width`, `--mode-research-color: #4da3ff` |
-| **Sidebar CSS** | [ui/src/css/left-sidebar/sidebar.css](../../ui/src/css/left-sidebar/sidebar.css) | OLED monochrome + Liquid Glass styles and `[data-host]` docked / push-drawer / 40%-overlay rules |
-| **Dialog CSS/TS** | [dialog.css](../../ui/src/css/shared/dialog.css) & [dialog.ts](../../ui/src/ts/shared/dialog.ts) | Liquid Glass `showConfirmDialog`, `showPromptDialog`, `showSelectDialog` modals |
-| **Controller** | [ui/src/ts/left-sidebar/sidebar.ts](../../ui/src/ts/left-sidebar/sidebar.ts) | Mode dropdown, search, safe DOM rendering, `...` context menu, Google profile dropup, resize |
-| **State & Grouping** | [ui/src/ts/left-sidebar/state.ts](../../ui/src/ts/left-sidebar/state.ts) | `buildSidebarRenderModel` grouping (`Projects`, `Chats`/`Research`, `WhatsApp`, `Telegram`) |
-| **Swipe Physics** | [ui/src/ts/left-sidebar/drawerGesture.ts](../../ui/src/ts/left-sidebar/drawerGesture.ts) | Mobile push-drawer horizontal swipe tracking & velocity/midpoint snap math |
-| **RPC Adapter** | [ui/src/ts/left-sidebar/ipc.ts](../../ui/src/ts/left-sidebar/ipc.ts) | Typed wrappers over `getRpc().call(...)` for `session.*` and `auth.*` |
-| **Assets** | `ui/src/assets/icons/left-sidebar/` | Bundled monochrome SVGs including `automation.svg`, `google.svg`, `sign-out.svg`, `pin.svg`, `pencil.svg`, `trash.svg`, `git-fork.svg`, `share.svg`, `folder-input.svg` |
+| **HTML** | [apps/ui/src/index.html](../../apps/ui/src/index.html) | `#left-sidebar` (mode heading, actions, sections, profile dropup), `#drawer-backdrop`, `#content-pane` top-left toggle |
+| **Tokens** | [apps/ui/src/css/shared/tokens.css](../../apps/ui/src/css/shared/tokens.css) | `--sidebar-width`, `--drawer-mobile-width`, `--mode-research-color: #4da3ff` |
+| **Sidebar CSS** | [apps/ui/src/css/left-sidebar/sidebar.css](../../apps/ui/src/css/left-sidebar/sidebar.css) | OLED monochrome + Liquid Glass styles and `[data-host]` docked / push-drawer / overlay rules |
+| **Dialog CSS/TS** | [dialog.css](../../apps/ui/src/css/shared/dialog.css) & [dialog.ts](../../apps/ui/src/ts/shared/dialog.ts) | Liquid Glass `showConfirmDialog`, `showPromptDialog`, `showSelectDialog` modals |
+| **Controller** | [apps/ui/src/ts/left-sidebar/sidebar.ts](../../apps/ui/src/ts/left-sidebar/sidebar.ts) | Mode dropdown, search, safe DOM rendering, `...` context menu, Google profile dropup, resize |
+| **State & Grouping** | [apps/ui/src/ts/left-sidebar/state.ts](../../apps/ui/src/ts/left-sidebar/state.ts) | `buildSidebarRenderModel` grouping (`Projects`, `Chats`/`Research`, `WhatsApp`, `Telegram`) |
+| **Swipe Physics** | [apps/ui/src/ts/left-sidebar/drawerGesture.ts](../../apps/ui/src/ts/left-sidebar/drawerGesture.ts) | Mobile push-drawer horizontal swipe tracking & velocity/midpoint snap math |
+| **RPC Adapter** | [apps/ui/src/ts/left-sidebar/ipc.ts](../../apps/ui/src/ts/left-sidebar/ipc.ts) | Typed wrappers over `getRpc().call(...)` for `session.*` and `auth.*` |
+| **Assets** | `apps/ui/src/assets/icons/left-sidebar/` | Bundled monochrome SVGs including `automation.svg`, `google.svg`, `sign-out.svg`, `pin.svg`, `pencil.svg`, `trash.svg`, `git-fork.svg`, `share.svg`, `folder-input.svg` |
 
 ---
 

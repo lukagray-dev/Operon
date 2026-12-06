@@ -974,7 +974,7 @@ html[data-host="mobile"] .key-badge {
 }
 
 /* ----------------------------------------------------------------------------
- * Bundled Sidebar Mask Icons (`ui/src/assets/icons/left-sidebar/`)
+ * Bundled Sidebar Mask Icons (`apps/ui/src/assets/icons/left-sidebar/`)
  * ---------------------------------------------------------------------------- */
 .icon-sidebar-toggle-closed {
   -webkit-mask-image: url("../../assets/icons/titlebar/sidebar-closed.svg");

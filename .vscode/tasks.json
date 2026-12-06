@@ -11,7 +11,7 @@
         "isDefault": true
       },
       "problemMatcher": ["$tsc"],
-      "detail": "Compiles ui/dist, builds operon daemon, compiles apps/vscode, and stages ui/ and bin/."
+      "detail": "Compiles apps/ui/dist, builds operon daemon, compiles apps/vscode, and stages ui/ and bin/."
     },
     {
       "label": "operon:run-desktop",

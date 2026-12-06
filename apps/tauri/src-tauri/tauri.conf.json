@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "node ../../scripts/tauri-prepare.mjs --ui-only",
     "beforeBuildCommand": "node ../../scripts/tauri-prepare.mjs",
-    "frontendDist": "../../../ui/dist"
+    "frontendDist": "../../ui/dist"
   },
   "app": {
     "windows": [

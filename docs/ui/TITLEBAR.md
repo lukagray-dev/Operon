@@ -6,13 +6,13 @@ This document defines the architecture, layout, visual styling, desktop-only sur
 
 ## 1. Surface Scope (Desktop Only)
 
-Operon uses one shared static bundle ([ui/src/index.html](../../ui/src/index.html)) across all four surfaces (`desktop`, `mobile`, `vscode`, `chrome`). The custom titlebar is rendered **exclusively on Desktop** (`<html data-host="desktop">`):
+Operon uses one shared static bundle ([apps/ui/src/index.html](../../apps/ui/src/index.html)) across all four surfaces (`desktop`, `mobile`, `vscode`, `chrome`). The custom titlebar is rendered **exclusively on Desktop** (`<html data-host="desktop">`):
 
-* **CSS Guard ([ui/src/css/app.css](../../ui/src/css/app.css), [ui/src/css/titlebar/titlebar.css](../../ui/src/css/titlebar/titlebar.css)):**
+* **CSS Guard ([apps/ui/src/css/app.css](../../apps/ui/src/css/app.css), [apps/ui/src/css/titlebar/titlebar.css](../../apps/ui/src/css/titlebar/titlebar.css)):**
   * `.titlebar` defaults to `display: none` and activates strictly under `html[data-host="desktop"] .titlebar { display: flex; }`.
   * `html:not([data-host="desktop"]) #app-titlebar { display: none; }` enforces zero leakage on `mobile`, `vscode`, and `chrome`.
   * `#main-viewport` uses `flex: 1; min-height: 0;` so non-desktop hosts automatically occupy 100% of the viewport height without titlebar offsets.
-* **TypeScript Guard ([ui/src/ts/titlebar/titlebar.ts](../../ui/src/ts/titlebar/titlebar.ts)):**
+* **TypeScript Guard ([apps/ui/src/ts/titlebar/titlebar.ts](../../apps/ui/src/ts/titlebar/titlebar.ts)):**
   * `initTitlebar(host)` returns `false` immediately when `host !== "desktop"`, attaching zero event listeners on non-desktop surfaces.
 
 ---
@@ -21,16 +21,16 @@ Operon uses one shared static bundle ([ui/src/index.html](../../ui/src/index.htm
 
 | Layer | File | Responsibility |
 | :--- | :--- | :--- |
-| **HTML** | [ui/src/index.html](../../ui/src/index.html) | Static `#app-titlebar` markup, 5 dropdown menus, drag spacer, window action buttons |
-| **Tokens** | [ui/src/css/shared/tokens.css](../../ui/src/css/shared/tokens.css) | Monochrome palette, Liquid Glass variables, bundled fonts, titlebar sizing (`36px`) |
-| **Base Layout** | [ui/src/css/app.css](../../ui/src/css/app.css) | Sharp zero-radius/borderless `#app`, full-height flex column, non-desktop hide guard |
-| **Bar & Controls CSS** | [ui/src/css/titlebar/titlebar.css](../../ui/src/css/titlebar/titlebar.css) | Titlebar surface (`--bg-surface-1`, borderless), brand hover swap, window control masks |
-| **Menus CSS** | [ui/src/css/titlebar/menu.css](../../ui/src/css/titlebar/menu.css) | Trigger buttons, Liquid Glass dropdown popovers, checkable gutter (`settings/check.svg`) |
-| **Entrypoint** | [ui/src/ts/titlebar/titlebar.ts](../../ui/src/ts/titlebar/titlebar.ts) | `initTitlebar(host)` Desktop-only orchestrator called from [app.ts](../../ui/src/ts/app.ts) |
-| **Window Actions** | [ui/src/ts/titlebar/actions.ts](../../ui/src/ts/titlebar/actions.ts) | Minimize/Maximize/Close, `classifyTitlebarPointerDown`, resize sync, brand sidebar toggle |
-| **Menu Controller** | [ui/src/ts/titlebar/menu.ts](../../ui/src/ts/titlebar/menu.ts) | Click/hover/Escape/outside dismissal, `View` & `Mode` checkmark sync, menu item actions |
-| **RPC Adapter** | [ui/src/ts/titlebar/ipc.ts](../../ui/src/ts/titlebar/ipc.ts) | Typed wrappers over `getRpc().call(...)` (zero direct `__TAURI_INTERNALS__` access) |
-| **Shared State** | [ui/src/ts/shared/state.ts](../../ui/src/ts/shared/state.ts) | Reactive `appState` (`sidebarOpen`, `rightSidebarOpen`, `gitDiffOpen`, `terminalOpen`, `activeMode`, `isMaximized`, `activeMenu`) |
+| **HTML** | [apps/ui/src/index.html](../../apps/ui/src/index.html) | Static `#app-titlebar` markup, 5 dropdown menus, drag spacer, window action buttons |
+| **Tokens** | [apps/ui/src/css/shared/tokens.css](../../apps/ui/src/css/shared/tokens.css) | Monochrome palette, Liquid Glass variables, bundled fonts, titlebar sizing (`36px`) |
+| **Base Layout** | [apps/ui/src/css/app.css](../../apps/ui/src/css/app.css) | Sharp zero-radius/borderless `#app`, full-height flex column, non-desktop hide guard |
+| **Bar & Controls CSS** | [apps/ui/src/css/titlebar/titlebar.css](../../apps/ui/src/css/titlebar/titlebar.css) | Titlebar surface (`--bg-surface-1`, borderless), brand hover swap, window control masks |
+| **Menus CSS** | [apps/ui/src/css/titlebar/menu.css](../../apps/ui/src/css/titlebar/menu.css) | Trigger buttons, Liquid Glass dropdown popovers, checkable gutter (`settings/check.svg`) |
+| **Entrypoint** | [apps/ui/src/ts/titlebar/titlebar.ts](../../apps/ui/src/ts/titlebar/titlebar.ts) | `initTitlebar(host)` Desktop-only orchestrator called from [app.ts](../../apps/ui/src/ts/app.ts) |
+| **Window Actions** | [apps/ui/src/ts/titlebar/actions.ts](../../apps/ui/src/ts/titlebar/actions.ts) | Minimize/Maximize/Close, `classifyTitlebarPointerDown`, resize sync, brand sidebar toggle |
+| **Menu Controller** | [apps/ui/src/ts/titlebar/menu.ts](../../apps/ui/src/ts/titlebar/menu.ts) | Click/hover/Escape/outside dismissal, `View` & `Mode` checkmark sync, menu item actions |
+| **RPC Adapter** | [apps/ui/src/ts/titlebar/ipc.ts](../../apps/ui/src/ts/titlebar/ipc.ts) | Typed wrappers over `getRpc().call(...)` (zero direct `__TAURI_INTERNALS__` access) |
+| **Shared State** | [apps/ui/src/ts/shared/state.ts](../../apps/ui/src/ts/shared/state.ts) | Reactive `appState` (`sidebarOpen`, `rightSidebarOpen`, `gitDiffOpen`, `terminalOpen`, `activeMode`, `isMaximized`, `activeMenu`) |
 | **Desktop Shell** | [apps/tauri/src-tauri/src/lib.rs](../../apps/tauri/src-tauri/src/lib.rs) & [tauri.conf.json](../../apps/tauri/src-tauri/tauri.conf.json) | Frameless window (`decorations: false`, `shadow: false`), Windows DWM sharp corners & border removal, `window.*` / `shell.open_external` RPC handlers |
 
 ---
@@ -48,7 +48,7 @@ Operon uses one shared static bundle ([ui/src/index.html](../../ui/src/index.htm
 ### 3.2 Sharp Corners & Zero Window Outline Border
 Both the WebView DOM and the native Tauri Desktop shell enforce crisp rectangular edges with zero rounded corners or window outline borders:
 
-1. **WebView CSS ([ui/src/css/app.css](../../ui/src/css/app.css)):** `html`, `body`, and `#app` enforce `border-radius: 0; border: none; outline: none;`.
+1. **WebView CSS ([apps/ui/src/css/app.css](../../apps/ui/src/css/app.css)):** `html`, `body`, and `#app` enforce `border-radius: 0; border: none; outline: none;`.
 2. **Tauri Window Config ([apps/tauri/src-tauri/tauri.conf.json](../../apps/tauri/src-tauri/tauri.conf.json)):** Sets `"decorations": false` and `"shadow": false` on the `"main"` window.
 3. **Windows 11 DWM Attributes ([apps/tauri/src-tauri/src/lib.rs](../../apps/tauri/src-tauri/src/lib.rs)):** During Desktop `.setup()`, `apply_window_dwm_styling` invokes `DwmSetWindowAttribute` on the window `HWND`:
    * `DWMWA_WINDOW_CORNER_PREFERENCE` (`33`) $\rightarrow$ `DWMWCP_DONOTROUND` (`1`) for sharp rectangular corners.
@@ -70,7 +70,7 @@ Both the WebView DOM and the native Tauri Desktop shell enforce crisp rectangula
 * Clicking toggles `appState.toggleSidebar()` and keeps the `View -> Left Sidebar` checkmark synchronized.
 
 ### 4.2 Dragging & Double-Click Maximize (`classifyTitlebarPointerDown`)
-Single-click window dragging and double-click maximize are separated deterministically in [actions.ts](../../ui/src/ts/titlebar/actions.ts):
+Single-click window dragging and double-click maximize are separated deterministically in [actions.ts](../../apps/ui/src/ts/titlebar/actions.ts):
 * Left mouse button (`button === 0`) outside interactive controls (`button`, `.dropdown-menu`, `.brand-container`) on draggable regions (`#app-titlebar`, `.titlebar-drag-spacer`, `.titlebar-left`, `.titlebar-menus`):
   * **Odd click (`detail % 2 === 1`):** Calls `startWindowDraggingIpc()` (`window.start_dragging`).
   * **Even click (`detail % 2 === 0`):** Calls `toggleMaximizeWindowIpc()` (`window.toggle_maximize`) **without** calling `start_dragging` so Windows does not interpret the second click as an Aero Snap tear-off.
@@ -108,19 +108,19 @@ Menus support click-to-toggle, hover-switching while any menu is open (`resolveM
 
 ## 6. JSON-RPC 2.0 Transport & Mock Routing
 
-In accordance with [docs/UI-ARCHITECTURE-AND-MOCKING.md](../UI-ARCHITECTURE-AND-MOCKING.md), [ui/src/ts/titlebar/ipc.ts](../../ui/src/ts/titlebar/ipc.ts) routes all calls through `getRpc()`:
+In accordance with [docs/UI-ARCHITECTURE-AND-MOCKING.md](../UI-ARCHITECTURE-AND-MOCKING.md), [apps/ui/src/ts/titlebar/ipc.ts](../../apps/ui/src/ts/titlebar/ipc.ts) routes all calls through `getRpc()`:
 
 * **Tauri Desktop (`apps/tauri/src-tauri/src/lib.rs`):** `rpc_call` intercepts `window.minimize`, `window.toggle_maximize`, `window.is_maximized`, `window.close`, `window.start_dragging`, `window.exit`, and `shell.open_external` (enforcing `https://` scheme and rejecting shell metacharacters) directly on `WebviewWindow` / `AppHandle`. Domain methods (`session.create`, etc.) pass through to `DaemonBridge`.
-* **Mock Mode (`?host=desktop&mock=1`):** [ui/src/ts/shared/mockTransport.ts](../../ui/src/ts/shared/mockTransport.ts) tracks `isMaximized`, `isMinimized`, `isClosed`, and `openedUrls` in memory and returns spec-compliant JSON-RPC 2.0 envelopes.
+* **Mock Mode (`?host=desktop&mock=1`):** [apps/ui/src/ts/shared/mockTransport.ts](../../apps/ui/src/ts/shared/mockTransport.ts) tracks `isMaximized`, `isMinimized`, `isClosed`, and `openedUrls` in memory and returns spec-compliant JSON-RPC 2.0 envelopes.
 
 ---
 
 ## 7. Verification Commands
 
 * **UI Typecheck, Unit Tests & Bundle:**
-  * `npm run typecheck` (in `ui/`)
-  * `npm test` (in `ui/`, covering [host-and-rpc.test.ts](../../ui/tests/host-and-rpc.test.ts) and [titlebar-and-mock.test.ts](../../ui/tests/titlebar-and-mock.test.ts))
-  * `npm run build` (in `ui/`)
+  * `npm run typecheck` (in `apps/ui/`)
+  * `npm test` (in `apps/ui/`, covering [host-and-rpc.test.ts](../../apps/ui/tests/host-and-rpc.test.ts) and [titlebar-and-mock.test.ts](../../apps/ui/tests/titlebar-and-mock.test.ts))
+  * `npm run build` (in `apps/ui/`)
 * **Tauri Desktop Rust Checks & Tests:**
   * `cargo test -p operon-tauri`
   * `cargo check --workspace`

@@ -2,10 +2,10 @@
  * Cross-surface monorepo build & asset distribution script.
  *
  * Orchestrates the exact build order defined in `docs/FOLDER-STRUCTURE.md`:
- * 1. Compile `ui/` (`ui/src/` -> `ui/dist/`)
+ * 1. Compile `apps/ui/` (`apps/ui/src/` -> `apps/ui/dist/`)
  * 2. Build `operon` daemon binary (`cargo build -p operon-bridge`)
  * 3. Build `apps/vscode/` TypeScript extension host (`out/`)
- * 4. Copy `ui/dist/` and the `operon` binary into `apps/vscode/{ui,bin}` and
+ * 4. Copy `apps/ui/dist/` and the `operon` binary into `apps/vscode/{ui,bin}` and
  *    `apps/chrome/{ui,bin}` (all gitignored build staging folders).
  */
 
@@ -38,7 +38,7 @@ function run(cmd, args, cwd) {
 }
 
 // 1. Install dependencies if node_modules are missing, then compile shared UI.
-const uiDir = resolve(repoRoot, "ui");
+const uiDir = resolve(repoRoot, "apps", "ui");
 if (!existsSync(resolve(uiDir, "node_modules"))) {
   run(npmCmd, ["install"], uiDir);
 }

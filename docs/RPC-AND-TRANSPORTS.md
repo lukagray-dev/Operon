@@ -38,7 +38,7 @@ This document defines the canonical wire protocol, framing transports across all
 
 ## 2. Wire Protocol (Strict JSON-RPC 2.0)
 
-All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirrored in TypeScript by [ui/src/ts/shared/types.ts](file:///d:/Operon/ui/src/ts/shared/types.ts)):
+All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirrored in TypeScript by [apps/ui/src/ts/shared/types.ts](file:///d:/Operon/apps/ui/src/ts/shared/types.ts)):
 
 ### 2.1 Four Message Shapes
 
@@ -130,7 +130,7 @@ All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirr
 ### 3.3 VS Code (`apps/vscode`)
 
 * **Framing:** Newline-delimited JSON lines over `operon --stdio` spawned by `DaemonClient` (`apps/vscode/src/daemonClient.ts`).
-* **Host Shell:** `apps/vscode/src/extension.ts` bridges Webview `postMessage({ type: "operon.rpc", payload })` to `DaemonClient`, resolving request replies by JSON-RPC `id` (`createVsCodeTransport` in `ui/src/ts/shared/rpc.ts`) and forwarding unsolicited streaming notifications to the Webview.
+* **Host Shell:** `apps/vscode/src/extension.ts` bridges Webview `postMessage({ type: "operon.rpc", payload })` to `DaemonClient`, resolving request replies by JSON-RPC `id` (`createVsCodeTransport` in `apps/ui/src/ts/shared/rpc.ts`) and forwarding unsolicited streaming notifications to the Webview.
 * **IDE Extensions:** Injects the active VS Code workspace folder (`workspace_dir`) and optional editor context (open files, selection, diagnostics) into `session.create` / `session.send` params.
 
 ### 3.4 Chrome / Edge MV3 (`apps/chrome`)
@@ -151,7 +151,7 @@ All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirr
 
 `host/event_pump.rs` reads `operon_rs::events::session::SessionEvent` and `config::watcher` events from `mpsc` channels and emits typed JSON-RPC notifications over `RpcSink`:
 
-| Notification `method` | Payload Highlights | UI Consumer (`ui/`) |
+| Notification `method` | Payload Highlights | UI Consumer (`apps/ui/`) |
 | :--- | :--- | :--- |
 | `session.event` (`TextDelta` / `ThinkingDelta`) | `session_id`, `text` | Live Markdown & reasoning stream in `main-content/` |
 | `session.event` (`WorkSpanTick` / `WorkSpanClosed`) | `session_id`, `span_id`, `duration_ms`, `before_content_index` | `Working... 1s` $\rightarrow$ `Worked for 12s` pills |
@@ -266,7 +266,7 @@ At the current workspace milestone:
 * **Already implemented & tested:**
   * Synchronous JSON-RPC 2.0 envelope validation (`RpcRouter::handle_json_str` returning `-32700`, `-32600`, `-32601` and ignoring notifications without `id`) in [crates/operon-bridge/src/lib.rs](file:///d:/Operon/crates/operon-bridge/src/lib.rs).
   * `operon --stdio` newline-delimited loop and `operon --native-messaging` 4-byte LE framing loop (including `chrome-extension://` argv detection and 1 MiB cap) in [crates/operon-bridge/src/bin/operon.rs](file:///d:/Operon/crates/operon-bridge/src/bin/operon.rs).
-  * Host bridges in [apps/tauri/src-tauri/src/lib.rs](file:///d:/Operon/apps/tauri/src-tauri/src/lib.rs), [daemon.rs](file:///d:/Operon/apps/tauri/src-tauri/src/daemon.rs), [apps/vscode/src/daemonClient.ts](file:///d:/Operon/apps/vscode/src/daemonClient.ts), [apps/chrome/src/background.js](file:///d:/Operon/apps/chrome/src/background.js), and [ui/src/ts/shared/rpc.ts](file:///d:/Operon/ui/src/ts/shared/rpc.ts).
+  * Host bridges in [apps/tauri/src-tauri/src/lib.rs](file:///d:/Operon/apps/tauri/src-tauri/src/lib.rs), [daemon.rs](file:///d:/Operon/apps/tauri/src-tauri/src/daemon.rs), [apps/vscode/src/daemonClient.ts](file:///d:/Operon/apps/vscode/src/daemonClient.ts), [apps/chrome/src/background.js](file:///d:/Operon/apps/chrome/src/background.js), and [apps/ui/src/ts/shared/rpc.ts](file:///d:/Operon/apps/ui/src/ts/shared/rpc.ts).
 * **Next implementation steps in `operon-bridge`:**
   1. Upgrade `bin/operon.rs` from blocking `std::io` to async `tokio::io` + `tokio::spawn` per request and `RpcSink` framing (`protocol.rs`, `transport.rs`).
   2. Wire `BridgeState` and `handlers/*` into `operon-rs`, removing FIFO assumptions in `daemon.rs` / `daemonClient.ts` (correlate by `id` + handle unsolicited notifications) and migrating `apps/chrome/src/background.js` from `sendNativeMessage` to `connectNative`.
@@ -283,8 +283,8 @@ Avoid building all `operon-bridge/handlers/*` before `operon-rs` types exist, an
 1. **`operon-rs` Foundation (`error`, `events`, `providers`, `config`):**
    Implement `OperonPaths`, `atomic` I/O, JSON `config::schema`, `bootstrap`, `providers`, and `events::session` (`SessionEvent` / `SessionCommand`) with unit tests so stable Rust types exist first.
 2. **`operon-bridge` Async Core Plumbing (`protocol`, `transport`, async `bin/operon`, `host/event_pump`, `system.*`, `settings.*`, `provider.*`):**
-   Stand up the async `--stdio` / `--native-messaging` / Tauri Mobile `RpcSink` loop (and upgrade `daemon.rs`, `daemonClient.ts`, `background.js`, and `ui/src/ts/shared/rpc.ts` for `id`-correlated replies + streaming notifications). All 4 host shells can now boot and read/write Settings live.
-3. **Vertical Feature Slices (`operon-rs` $\rightarrow$ thin `operon-bridge` handler $\rightarrow$ `ui/`):**
+   Stand up the async `--stdio` / `--native-messaging` / Tauri Mobile `RpcSink` loop (and upgrade `daemon.rs`, `daemonClient.ts`, `background.js`, and `apps/ui/src/ts/shared/rpc.ts` for `id`-correlated replies + streaming notifications). All 4 host shells can now boot and read/write Settings live.
+3. **Vertical Feature Slices (`operon-rs` $\rightarrow$ thin `operon-bridge` handler $\rightarrow$ `apps/ui/`):**
    * **Slice A (Core Chat):** `session/store` + `context` + minimal `session/runner` $\rightarrow$ `handlers/session.rs` $\rightarrow$ streaming chat in UI.
    * **Slice B (AI Research):** `tools/web` + `session/runner/citations.rs` $\rightarrow$ AI Research mode live across Mobile, Desktop, VS Code, and Chrome.
    * **Slice C (Work Tools & Policy):** `policy` + `tools/{fs, memory, shell, session_tools}` $\rightarrow$ `handlers/approval.rs`.
@@ -299,7 +299,7 @@ Avoid building all `operon-bridge/handlers/*` before `operon-rs` types exist, an
   * Adding or updating LLM provider adapters, `edit_file` fuzzy matching, compaction logic, `SOUL.md`/`AGENTS.md` prompt assembly, `mcp`, `channels`, or `cron` internals.
   * Adding a new built-in tool inside `operon-rs/src/tools/` (tools stream generically via `SessionEvent` tool call/result/approval variants).
   * Adding fields to `operon-rs` `Session`, `Config`, or `SessionEvent` structs (passed straight through `serde` to TypeScript).
-  * Pure `ui/` styling, layout, Markdown/KaTeX rendering, or `[data-host]` UI changes.
+  * Pure `apps/ui/` styling, layout, Markdown/KaTeX rendering, or `[data-host]` UI changes.
 * **Changes that DO require updating `operon-bridge`:**
   * Adding, removing, or renaming a top-level JSON-RPC 2.0 method (`handlers/*`).
   * Introducing a new host-provided reverse-RPC capability (e.g., `BrowserHost` or a future VS Code `IdeHost`).

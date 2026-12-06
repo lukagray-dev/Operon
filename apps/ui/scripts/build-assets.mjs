@@ -1,8 +1,8 @@
 /**
- * Build helper for the shared static UI (`ui/`).
+ * Build helper for the shared static UI (`apps/ui/`).
  *
  * Copies `src/index.html`, `src/css/`, and `src/assets/` into `dist/` so
- * `ui/dist/` is a self-contained static bundle consumed by Tauri, VS Code,
+ * `apps/ui/dist/` is a self-contained static bundle consumed by Tauri, VS Code,
  * and Chrome without any Vite/Webpack dev servers.
  */
 
@@ -38,4 +38,4 @@ if (existsSync(resolve(srcDir, "assets"))) {
   cpSync(resolve(srcDir, "assets"), resolve(distDir, "assets"), { recursive: true });
 }
 
-console.log("[operon-ui] Assembled static bundle in ui/dist/");
+console.log("[operon-ui] Assembled static bundle in apps/ui/dist/");

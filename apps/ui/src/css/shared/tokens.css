@@ -160,9 +160,9 @@
 
   /* Dark Mode Liquid Glass Material */
   --glass-bg: rgba(22, 22, 22, 0.62);
-  --glass-bg-elevated: rgba(34, 34, 34, 0.72);
+  --glass-bg-elevated: rgba(14, 14, 14, 0.86);
   --glass-blur: blur(28px) saturate(140%);
-  --glass-border: 1px solid rgba(255, 255, 255, 0.14);
+  --glass-border: 1px solid rgba(59, 59, 59, 0.14);
   --glass-specular-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.24);
   --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
 

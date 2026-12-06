@@ -14,9 +14,9 @@ target/
 # Cargo.lock
 
 # ------------------------------------------------------------------------------
-# Shared Static UI (ui/) & TypeScript
+# Shared Static UI (apps/ui/) & TypeScript
 # ------------------------------------------------------------------------------
-ui/dist/
+apps/ui/dist/
 dist/
 build/
 out/

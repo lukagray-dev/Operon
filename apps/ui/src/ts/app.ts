@@ -1,5 +1,5 @@
 /**
- * Main entry point for the shared Operon static UI (`ui/src/index.html`).
+ * Main entry point for the shared Operon static UI (`apps/ui/src/index.html`).
  *
  * Boots across Mobile, Desktop, VS Code, and Chrome using the exact same bundle:
  * detects the runtime host, applies `<html data-host="...">`, configures

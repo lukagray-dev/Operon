@@ -1,5 +1,5 @@
 /**
- * Titlebar JSON-RPC 2.0 adapter (`ui/src/ts/titlebar/ipc.ts`).
+ * Titlebar JSON-RPC 2.0 adapter (`apps/ui/src/ts/titlebar/ipc.ts`).
  *
  * Every feature module routes host and backend calls exclusively through
  * `getRpc()` from `../shared/rpc.js`—never touching `__TAURI_INTERNALS__`,

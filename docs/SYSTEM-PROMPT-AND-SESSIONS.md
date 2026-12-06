@@ -106,7 +106,7 @@ Every time the user sends a message (in both Work/Channel and AI Research sessio
 
 ### Canonical `ContentBlock` Variants (`crates/operon-rs`)
 
-All session files store conversation turns using Operon's canonical `ContentBlock` enum so switching LLM providers or models mid-session works seamlessly and `ui/` renders one unified format:
+All session files store conversation turns using Operon's canonical `ContentBlock` enum so switching LLM providers or models mid-session works seamlessly and `apps/ui/` renders one unified format:
 
 | `type` | Fields | Purpose & Wire Mapping |
 | :--- | :--- | :--- |
@@ -133,9 +133,9 @@ To display live `Working... 1s` pills while the model thinks or executes toolsâ€
 ```
 
 * **Lifecycle & UI Rendering:**
-  1. As soon as the model starts a thinking or tool-execution phase before emitting visible assistant response text, `operon-rs` opens a `work_span` (`started_at`) and streams a live timer event so `ui/` displays **`Working... 1s`**, **`Working... 2s`**, etc.
+  1. As soon as the model starts a thinking or tool-execution phase before emitting visible assistant response text, `operon-rs` opens a `work_span` (`started_at`) and streams a live timer event so `apps/ui/` displays **`Working... 1s`**, **`Working... 2s`**, etc.
   2. The active span remains open continuously across any intermediate `tool_use` and `tool_result` messages until the model emits visible response text (`type: "text"`).
-  3. When that visible `type: "text"` block is emitted at `before_content_index` inside the closing `role: "assistant"` message, the active span closes (`ended_at`, `duration_ms`), is persisted in that message's `work_spans` array, and `ui/` settles the pill to **`Worked for 12s`** immediately above `content[before_content_index]`.
+  3. When that visible `type: "text"` block is emitted at `before_content_index` inside the closing `role: "assistant"` message, the active span closes (`ended_at`, `duration_ms`), is persisted in that message's `work_spans` array, and `apps/ui/` settles the pill to **`Worked for 12s`** immediately above `content[before_content_index]`.
   4. If the model subsequently invokes another tool or thinking step within the same turn, a new `work_span` opens and repeats the lifecycle.
   5. `work_spans` is UI-only metadata and is stripped before sending messages to any LLM API.
 
@@ -445,7 +445,7 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
     ]
   },
 
-  # Session-Wide Grounded Source Registry (Used by ui/ to render [[1]], [[2]] citation pills & source cards)
+  # Session-Wide Grounded Source Registry (Used by apps/ui/ to render [[1]], [[2]] citation pills & source cards)
   "sources": [
     {
       "index": 1,
@@ -562,7 +562,7 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
 ### How `session.sources` Works Between LLM and UI
 
 * **LLM Visibility:** `session.sources` is **not** re-injected as a bulk system/user dump on every turn. When `web_search` executes in AI Research mode, `operon-rs` deduplicates URLs against `session.sources`, assigns sequential indices (`1`, `2`, ...), appends new entries to `session.sources`, and returns those numbered snippets inside that turn's `tool_result`.
-* **UI Rendering:** `ui/` loads `session.sources` into an index map so every `[[n]]` token in assistant Markdown renders as an interactive citation pill linked to the **Sources** preview cards.
+* **UI Rendering:** `apps/ui/` loads `session.sources` into an index map so every `[[n]]` token in assistant Markdown renders as an interactive citation pill linked to the **Sources** preview cards.
 
 ## **Subagent Inheritance & Schema (`<subagent-session-id>.json`)**
 
@@ -612,7 +612,7 @@ Be exhaustive on file paths, identifiers, exact values, and technical decisions;
 3. **Compaction #2 (and $N$-th Compaction):**
    * When `messages[41..]` again approaches `95%` of `context_window_limit`, the runtime summarizes the **currently active slice** `messages[41 .. newest_user_turn_start]`â€”which already begins with `compaction_1`!
    * The resulting `compaction_2` message is inserted immediately before the newest user turn (e.g., at index `95`), and **`context.active_from_message_index` jumps forward to `95`**.
-   * Every prior message (`0..94`), including `compaction_1`, remains intact in `session.messages` on disk so `ui/` displays the full uninterrupted history with `"Context Compacted"` divider pills at indices `41` and `95`.
+   * Every prior message (`0..94`), including `compaction_1`, remains intact in `session.messages` on disk so `apps/ui/` displays the full uninterrupted history with `"Context Compacted"` divider pills at indices `41` and `95`.
    * Top-level `session.todos`, `session.sources` (in Research mode), `PLAN.md`, and `SUMMARY.md` remain untouched across compactions.
 
 ## **Session Rollback & Assistant Message Actions (`copy`, `like`, `dislike`, `fork`)**
@@ -636,7 +636,7 @@ Users can roll back a conversation to any prior user prompt (to edit and resend)
 
 ### Assistant Response Action Bar (`copy`, `like`, `dislike`, `fork`)
 
-Every `role: "assistant"` message renders four action controls at its footer in `ui/`: **`copy`**, **`like`**, **`dislike`**, and **`fork`**.
+Every `role: "assistant"` message renders four action controls at its footer in `apps/ui/`: **`copy`**, **`like`**, **`dislike`**, and **`fork`**.
 
 1. `copy` (Ephemeral Client Action)
     * Copies the concatenated `type: "text"` blocks of that assistant turn (preserving raw Markdown and `[[n]]` citations) to the system clipboard via the host bridge.

@@ -27,13 +27,13 @@ Used **only** for destructive actions (delete session, revoke keys, clear memory
 
 ## **Typography & Bundled Fonts (Zero System Fonts)**
 
-Operon bundles every font inside `ui/src/assets/fonts/` and never falls back to or depends on OS/system fonts. All fonts are imported via `@font-face` in [ui/src/css/shared/tokens.css](file:///d:/Operon/ui/src/css/shared/tokens.css) and switched via lowercase kebab-case `<html>` attributes (`data-mono-font`, `data-assistant-font`, `data-ui-font` — mapped from the display names stored in `config/config.json`, e.g., `"JetBrains Mono"` $\rightarrow$ `data-mono-font="jetbrains-mono"`).
+Operon bundles every font inside `apps/ui/src/assets/fonts/` and never falls back to or depends on OS/system fonts. All fonts are imported via `@font-face` in [apps/ui/src/css/shared/tokens.css](file:///d:/Operon/apps/ui/src/css/shared/tokens.css) and switched via lowercase kebab-case `<html>` attributes (`data-mono-font`, `data-assistant-font`, `data-ui-font` — mapped from the display names stored in `config/config.json`, e.g., `"JetBrains Mono"` $\rightarrow$ `data-mono-font="jetbrains-mono"`).
 
 | Token | Usage Scope | Default | User-Selectable Options | Font Assets Directory |
 | :--- | :--- | :--- | :--- | :--- |
-| `--mono-font` | All monospace text everywhere in the UI (code blocks, inline code, terminal, IDs, paths) | **KodeMono** | `KodeMono`, `JetBrains Mono`, `Fira Code` | `ui/src/assets/fonts/{KodeMono,JetBrains_Mono,Fira_Code}` |
-| `--assistant-font` | Assistant responses only | **Literata** | `Literata`, `Lora`, `Merriweather` | `ui/src/assets/fonts/{Literata,Lora,Merriweather}` |
-| `--ui-font` | All remaining UI chrome, labels, inputs, navigation, and settings | **OpenSans** | `OpenSans`, `Roboto`, `Inter` | `ui/src/assets/fonts/{OpenSans,Roboto,Inter}` |
+| `--mono-font` | All monospace text everywhere in the UI (code blocks, inline code, terminal, IDs, paths) | **KodeMono** | `KodeMono`, `JetBrains Mono`, `Fira Code` | `apps/ui/src/assets/fonts/{KodeMono,JetBrains_Mono,Fira_Code}` |
+| `--assistant-font` | Assistant responses only | **Literata** | `Literata`, `Lora`, `Merriweather` | `apps/ui/src/assets/fonts/{Literata,Lora,Merriweather}` |
+| `--ui-font` | All remaining UI chrome, labels, inputs, navigation, and settings | **OpenSans** | `OpenSans`, `Roboto`, `Inter` | `apps/ui/src/assets/fonts/{OpenSans,Roboto,Inter}` |
 
 ### Font Rules
 
@@ -50,9 +50,9 @@ Operon translates Apple's **Liquid Glass** aesthetic into pure, lightweight CSS 
 :root {
   /* Dark Mode Liquid Glass */
   --glass-bg: rgba(22, 22, 22, 0.62);
-  --glass-bg-elevated: rgba(34, 34, 34, 0.72);
+  --glass-bg-elevated: rgba(14, 14, 14, 0.86);
   --glass-blur: blur(28px) saturate(140%);
-  --glass-border: 1px solid rgba(255, 255, 255, 0.14);
+  --glass-border: 1px solid rgba(59, 59, 59, 0.14);
   --glass-specular-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.24);
   --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
 

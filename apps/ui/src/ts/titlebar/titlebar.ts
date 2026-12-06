@@ -1,5 +1,5 @@
 /**
- * Desktop-only Titlebar entrypoint (`ui/src/ts/titlebar/titlebar.ts`).
+ * Desktop-only Titlebar entrypoint (`apps/ui/src/ts/titlebar/titlebar.ts`).
  *
  * Operon shares one static HTML/CSS/TS bundle across `desktop`, `mobile`,
  * `vscode`, and `chrome`. Only the Tauri Desktop app owns its own window

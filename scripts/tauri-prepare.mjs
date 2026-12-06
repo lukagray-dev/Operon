@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
-const uiDir = resolve(repoRoot, "ui");
+const uiDir = resolve(repoRoot, "apps", "ui");
 const isWin = process.platform === "win32";
 const npmCmd = isWin ? "npm.cmd" : "npm";
 
@@ -27,7 +27,7 @@ function run(cmd, args, cwd) {
   execFileSync(cmd, args, { cwd, stdio: "inherit" });
 }
 
-// 1. Always compile the shared static UI into `ui/dist/`.
+// 1. Always compile the shared static UI into `apps/ui/dist/`.
 run(npmCmd, ["run", "build"], uiDir);
 
 // 2. For Desktop builds (unless `--ui-only` is passed during `cargo tauri dev` to

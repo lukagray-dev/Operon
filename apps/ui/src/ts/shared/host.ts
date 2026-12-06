@@ -7,7 +7,7 @@
 
 import type { HostKind } from "./types.js";
 
-/** Subset of globals inspected to detect which shell loaded `ui/dist/`. */
+/** Subset of globals inspected to detect which shell loaded `apps/ui/dist/`. */
 export interface HostEnvironment {
   search?: string;
   userAgent?: string;

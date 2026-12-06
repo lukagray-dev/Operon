@@ -271,7 +271,7 @@ Internal orchestration and conversational tools have no external filesystem, she
 * `ask_question` — **Always allowed**, even when `tools_enabled` is `false`. Pauses the current turn to render a structured clarification prompt directly to the active chat participant (the Owner in Owner sessions, or the Guest in WhatsApp/Telegram sessions) rather than escalating out-of-band.
 * `todo_create` / `todo_update` / `todo_list` — Manages transient task-list state inside the active session bundle (`~/.operon/sessions/.../<session-id>/<session-id>.json`). Implicitly `"allow"` whenever `profiles[role].tools_enabled` is `true`, and blocked when `tools_enabled` is `false` so pure text-only mode remains strictly conversational.
 
-## UI & Design System Alignment (`ui/`)
+## UI & Design System Alignment (`apps/ui/`)
 
 In accordance with `docs/UI-PREFERANCES.md`, the **Permissions** panel in Settings renders inside a Liquid Glass surface (`--glass-bg`, `--radius-panel: 24px`, `--glass-specular-top`) using strict monochrome controls and semantic Crimson Red warnings:
 

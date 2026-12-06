@@ -1,5 +1,5 @@
 /**
- * Left Sidebar JSON-RPC 2.0 adapter (`ui/src/ts/left-sidebar/ipc.ts`).
+ * Left Sidebar JSON-RPC 2.0 adapter (`apps/ui/src/ts/left-sidebar/ipc.ts`).
  *
  * Every backend call flows exclusively through `getRpc()` from `../shared/rpc.js`
  * so the exact same code runs against `mockTransport.ts` (`?mock=1`) and the

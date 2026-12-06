@@ -1,7 +1,7 @@
 /**
  * Builds and runs the Operon Desktop app (`apps/tauri`) via `cargo tauri dev`.
  *
- * Runs `tauri-prepare.mjs` synchronously first so `ui/dist/` and `operon.exe`
+ * Runs `tauri-prepare.mjs` synchronously first so `apps/ui/dist/` and `operon.exe`
  * exist before `cargo tauri dev` starts (avoiding Tauri's async `beforeDevCommand`
  * race against `tauri::generate_context!()`).
  *
@@ -18,7 +18,7 @@ const repoRoot = resolve(__dirname, "..");
 const tauriDir = resolve(repoRoot, "apps", "tauri");
 const isRelease = process.argv.includes("--release");
 
-// 1. Synchronously prepare `ui/dist/` and the `operon` daemon binary first.
+// 1. Synchronously prepare `apps/ui/dist/` and the `operon` daemon binary first.
 execFileSync(
   process.execPath,
   [resolve(__dirname, "tauri-prepare.mjs")],

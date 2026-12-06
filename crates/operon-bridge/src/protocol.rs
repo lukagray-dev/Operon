@@ -10,4 +10,4 @@
 //!
 //! How it connects:
 //! - Used by `transport`, `handlers`, `host`, `remote`, and `bin/operon`.
-//! - Mirrors TypeScript contracts in `ui/src/ts/shared/types.ts`.
+//! - Mirrors TypeScript contracts in `apps/ui/src/ts/shared/types.ts`.

@@ -2,7 +2,7 @@
  * VS Code extension entry point for Operon.
  *
  * Registers the Activity Bar Webview sidebar (`operon.sidebar`) and the
- * `operon.open` panel command, serving the shared `ui/` static bundle and
+ * `operon.open` panel command, serving the shared `apps/ui/` static bundle and
  * forwarding JSON-RPC 2.0 messages to the local `operon` Rust daemon.
  */
 
@@ -12,13 +12,13 @@ import * as vscode from "vscode";
 import { DaemonClient, resolveDaemonBinary } from "./daemonClient";
 import { renderWebviewHtml } from "./webviewHtml";
 
-/** Resolves the static UI folder (`ui/` packaged in extension, or monorepo `../../ui/dist`). */
+/** Resolves the static UI folder (`ui/` packaged in extension, or monorepo `../ui/dist`). */
 function resolveUiRoot(extensionPath: string): string {
   const packaged = resolve(extensionPath, "ui");
   if (existsSync(resolve(packaged, "index.html"))) {
     return packaged;
   }
-  return resolve(extensionPath, "..", "..", "ui", "dist");
+  return resolve(extensionPath, "..", "ui", "dist");
 }
 
 function buildHtmlForWebview(

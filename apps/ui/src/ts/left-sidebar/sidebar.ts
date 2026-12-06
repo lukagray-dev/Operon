@@ -1,5 +1,5 @@
 /**
- * Cross-Surface Left Sidebar Controller (`ui/src/ts/left-sidebar/sidebar.ts`).
+ * Cross-Surface Left Sidebar Controller (`apps/ui/src/ts/left-sidebar/sidebar.ts`).
  *
  * Responsibilities:
  * - Renders the `Operon Work >` / `Operon Research >` mode switcher dropdown
