@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="./css/titlebar/menu.css" />
     <link rel="stylesheet" href="./css/left-sidebar/sidebar.css" />
     <link rel="stylesheet" href="./css/main-content/topbar/topbar.css" />
+    <link rel="stylesheet" href="./css/main-content/empty-state/empty-state.css" />
     <link rel="stylesheet" href="./css/main-content/input/input.css" />
     <link rel="stylesheet" href="./css/app.css" />
   </head>
@@ -609,7 +610,12 @@
 
           <!-- Central Workspace Stage (Scrollable Message Area + Bottom-Docked Input Panel) -->
           <div id="main-workspace-stage" class="main-workspace-stage">
-            <div id="main-messages-area" class="main-messages-area"></div>
+            <div id="main-messages-area" class="main-messages-area">
+              <div id="empty-state" class="empty-state" aria-live="polite">
+                <h2 id="empty-state-title" class="empty-state-title"></h2>
+                <p id="empty-state-body" class="empty-state-body"></p>
+              </div>
+            </div>
 
             <div id="main-input-region" class="main-input-region" aria-label="Prompt input region">
               <div id="input-shell" class="input-shell">

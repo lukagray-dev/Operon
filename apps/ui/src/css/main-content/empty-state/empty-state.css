@@ -1,0 +1,74 @@
+/* ============================================================================
+ * Main Content Empty State (Quote View when no active conversation messages)
+ * Uses `--assistant-font` (`Literata` by default), `--text-secondary` title,
+ * and `--text-muted` body aligned to the input panel width (`max-width: 780px`).
+ * ============================================================================ */
+
+.empty-state {
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px 10px;
+  font-family: var(--assistant-font);
+  animation: emptyStateReveal 260ms var(--ease-spring);
+}
+
+.empty-state[hidden] {
+  display: none;
+}
+
+@keyframes emptyStateReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.empty-state-title {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--assistant-font);
+  font-size: clamp(19px, 2.2vw, 24px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.empty-state-body {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--assistant-font);
+  font-size: clamp(14.5px, 1.55vw, 16px);
+  font-weight: 400;
+  line-height: 1.72;
+  color: var(--text-muted);
+}
+
+html[data-host="mobile"] .empty-state,
+html[data-host="chrome"] .empty-state {
+  padding: 16px 6px;
+}
+
+html[data-host="mobile"] .empty-state-title,
+html[data-host="chrome"] .empty-state-title {
+  font-size: 19px;
+  margin-bottom: 10px;
+}
+
+html[data-host="mobile"] .empty-state-body,
+html[data-host="chrome"] .empty-state-body {
+  font-size: 14.5px;
+  line-height: 1.65;
+}
