@@ -11,14 +11,20 @@
 
 import type { RawRpcTransport } from "./rpc.js";
 import type {
+  ContentBlock,
   GoogleAccountProfile,
   HostKind,
   JsonRpcRequest,
   JsonRpcResponse,
   OpenInTarget,
+  ProviderInfo,
+  ProviderListDefaults,
   SessionBundle,
+  SessionContextState,
   SessionCreateParams,
+  SessionMessage,
   SessionMode,
+  SessionSendAttachment,
   SessionSummary,
 } from "./types.js";
 
@@ -182,6 +188,210 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       content_hash: "sha256:9f26b46b68ffc68ff99b453c1d304998",
     },
   ];
+
+  const DUMMY_PROVIDERS: ProviderInfo[] = [
+    {
+      id: "gemini",
+      label: "Google Gemini",
+      configured: true,
+      models: [
+        {
+          id: "gemini-4-hydrogen",
+          label: "Gemini 4 Hydrogen",
+          provider: "gemini",
+          context_window: 200000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+        {
+          id: "gemini-2.5-pro",
+          label: "Gemini 2.5 Pro",
+          provider: "gemini",
+          context_window: 1000000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+        {
+          id: "gemini-2.5-flash",
+          label: "Gemini 2.5 Flash",
+          provider: "gemini",
+          context_window: 1000000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+      ],
+    },
+    {
+      id: "anthropic",
+      label: "Anthropic",
+      configured: true,
+      models: [
+        {
+          id: "claude-sonnet-5-5",
+          label: "Sonnet 5.5",
+          provider: "anthropic",
+          context_window: 200000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+        {
+          id: "claude-sonnet-4-6",
+          label: "Claude Sonnet 4.6",
+          provider: "anthropic",
+          context_window: 200000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+      ],
+    },
+    {
+      id: "openai",
+      label: "OpenAI",
+      configured: true,
+      models: [
+        {
+          id: "gpt-5.2",
+          label: "GPT-5.2",
+          provider: "openai",
+          context_window: 400000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+        {
+          id: "o4-mini",
+          label: "o4-mini",
+          provider: "openai",
+          context_window: 200000,
+          supports_vision: true,
+          supports_reasoning: true,
+        },
+      ],
+    },
+    {
+      id: "openrouter",
+      label: "OpenRouter",
+      configured: false,
+      models: [
+        {
+          id: "deepseek/deepseek-r1",
+          label: "DeepSeek R1",
+          provider: "openrouter",
+          context_window: 128000,
+          supports_vision: false,
+          supports_reasoning: true,
+        },
+      ],
+    },
+  ];
+
+  const DEFAULT_PROVIDER_MODELS: ProviderListDefaults = {
+    research_provider: "gemini",
+    research_model: "gemini-2.5-pro",
+    work_provider: "gemini",
+    work_model: "gemini-4-hydrogen",
+  };
+
+  // Simulated Git branch registry keyed by normalized workspace path.
+  const workspaceBranches = new Map<string, { current: string; branches: string[] }>([
+    [
+      "D:\\Operon",
+      {
+        current: "main",
+        branches: ["main", "feat/input-panel", "fix/rpc-bridge"],
+      },
+    ],
+  ]);
+
+  // Per-session message transcripts & context token usage counters.
+  const sessionMessages = new Map<string, SessionMessage[]>();
+  const sessionContexts = new Map<string, SessionContextState>();
+  const activeTurns = new Map<
+    string,
+    { cancelled: boolean; timers: Array<ReturnType<typeof setTimeout>> }
+  >();
+
+  const seedSessionTranscript = (summary: SessionSummary): void => {
+    const contextLimit = summary.mode === "research" ? 1000000 : 200000;
+    const initialTokens =
+      summary.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0"
+        ? 48200
+        : summary.mode === "research"
+          ? 14280
+          : 18420;
+
+    sessionContexts.set(summary.id, {
+      context_window_limit: contextLimit,
+      last_input_tokens: summary.message_count > 0 ? initialTokens : 0,
+      compaction_threshold_ratio: 0.95,
+      active_from_message_index: 0,
+    });
+
+    sessionMessages.set(summary.id, [
+      {
+        id: `msg_${summary.id}_1`,
+        role: "user",
+        kind: "message",
+        timestamp: summary.created_at,
+        content: [{ type: "text", text: `Start working on: ${summary.title}` }],
+      },
+      {
+        id: `msg_${summary.id}_2`,
+        role: "assistant",
+        kind: "message",
+        timestamp: summary.updated_at,
+        content: [
+          {
+            type: "text",
+            text:
+              summary.mode === "research"
+                ? `Here is the grounded research overview for **${summary.title}** [[1]].`
+                : `Completed initial setup for **${summary.title}**.`,
+          },
+        ],
+      },
+    ]);
+  };
+
+  for (const seeded of sessions) {
+    seedSessionTranscript(seeded);
+  }
+
+  function getOrCreateWorkspaceBranchState(workspaceDir: string): {
+    current: string;
+    branches: string[];
+  } {
+    const trimmed = workspaceDir.trim();
+    let entry = workspaceBranches.get(trimmed);
+    if (!entry) {
+      entry = {
+        current: "main",
+        branches: ["main", "develop"],
+      };
+      workspaceBranches.set(trimmed, entry);
+    }
+    return entry;
+  }
+
+  function scheduleMockTimeout(fn: () => void, delayMs: number): ReturnType<typeof setTimeout> {
+    const handle = setTimeout(fn, delayMs);
+    if (typeof handle === "object" && handle !== null && "unref" in handle) {
+      (handle as { unref: () => void }).unref();
+    }
+    return handle;
+  }
+
+  function cancelActiveTurn(sessionId: string): boolean {
+    const active = activeTurns.get(sessionId);
+    if (!active) {
+      return false;
+    }
+    active.cancelled = true;
+    for (const timer of active.timers) {
+      clearTimeout(timer);
+    }
+    activeTurns.delete(sessionId);
+    return true;
+  }
 
   /** Emits an unsolicited JSON-RPC 2.0 notification asynchronously to mimic daemon push streams. */
   function emitNotification(method: string, params: Record<string, unknown>): void {
@@ -361,6 +571,13 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           return errReply(id, -32602, "Invalid session_id for session.get");
         }
         const summary = sessions[idx];
+        const context = sessionContexts.get(summary.id) ?? {
+          context_window_limit: summary.mode === "research" ? 1000000 : 200000,
+          last_input_tokens: 0,
+          compaction_threshold_ratio: 0.95,
+          active_from_message_index: 0,
+        };
+        const messages = sessionMessages.get(summary.id) ?? [];
         const bundle: SessionBundle = {
           version: 1,
           id: summary.id,
@@ -370,8 +587,17 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           host: summary.host,
           channel: summary.channel,
           workspace_dir: summary.workspace_dir,
+          provider:
+            summary.mode === "research"
+              ? DEFAULT_PROVIDER_MODELS.research_provider
+              : DEFAULT_PROVIDER_MODELS.work_provider,
+          model:
+            summary.mode === "research"
+              ? DEFAULT_PROVIDER_MODELS.research_model
+              : DEFAULT_PROVIDER_MODELS.work_model,
           created_at: summary.created_at,
           updated_at: summary.updated_at,
+          context: { ...context },
           todos:
             summary.mode === "work"
               ? [
@@ -397,30 +623,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
                   },
                 ]
               : undefined,
-          messages: [
-            {
-              id: `msg_${summary.id}_1`,
-              role: "user",
-              kind: "message",
-              timestamp: summary.created_at,
-              content: [{ type: "text", text: `Start working on: ${summary.title}` }],
-            },
-            {
-              id: `msg_${summary.id}_2`,
-              role: "assistant",
-              kind: "message",
-              timestamp: summary.updated_at,
-              content: [
-                {
-                  type: "text",
-                  text:
-                    summary.mode === "research"
-                      ? `Here is the grounded research overview for **${summary.title}** [[1]].`
-                      : `Completed initial setup for **${summary.title}**.`,
-                },
-              ],
-            },
-          ],
+          messages: [...messages],
         };
         return okReply(id, { session: bundle });
       }
@@ -447,11 +650,247 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           content_hash: `sha256:mock_${sequenceCounter}`,
         };
         sessions.unshift(session);
+        sessionMessages.set(session.id, []);
+        sessionContexts.set(session.id, {
+          context_window_limit: mode === "research" ? 1000000 : 200000,
+          last_input_tokens: 0,
+          compaction_threshold_ratio: 0.95,
+          active_from_message_index: 0,
+        });
         emitNotification("storage.changed", {
           paths: ["~/.operon/index.json"],
           scopes: ["index", "session"],
         });
         return okReply(id, { session });
+      }
+
+      case "session.send": {
+        const idx = findSessionIndex(params.session_id);
+        if (idx === -1) {
+          return errReply(id, -32602, "Invalid session_id for session.send");
+        }
+        const text = typeof params.text === "string" ? params.text.trim() : "";
+        const attachments = Array.isArray(params.attachments)
+          ? (params.attachments as SessionSendAttachment[])
+          : [];
+        if (!text && attachments.length === 0) {
+          return errReply(id, -32602, "session.send requires non-empty text or attachments");
+        }
+
+        const summary = sessions[idx];
+        cancelActiveTurn(summary.id);
+
+        const now = new Date().toISOString();
+        const userBlocks: ContentBlock[] = [];
+        if (text) {
+          userBlocks.push({ type: "text", text });
+        }
+        for (const item of attachments) {
+          userBlocks.push({
+            type: "media_ref",
+            media_id: `med_${sequenceCounter++}`,
+            mime_type: item.mime_type || "application/octet-stream",
+            filename: item.filename || "attachment",
+            size_bytes: item.size_bytes || 0,
+          });
+        }
+
+        const transcript = sessionMessages.get(summary.id) ?? [];
+        transcript.push({
+          id: `msg_${summary.id}_${sequenceCounter++}`,
+          role: "user",
+          kind: "message",
+          timestamp: now,
+          content: userBlocks,
+        });
+        sessionMessages.set(summary.id, transcript);
+
+        const nextTitle =
+          summary.message_count === 0 &&
+          (summary.title === "New Conversation" || summary.title === "New Research") &&
+          text
+            ? text.slice(0, 48)
+            : summary.title;
+
+        sessions[idx] = {
+          ...summary,
+          title: nextTitle,
+          message_count: summary.message_count + 1,
+          updated_at: now,
+        };
+
+        emitNotification("storage.changed", {
+          paths: ["~/.operon/index.json", `~/.operon/sessions/${summary.id}.json`],
+          scopes: ["index", "session"],
+        });
+
+        // Simulate streaming turn events (`WorkSpanTick` -> `TextDelta` -> `TokenUsageUpdated` -> `Done`).
+        const turnState = {
+          cancelled: false,
+          timers: [] as Array<ReturnType<typeof setTimeout>>,
+        };
+        activeTurns.set(summary.id, turnState);
+
+        const sessionId = summary.id;
+        const selectedModel =
+          typeof params.model === "string" && params.model.trim()
+            ? params.model.trim()
+            : summary.mode === "research"
+              ? DEFAULT_PROVIDER_MODELS.research_model
+              : DEFAULT_PROVIDER_MODELS.work_model;
+
+        const ctx = sessionContexts.get(sessionId) ?? {
+          context_window_limit: summary.mode === "research" ? 1000000 : 200000,
+          last_input_tokens: 0,
+          compaction_threshold_ratio: 0.95,
+          active_from_message_index: 0,
+        };
+        const modelInfo = DUMMY_PROVIDERS.flatMap((p) => p.models).find(
+          (m) => m.id === selectedModel,
+        );
+        if (modelInfo) {
+          ctx.context_window_limit = modelInfo.context_window;
+        }
+        const estimatedDelta = Math.max(1200, Math.round((text.length + 120) * 18));
+        ctx.last_input_tokens = Math.min(
+          ctx.context_window_limit,
+          ctx.last_input_tokens + estimatedDelta,
+        );
+        sessionContexts.set(sessionId, ctx);
+
+        turnState.timers.push(
+          scheduleMockTimeout(() => {
+            if (turnState.cancelled) return;
+            emitNotification("session.event", {
+              session_id: sessionId,
+              event: { type: "WorkSpanTick", span_id: "span_mock_1", duration_ms: 420 },
+            });
+          }, 30),
+          scheduleMockTimeout(() => {
+            if (turnState.cancelled) return;
+            emitNotification("session.event", {
+              session_id: sessionId,
+              event: {
+                type: "TextDelta",
+                text: `Mock response from ${selectedModel} for: "${text || "attachments"}"`,
+              },
+            });
+          }, 90),
+          scheduleMockTimeout(() => {
+            if (turnState.cancelled) return;
+            emitNotification("session.event", {
+              session_id: sessionId,
+              event: {
+                type: "WorkSpanClosed",
+                span_id: "span_mock_1",
+                duration_ms: 950,
+              },
+            });
+            emitNotification("session.event", {
+              session_id: sessionId,
+              event: {
+                type: "TokenUsageUpdated",
+                input_tokens: ctx.last_input_tokens,
+                output_tokens: 148,
+                context_window_limit: ctx.context_window_limit,
+              },
+            });
+
+            const currentIdx = findSessionIndex(sessionId);
+            if (currentIdx !== -1) {
+              const replyText = `Mock response from ${selectedModel} for: "${text || "attachments"}"`;
+              const list = sessionMessages.get(sessionId) ?? [];
+              list.push({
+                id: `msg_${sessionId}_${sequenceCounter++}`,
+                role: "assistant",
+                kind: "message",
+                timestamp: new Date().toISOString(),
+                content: [{ type: "text", text: replyText }],
+              });
+              sessionMessages.set(sessionId, list);
+              sessions[currentIdx] = {
+                ...sessions[currentIdx],
+                message_count: sessions[currentIdx].message_count + 1,
+                updated_at: new Date().toISOString(),
+              };
+            }
+
+            emitNotification("session.event", {
+              session_id: sessionId,
+              event: { type: "TurnComplete" },
+            });
+            emitNotification("session.event", {
+              session_id: sessionId,
+              event: { type: "Done" },
+            });
+            emitNotification("storage.changed", {
+              paths: [`~/.operon/sessions/${sessionId}.json`],
+              scopes: ["index", "session"],
+            });
+            activeTurns.delete(sessionId);
+          }, 160),
+        );
+
+        return okReply(id, { accepted: true });
+      }
+
+      case "session.cancel": {
+        const sessionId =
+          typeof params.session_id === "string" ? params.session_id.trim() : "";
+        if (!sessionId) {
+          return errReply(id, -32602, "Invalid session_id for session.cancel");
+        }
+        cancelActiveTurn(sessionId);
+        emitNotification("session.event", {
+          session_id: sessionId,
+          event: { type: "Cancelled" },
+        });
+        emitNotification("session.event", {
+          session_id: sessionId,
+          event: { type: "Done" },
+        });
+        return okReply(id, { ok: true });
+      }
+
+      case "provider.list":
+        return okReply(id, {
+          providers: DUMMY_PROVIDERS.map((provider) => ({
+            ...provider,
+            models: provider.models.map((m) => ({ ...m })),
+          })),
+          defaults: { ...DEFAULT_PROVIDER_MODELS },
+        });
+
+      case "workspace.branches": {
+        const workspaceDir =
+          typeof params.workspace_dir === "string" ? params.workspace_dir.trim() : "";
+        if (!workspaceDir) {
+          return errReply(id, -32602, "Invalid workspace_dir for workspace.branches");
+        }
+        const entry = getOrCreateWorkspaceBranchState(workspaceDir);
+        return okReply(id, {
+          workspace_dir: workspaceDir,
+          current_branch: entry.current,
+          branches: [...entry.branches],
+        });
+      }
+
+      case "workspace.checkout": {
+        const workspaceDir =
+          typeof params.workspace_dir === "string" ? params.workspace_dir.trim() : "";
+        const branch = typeof params.branch === "string" ? params.branch.trim() : "";
+        if (!workspaceDir || !branch) {
+          return errReply(id, -32602, "Invalid params for workspace.checkout");
+        }
+        const entry = getOrCreateWorkspaceBranchState(workspaceDir);
+        if (!entry.branches.includes(branch)) {
+          entry.branches.push(branch);
+        }
+        entry.current = branch;
+        return okReply(id, {
+          workspace_dir: workspaceDir,
+          current_branch: entry.current,
+        });
       }
 
       case "session.rename": {
@@ -544,6 +983,12 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           content_hash: `sha256:fork_${sequenceCounter}`,
         };
         sessions.unshift(forked);
+        const sourceMsgs = sessionMessages.get(source.id) ?? [];
+        sessionMessages.set(forked.id, [...sourceMsgs]);
+        const sourceCtx = sessionContexts.get(source.id);
+        if (sourceCtx) {
+          sessionContexts.set(forked.id, { ...sourceCtx });
+        }
         emitNotification("storage.changed", {
           paths: ["~/.operon/index.json"],
           scopes: ["index", "session"],
@@ -556,7 +1001,10 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         if (idx === -1) {
           return errReply(id, -32602, "Invalid session_id for session.delete");
         }
-        sessions.splice(idx, 1);
+        const [removed] = sessions.splice(idx, 1);
+        cancelActiveTurn(removed.id);
+        sessionMessages.delete(removed.id);
+        sessionContexts.delete(removed.id);
         emitNotification("storage.changed", {
           paths: ["~/.operon/index.json"],
           scopes: ["index", "session"],

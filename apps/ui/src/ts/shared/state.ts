@@ -6,7 +6,16 @@
  * with zero DOM dependencies so it remains 100% unit-testable in Node.
  */
 
-import type { GoogleAccountProfile, HostKind, SessionMode } from "./types.js";
+import type { GoogleAccountProfile, HostKind, ReasoningEffort, SessionMode } from "./types.js";
+
+/** Active model & reasoning selection stored per mode (`research` vs `work`). */
+export interface SelectedModelConfig {
+  provider: string;
+  model: string;
+  modelLabel: string;
+  reasoning: ReasoningEffort;
+  contextWindowLimit: number;
+}
 
 /** Identifiers matching the five top-level Desktop titlebar menus (`data-menu="..."`). */
 export type TitlebarMenuId = "file" | "view" | "mode" | "window" | "help";
@@ -28,10 +37,33 @@ export interface AppStateSnapshot {
   activeMenu: TitlebarMenuId | null;
   activeSessionId: string | null;
   activeWorkspaceDir: string | null;
+  activeBranchName: string | null;
+  activeStreamingSessionId: string | null;
+  autoApprove: boolean;
+  selectedModelByMode: Record<SessionMode, SelectedModelConfig>;
   authAccount: GoogleAccountProfile | null;
 }
 
 type StateChangeListener = (snapshot: AppStateSnapshot) => void;
+
+function createDefaultSelectedModels(): Record<SessionMode, SelectedModelConfig> {
+  return {
+    research: {
+      provider: "gemini",
+      model: "gemini-2.5-pro",
+      modelLabel: "Gemini 2.5 Pro",
+      reasoning: "medium",
+      contextWindowLimit: 1000000,
+    },
+    work: {
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+      modelLabel: "Gemini 4 Hydrogen",
+      reasoning: "high",
+      contextWindowLimit: 200000,
+    },
+  };
+}
 
 const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   hostKind: "desktop",
@@ -49,6 +81,10 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   activeMenu: null,
   activeSessionId: null,
   activeWorkspaceDir: null,
+  activeBranchName: null,
+  activeStreamingSessionId: null,
+  autoApprove: false,
+  selectedModelByMode: createDefaultSelectedModels(),
   authAccount: null,
 };
 
@@ -83,7 +119,10 @@ export function resolveHostDefaults(host: HostKind): Pick<AppStateSnapshot, "hos
  * and upcoming surface panels (`right-sidebar`, `main-content`, `settings`).
  */
 export class AppStateManager {
-  private state: AppStateSnapshot = { ...DEFAULT_SNAPSHOT };
+  private state: AppStateSnapshot = {
+    ...DEFAULT_SNAPSHOT,
+    selectedModelByMode: createDefaultSelectedModels(),
+  };
   private readonly listeners = new Set<StateChangeListener>();
 
   /** Applies surface-specific startup defaults (sidebar drawer state & default mode). */
@@ -264,13 +303,70 @@ export class AppStateManager {
   }
 
   public setActiveWorkspaceDir(workspaceDir: string | null): void {
-    this.update({ activeWorkspaceDir: workspaceDir });
+    this.update({
+      activeWorkspaceDir: workspaceDir,
+      activeBranchName: workspaceDir ? this.state.activeBranchName : null,
+    });
+  }
+
+  public getActiveBranchName(): string | null {
+    return this.state.activeBranchName;
+  }
+
+  public setActiveBranchName(branchName: string | null): void {
+    this.update({ activeBranchName: branchName });
+  }
+
+  public getActiveStreamingSessionId(): string | null {
+    return this.state.activeStreamingSessionId;
+  }
+
+  public setActiveStreamingSessionId(sessionId: string | null): void {
+    this.update({ activeStreamingSessionId: sessionId });
+  }
+
+  public getAutoApprove(): boolean {
+    return this.state.autoApprove;
+  }
+
+  public setAutoApprove(enabled: boolean): void {
+    this.update({ autoApprove: enabled });
+  }
+
+  public toggleAutoApprove(): boolean {
+    const next = !this.state.autoApprove;
+    this.update({ autoApprove: next });
+    return next;
+  }
+
+  public getSelectedModel(mode: SessionMode = this.state.activeMode): SelectedModelConfig {
+    return { ...this.state.selectedModelByMode[mode] };
+  }
+
+  public setSelectedModel(mode: SessionMode, next: SelectedModelConfig): void {
+    const prev = this.state.selectedModelByMode[mode];
+    if (
+      prev.provider === next.provider &&
+      prev.model === next.model &&
+      prev.modelLabel === next.modelLabel &&
+      prev.reasoning === next.reasoning &&
+      prev.contextWindowLimit === next.contextWindowLimit
+    ) {
+      return;
+    }
+    this.update({
+      selectedModelByMode: {
+        ...this.state.selectedModelByMode,
+        [mode]: { ...next },
+      },
+    });
   }
 
   public selectSession(sessionId: string | null, workspaceDir: string | null): void {
     this.update({
       activeSessionId: sessionId,
       activeWorkspaceDir: workspaceDir,
+      activeBranchName: workspaceDir ? this.state.activeBranchName : null,
       // When leaving a session back to empty state, close the session-scoped Summary panel too.
       overviewOpen: sessionId === null ? false : this.state.overviewOpen,
     });
@@ -294,7 +390,10 @@ export class AppStateManager {
 
   /** Resets all fields back to initial defaults (intended for deterministic unit tests). */
   public resetForTests(): void {
-    this.state = { ...DEFAULT_SNAPSHOT };
+    this.state = {
+      ...DEFAULT_SNAPSHOT,
+      selectedModelByMode: createDefaultSelectedModels(),
+    };
     this.notify();
   }
 

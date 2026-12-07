@@ -1,0 +1,955 @@
+/* ============================================================================
+ * Main Content Input Panel & Liquid Glass Popovers
+ * Adapts across `desktop`, `mobile`, `vscode`, and `chrome` via `[data-host]`
+ * Strict OLED Monochrome + Apple Liquid Glass (`docs/UI-PREFERANCES.md`)
+ * ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+ * Workspace Stage (Scrollable Message Area + Bottom-Docked Input Panel)
+ * ---------------------------------------------------------------------------- */
+.main-workspace-stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 0 20px 18px 20px;
+  position: relative;
+  overflow: hidden;
+}
+
+.main-messages-area {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 780px;
+  overflow-y: auto;
+}
+
+.main-input-region {
+  width: 100%;
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  transition: transform 240ms var(--ease-spring);
+}
+
+/* ----------------------------------------------------------------------------
+ * Outer Shell (Transparent at rest; wraps Project & Git Branch bar when active)
+ * ---------------------------------------------------------------------------- */
+.input-shell {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 0;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    padding 180ms var(--ease-spring),
+    border-radius 180ms var(--ease-spring);
+}
+
+.input-shell.has-context-bar {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.09);
+  border-radius: 24px;
+  padding: 4px;
+  box-shadow: var(--glass-shadow);
+}
+
+/* ----------------------------------------------------------------------------
+ * Project & Git Branch Top Bar (Work Mode with Workspace before 1st message)
+ * ---------------------------------------------------------------------------- */
+.input-context-bar {
+  height: 32px;
+  padding: 0 10px 2px 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.input-context-bar[hidden] {
+  display: none;
+}
+
+.input-context-chip {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 50%;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.input-context-chip:hover,
+.input-context-chip.active {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.input-context-chip .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background-color: var(--text-secondary);
+}
+
+.input-context-chip:hover .ui-icon,
+.input-context-chip.active .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.input-context-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input-context-chip-chevron {
+  width: 12px !important;
+  height: 12px !important;
+  opacity: 0.75;
+}
+
+/* ----------------------------------------------------------------------------
+ * Inner Prompt Pill (Single-row Liquid Glass bar, expands for multi-line/chips)
+ * ---------------------------------------------------------------------------- */
+.input-pill {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px 7px 10px;
+  border-radius: 26px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    var(--glass-specular-top),
+    0 10px 30px rgba(0, 0, 0, 0.45);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    border-radius 180ms var(--ease-spring);
+}
+
+.input-shell.has-context-bar .input-pill {
+  border-radius: 20px;
+  background: rgba(14, 14, 14, 0.92);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+.input-pill:focus-within {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* Attachment Draft Chips */
+.input-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 4px 2px 2px;
+}
+
+.input-attachments[hidden] {
+  display: none;
+}
+
+.input-attachment-chip {
+  height: 26px;
+  max-width: 220px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius-badge);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12px;
+}
+
+.input-attachment-chip .ui-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  background-color: var(--text-secondary);
+}
+
+.input-attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.input-attachment-size {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.input-attachment-remove {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.input-attachment-remove:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.input-attachment-remove .ui-icon {
+  width: 11px;
+  height: 11px;
+}
+
+/* Primary Horizontal Input Row (`+` | Textarea | Voice | Send) */
+.input-main-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+}
+
+.input-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 140ms var(--ease-spring);
+}
+
+.input-icon-btn:hover:not(:disabled),
+.input-icon-btn.active {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.input-icon-btn .ui-icon {
+  width: 16px;
+  height: 16px;
+  background-color: var(--text-secondary);
+  transition: background-color 140ms ease;
+}
+
+.input-icon-btn:hover:not(:disabled) .ui-icon,
+.input-icon-btn.active .ui-icon {
+  background-color: var(--text-primary);
+}
+
+/* Voice active listening animation */
+.input-icon-btn.is-listening {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.icon-input-voice.is-listening {
+  -webkit-mask-image: none;
+  mask-image: none;
+  background-color: transparent !important;
+  background-image: url("../../../assets/icons/animations/listening.svg");
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+/* Auto-growing Prompt Textarea (grows up to ~6.5 lines before scrolling) */
+.prompt-textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 22px;
+  padding: 5px 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 14px;
+  line-height: 22px;
+  resize: none;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.prompt-textarea::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.72;
+}
+
+.input-trailing-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* Send / Stop Circular CTA */
+.input-send-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    opacity 140ms ease,
+    transform 140ms var(--ease-spring);
+}
+
+.input-send-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.input-send-btn .ui-icon {
+  width: 15px;
+  height: 15px;
+  background-color: var(--text-secondary);
+}
+
+.input-send-btn.is-ready {
+  background: var(--accent-mono-bg);
+  border-color: var(--accent-mono-bg);
+}
+
+.input-send-btn.is-ready .ui-icon {
+  background-color: var(--accent-mono-fg);
+}
+
+.input-send-btn.is-ready:hover {
+  opacity: 0.9;
+}
+
+.input-send-btn.is-streaming {
+  background: var(--danger-glass);
+  border-color: var(--danger-border);
+}
+
+.input-send-btn.is-streaming .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: #ff453a;
+}
+
+/* ----------------------------------------------------------------------------
+ * Footer Bar (`Disclaimer` left + `[auto-approve] [context ring] [provider] Model [Level] v` right)
+ * ---------------------------------------------------------------------------- */
+.input-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 0 8px;
+  min-width: 0;
+}
+
+.input-disclaimer {
+  font-family: var(--ui-font);
+  font-size: 12px;
+  font-weight: 400;
+  color: rgba(151, 151, 151, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.input-footer-controls {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.input-footer-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.input-footer-icon-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.input-footer-icon-btn.active {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.input-footer-icon-btn .ui-icon {
+  width: 16px;
+  height: 16px;
+  background-color: var(--text-secondary);
+}
+
+.input-footer-icon-btn:hover .ui-icon,
+.input-footer-icon-btn.active .ui-icon {
+  background-color: var(--text-primary);
+}
+
+/* Dynamic SVG Context Window Ring Indicator */
+.input-context-indicator {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: default;
+  transition: background-color 140ms ease;
+}
+
+.input-context-indicator:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.context-ring-svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.context-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 2.25;
+}
+
+.context-ring-progress {
+  fill: none;
+  stroke: var(--text-primary);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition:
+    stroke-dashoffset 220ms var(--ease-spring),
+    stroke 160ms ease;
+}
+
+.input-context-indicator.is-warning .context-ring-progress {
+  stroke: #d4d4d4;
+}
+
+.input-context-indicator.is-critical .context-ring-progress {
+  stroke: var(--danger-base);
+}
+
+/* Model + Reasoning Selector Trigger */
+.input-model-btn {
+  height: 30px;
+  max-width: 100%;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  cursor: pointer;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.input-model-btn:hover,
+.input-model-btn.active {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.input-provider-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.input-model-name {
+  color: var(--text-primary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
+}
+
+.input-model-reasoning {
+  color: var(--text-secondary);
+  font-weight: 400;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.input-model-reasoning[hidden] {
+  display: none;
+}
+
+.input-model-chevron {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background-color: var(--text-secondary);
+}
+
+/* ----------------------------------------------------------------------------
+ * Floating Liquid Glass Popovers (Project, Git Branch, Attach, Model/Reasoning)
+ * ---------------------------------------------------------------------------- */
+.input-popover {
+  position: fixed;
+  z-index: 10000;
+  min-width: 210px;
+  max-width: min(320px, calc(100vw - 16px));
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  border-radius: var(--radius-badge);
+  box-shadow:
+    var(--glass-specular-top),
+    var(--glass-shadow);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: dropdownReveal 160ms var(--ease-spring);
+}
+
+.input-popover--model {
+  min-width: 268px;
+}
+
+.input-popover-reasoning-section {
+  padding: 4px 6px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.input-popover-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.input-popover-section-title .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: var(--text-secondary);
+}
+
+.input-reasoning-segmented {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.input-reasoning-pill {
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.input-reasoning-pill:hover {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.input-reasoning-pill.is-active {
+  background: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  font-weight: 600;
+}
+
+.input-popover-model-list {
+  max-height: 250px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.input-popover-group-label {
+  padding: 6px 8px 2px 8px;
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.input-popover-item {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.input-popover-item:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.input-popover-item:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.input-popover-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.input-popover-item-main .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background-color: var(--text-secondary);
+}
+
+.input-popover-item:hover:not(:disabled) .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.input-popover-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.input-popover-item-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.input-popover-item-sub {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.input-popover-check {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0;
+  background-color: var(--text-primary);
+}
+
+.input-popover-item.is-checked {
+  color: var(--text-primary);
+}
+
+.input-popover-item.is-checked .input-popover-check {
+  opacity: 1;
+}
+
+.input-popover-shortcut {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.input-popover-separator {
+  height: 1px;
+  background-color: rgba(255, 255, 255, 0.1);
+  margin: 3px 6px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Surface Responsive Adjustments (`mobile`, `chrome`, `vscode`)
+ * ---------------------------------------------------------------------------- */
+html[data-host="mobile"] .main-workspace-stage,
+html[data-host="chrome"] .main-workspace-stage {
+  padding: 0 12px 12px 12px;
+}
+
+html[data-host="mobile"] .prompt-textarea {
+  font-size: 16px;
+  line-height: 23px;
+}
+
+html[data-host="mobile"] .input-model-name,
+html[data-host="chrome"] .input-model-name {
+  max-width: 148px;
+}
+
+html[data-host="mobile"] .input-footer,
+html[data-host="chrome"] .input-footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 4px;
+}
+
+html[data-host="mobile"] .input-disclaimer,
+html[data-host="chrome"] .input-disclaimer {
+  order: 2;
+  flex: 1 0 100%;
+  text-align: center;
+  font-size: 11px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Bundled Input SVG Mask & Provider Brand Classes
+ * ---------------------------------------------------------------------------- */
+.icon-input-folder {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/folder.svg");
+  mask-image: url("../../../assets/icons/main-content/input/folder.svg");
+}
+
+.icon-input-branch {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/git-branch.svg");
+  mask-image: url("../../../assets/icons/main-content/input/git-branch.svg");
+}
+
+.icon-input-chevron-down {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/chevron-down.svg");
+  mask-image: url("../../../assets/icons/main-content/input/chevron-down.svg");
+}
+
+.icon-input-attach {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/attach.svg");
+  mask-image: url("../../../assets/icons/main-content/input/attach.svg");
+}
+
+.icon-input-voice {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/voice.svg");
+  mask-image: url("../../../assets/icons/main-content/input/voice.svg");
+}
+
+.icon-input-send {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/send.svg");
+  mask-image: url("../../../assets/icons/main-content/input/send.svg");
+}
+
+.icon-input-stop {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/stop.svg");
+  mask-image: url("../../../assets/icons/main-content/input/stop.svg");
+}
+
+.icon-input-auto-approve-off {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/auto-approve-disabled.svg");
+  mask-image: url("../../../assets/icons/main-content/input/auto-approve-disabled.svg");
+}
+
+.icon-input-auto-approve-on {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/auto-approve-enabled.svg");
+  mask-image: url("../../../assets/icons/main-content/input/auto-approve-enabled.svg");
+}
+
+.icon-input-reasoning {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/reasoning.svg");
+  mask-image: url("../../../assets/icons/main-content/input/reasoning.svg");
+}
+
+.icon-input-check {
+  -webkit-mask-image: url("../../../assets/icons/settings/check.svg");
+  mask-image: url("../../../assets/icons/settings/check.svg");
+}
+
+.icon-input-x {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/x.svg");
+  mask-image: url("../../../assets/icons/main-content/input/x.svg");
+}
+
+.icon-input-image {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/image.svg");
+  mask-image: url("../../../assets/icons/main-content/input/image.svg");
+}
+
+.icon-input-file {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/file-text.svg");
+  mask-image: url("../../../assets/icons/main-content/input/file-text.svg");
+}
+
+.icon-input-at {
+  -webkit-mask-image: url("../../../assets/icons/main-content/input/at-sign.svg");
+  mask-image: url("../../../assets/icons/main-content/input/at-sign.svg");
+}
+
+/* Full-color Provider Brand Logos (rendered via background-image, not mask-image) */
+.icon-provider-google {
+  background-image: url("../../../assets/icons/settings/provider-google.svg");
+}
+
+.icon-provider-anthropic {
+  background-image: url("../../../assets/icons/settings/provider-anthropic.svg");
+}
+
+.icon-provider-openai {
+  background-image: url("../../../assets/icons/settings/provider-openai.svg");
+}
+
+.icon-provider-openrouter {
+  background-color: var(--text-primary);
+  -webkit-mask-image: url("../../../assets/icons/settings/provider-openrouter.svg");
+  mask-image: url("../../../assets/icons/settings/provider-openrouter.svg");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.icon-provider-deepseek {
+  background-image: url("../../../assets/icons/settings/provider-deepseek.svg");
+}
+
+.icon-provider-groq {
+  background-color: var(--text-primary);
+  -webkit-mask-image: url("../../../assets/icons/settings/provider-groq.svg");
+  mask-image: url("../../../assets/icons/settings/provider-groq.svg");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.icon-provider-mistral {
+  background-image: url("../../../assets/icons/settings/provider-mistral.svg");
+}
+
+.icon-provider-ollama {
+  background-image: url("../../../assets/icons/settings/provider-ollama.svg");
+}
+
+.icon-provider-qwen {
+  background-image: url("../../../assets/icons/settings/provider-qwen.svg");
+}
+
+.icon-provider-moonshot {
+  background-image: url("../../../assets/icons/settings/provider-moonshot.svg");
+}
+
+.icon-provider-nvidia {
+  background-image: url("../../../assets/icons/settings/provider-nvidia.svg");
+}
+
+.icon-provider-huggingface {
+  background-image: url("../../../assets/icons/settings/provider-huggingface.svg");
+}
+
+.icon-provider-custom {
+  background-color: var(--text-primary);
+  -webkit-mask-image: url("../../../assets/icons/settings/provider-custom.svg");
+  mask-image: url("../../../assets/icons/settings/provider-custom.svg");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}

@@ -1,0 +1,91 @@
+/**
+ * TypeScript interfaces for the cross-surface Main Content Input Panel
+ * (`apps/ui/src/ts/main-content/input/types.ts`).
+ *
+ * Separates pure DOM-free view-model calculations (`state.ts`) from popover
+ * menus (`menu.ts`) and DOM orchestration (`input.ts`).
+ */
+
+import type {
+  HostKind,
+  ProviderInfo,
+  ReasoningEffort,
+  SessionMode,
+  SessionSummary,
+} from "../../shared/types.js";
+
+/** Supported Liquid Glass popover triggers inside the input panel. */
+export type InputPopoverKind = "project" | "branch" | "attach" | "model";
+
+/** Draft file or image attachment queued in the input pill before sending. */
+export interface InputAttachmentDraft {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  isImage: boolean;
+  dataBase64?: string;
+}
+
+/** Computed geometry and tooltip details for the footer Context Window ring. */
+export interface ContextUsageMetrics {
+  usedTokens: number;
+  limitTokens: number;
+  compactionThresholdRatio: number;
+  percent: number;
+  isWarning: boolean;
+  isCritical: boolean;
+  strokeDasharray: string;
+  strokeDashoffset: number;
+  tooltipText: string;
+}
+
+/** Ephemeral local input state supplied to `buildInputDisplayModel`. */
+export interface InputLocalState {
+  draftText: string;
+  attachments: InputAttachmentDraft[];
+  draftHasUserMessage: boolean;
+  isVoiceListening: boolean;
+  usedInputTokens: number;
+  contextWindowLimit: number;
+  compactionThresholdRatio: number;
+  availableBranches: string[];
+  providers: ProviderInfo[];
+}
+
+/**
+ * Pure, DOM-free presentation view-model for `#main-input-region`.
+ * Drives project/branch header visibility, footer controls,
+ * and submit/stop state identically across Desktop, Mobile, VS Code, and Chrome.
+ */
+export interface InputDisplayModel {
+  hostKind: HostKind;
+  activeMode: SessionMode;
+  activeSession: SessionSummary | null;
+  resolvedWorkspaceDir: string | null;
+  showProjectBranchBar: boolean;
+  projectName: string;
+  branchName: string;
+  placeholderText: string;
+  autoApproveEnabled: boolean;
+  autoApproveTooltip: string;
+  contextMetrics: ContextUsageMetrics;
+  providerId: string;
+  providerIconClass: string;
+  modelId: string;
+  modelLabel: string;
+  reasoningEffort: ReasoningEffort;
+  reasoningLabel: string;
+  showReasoningLabel: boolean;
+  isVoiceListening: boolean;
+  isStreaming: boolean;
+  canSubmit: boolean;
+  hasAttachments: boolean;
+}
+
+/** Viewport-clamped coordinates for floating input popovers. */
+export interface FloatingPopoverCoords {
+  left: number;
+  top: number;
+  placement: "top" | "bottom";
+}

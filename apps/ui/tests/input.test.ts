@@ -1,0 +1,433 @@
+/**
+ * Comprehensive unit & integration tests for the cross-surface Main Content Input Panel:
+ * - Project & Git Branch wrapper visibility before vs. after 1st user message (`work` vs `research`)
+ * - Consistent bottom-docked input rules across `desktop`, `mobile`, `vscode`, and `chrome`
+ * - 6.5-line textarea auto-grow cap and scroll handoff (`computeTextareaAutoHeight`)
+ * - Context window SVG ring math, threshold warnings (`80%`/`95%`), and tooltip formatting
+ * - Viewport-clamped popover placement (`computeInputPopoverCoordinates`)
+ * - Provider icon resolution, file size formatting, and `appState` auto-approve / model sync
+ * - Full JSON-RPC 2.0 `input/ipc.ts` + `mockTransport.ts` flow (`provider.list`,
+ *   `workspace.branches`/`checkout`, `session.send` streaming, and `session.cancel`)
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  cancelSessionTurnIpc,
+  checkoutWorkspaceBranchIpc,
+  createSessionIpc,
+  getSessionContextIpc,
+  listProvidersIpc,
+  listWorkspaceBranchesIpc,
+  sendSessionMessageIpc,
+} from "../src/ts/main-content/input/ipc.js";
+import {
+  buildInputDisplayModel,
+  computeContextUsageMetrics,
+  computeInputPopoverCoordinates,
+  computeTextareaAutoHeight,
+  formatFileSize,
+  formatReasoningLabel,
+  resolveProviderIconClass,
+  shouldShowProjectBranchBar,
+} from "../src/ts/main-content/input/state.js";
+import type { InputLocalState } from "../src/ts/main-content/input/types.js";
+import { createMockTransport } from "../src/ts/shared/mockTransport.js";
+import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
+import { appState } from "../src/ts/shared/state.js";
+import type {
+  SessionEventNotification,
+  SessionSummary,
+  StorageChangedNotification,
+} from "../src/ts/shared/types.js";
+
+function makeLocalState(overrides: Partial<InputLocalState> = {}): InputLocalState {
+  return {
+    draftText: "",
+    attachments: [],
+    draftHasUserMessage: false,
+    isVoiceListening: false,
+    usedInputTokens: 0,
+    contextWindowLimit: 200000,
+    compactionThresholdRatio: 0.95,
+    availableBranches: ["main", "feat/input-panel"],
+    providers: [],
+    ...overrides,
+  };
+}
+
+const SAMPLE_SESSIONS: SessionSummary[] = [
+  {
+    id: "wrk_empty_proj",
+    mode: "work",
+    channel: null,
+    role: "owner",
+    title: "New Conversation",
+    host: "desktop",
+    workspace_dir: "D:\\Operon",
+    created_at: "2026-12-07T10:00:00Z",
+    updated_at: "2026-12-07T10:00:00Z",
+    message_count: 0,
+    pinned: false,
+    archived: false,
+    content_hash: "h_empty",
+  },
+  {
+    id: "wrk_active_proj",
+    mode: "work",
+    channel: null,
+    role: "owner",
+    title: "Build Shared Input Panel",
+    host: "desktop",
+    workspace_dir: "D:\\Operon",
+    created_at: "2026-12-07T10:00:00Z",
+    updated_at: "2026-12-07T10:05:00Z",
+    message_count: 2,
+    pinned: false,
+    archived: false,
+    content_hash: "h_active",
+  },
+  {
+    id: "wrk_standalone",
+    mode: "work",
+    channel: null,
+    role: "owner",
+    title: "Standalone Work Chat",
+    host: "desktop",
+    workspace_dir: null,
+    created_at: "2026-12-07T10:00:00Z",
+    updated_at: "2026-12-07T10:00:00Z",
+    message_count: 0,
+    pinned: false,
+    archived: false,
+    content_hash: "h_stand",
+  },
+  {
+    id: "chn_whatsapp",
+    mode: "work",
+    channel: "whatsapp",
+    role: "guest",
+    title: "Client inquiry",
+    host: null,
+    workspace_dir: "D:\\Operon",
+    created_at: "2026-12-07T10:00:00Z",
+    updated_at: "2026-12-07T10:00:00Z",
+    message_count: 0,
+    pinned: false,
+    archived: false,
+    content_hash: "h_chn",
+  },
+  {
+    id: "res_empty",
+    mode: "research",
+    channel: null,
+    role: "owner",
+    title: "New Research",
+    host: "desktop",
+    workspace_dir: null,
+    created_at: "2026-12-07T10:00:00Z",
+    updated_at: "2026-12-07T10:00:00Z",
+    message_count: 0,
+    pinned: false,
+    archived: false,
+    content_hash: "h_res",
+  },
+];
+
+test("shouldShowProjectBranchBar & buildInputDisplayModel enforce pre-first-message Work workspace rules", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("desktop");
+  appState.setActiveMode("work");
+  appState.setActiveWorkspaceDir("D:\\Operon");
+  appState.setActiveBranchName("feat/input-panel");
+
+  // 1. Draft new Work session with active workspace -> shows Project + Branch.
+  const draftModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState({ draftText: "Audit input CSS" }),
+  );
+  assert.equal(draftModel.showProjectBranchBar, true);
+  assert.equal(draftModel.projectName, "Operon");
+  assert.equal(draftModel.branchName, "feat/input-panel");
+  assert.equal(draftModel.canSubmit, true);
+
+  // 2. Empty saved project Work session (0 messages) -> still shows Project + Branch.
+  appState.selectSession("wrk_empty_proj", "D:\\Operon");
+  const emptySessionModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState(),
+  );
+  assert.equal(emptySessionModel.showProjectBranchBar, true);
+
+  // 3. Immediately after sending the 1st user message -> hides Project + Branch.
+  const afterFirstSendModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState({ draftHasUserMessage: true }),
+  );
+  assert.equal(afterFirstSendModel.showProjectBranchBar, false);
+
+  // 4. Existing conversation with messages -> never shows Project + Branch.
+  appState.selectSession("wrk_active_proj", "D:\\Operon");
+  const activeModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState(),
+  );
+  assert.equal(activeModel.showProjectBranchBar, false);
+
+  // 5. Standalone Work session (`workspace_dir: null`) & Channel session -> never show bar.
+  appState.selectSession("wrk_standalone", null);
+  assert.equal(
+    shouldShowProjectBranchBar(appState.getSnapshot(), SAMPLE_SESSIONS[2], false),
+    false,
+  );
+  appState.selectSession("chn_whatsapp", "D:\\Operon");
+  assert.equal(
+    shouldShowProjectBranchBar(appState.getSnapshot(), SAMPLE_SESSIONS[3], false),
+    false,
+  );
+
+  appState.resetForTests();
+});
+
+test("Research mode never shows Project + Branch across any frontend surface", () => {
+  for (const host of ["desktop", "mobile", "vscode", "chrome"] as const) {
+    appState.resetForTests();
+    appState.initHostDefaults(host);
+    appState.setActiveWorkspaceDir("D:\\Operon");
+    appState.setActiveMode("research");
+
+    const model = buildInputDisplayModel(
+      appState.getSnapshot(),
+      SAMPLE_SESSIONS,
+      makeLocalState(),
+    );
+    assert.equal(model.showProjectBranchBar, false);
+    assert.equal(model.resolvedWorkspaceDir, null);
+    assert.equal(model.placeholderText, "Ask anything to research...");
+  }
+
+  // VS Code and Chrome in Work mode with a project workspace show the bar before 1st message.
+  for (const host of ["vscode", "chrome"] as const) {
+    appState.resetForTests();
+    appState.initHostDefaults(host);
+    appState.setActiveWorkspaceDir("D:\\Operon");
+    const model = buildInputDisplayModel(
+      appState.getSnapshot(),
+      SAMPLE_SESSIONS,
+      makeLocalState(),
+    );
+    assert.equal(model.showProjectBranchBar, true);
+    assert.equal(model.projectName, "Operon");
+  }
+
+  appState.resetForTests();
+});
+
+test("computeTextareaAutoHeight grows up to 6.5 lines before enabling scroll", () => {
+  const single = computeTextareaAutoHeight(22, 22, 6.5, 22);
+  assert.equal(single.heightPx, 22);
+  assert.equal(single.shouldScroll, false);
+
+  const fourLines = computeTextareaAutoHeight(88, 22, 6.5, 22);
+  assert.equal(fourLines.heightPx, 88);
+  assert.equal(fourLines.shouldScroll, false);
+
+  const sixHalfLines = computeTextareaAutoHeight(143, 22, 6.5, 22);
+  assert.equal(sixHalfLines.heightPx, 143);
+  assert.equal(sixHalfLines.shouldScroll, false);
+
+  const tenLines = computeTextareaAutoHeight(220, 22, 6.5, 22);
+  assert.equal(tenLines.heightPx, 143);
+  assert.equal(tenLines.shouldScroll, true);
+});
+
+test("computeContextUsageMetrics calculates ring fill, warnings, and detailed tooltip", () => {
+  const empty = computeContextUsageMetrics(0, 200000, 0.95);
+  assert.equal(empty.percent, 0);
+  assert.equal(empty.isWarning, false);
+  assert.equal(empty.isCritical, false);
+  assert.equal(empty.strokeDashoffset, Number(empty.strokeDasharray));
+  assert.ok(empty.tooltipText.includes("0 / 200,000 tokens (0%)"));
+  assert.ok(empty.tooltipText.includes("Auto-compacts at 95%"));
+
+  const half = computeContextUsageMetrics(100000, 200000, 0.95);
+  assert.equal(half.percent, 50);
+  assert.ok(Math.abs(half.strokeDashoffset - Number(half.strokeDasharray) / 2) < 0.01);
+
+  const warn = computeContextUsageMetrics(170000, 200000, 0.95);
+  assert.equal(warn.isWarning, true);
+  assert.equal(warn.isCritical, false);
+
+  const critical = computeContextUsageMetrics(192000, 200000, 0.95);
+  assert.equal(critical.isWarning, false);
+  assert.equal(critical.isCritical, true);
+
+  const clamped = computeContextUsageMetrics(250000, 200000, 0.95);
+  assert.equal(clamped.percent, 100);
+  assert.equal(clamped.strokeDashoffset, 0);
+});
+
+test("computeInputPopoverCoordinates clamps cleanly across wide Desktop and narrow Chrome/Mobile viewports", () => {
+  // Docked footer model selector on wide Desktop opens cleanly above anchor.
+  const desktopModel = computeInputPopoverCoordinates(
+    { left: 900, right: 1080, top: 740, bottom: 766 },
+    { width: 268, height: 240 },
+    { width: 1280, height: 800 },
+    "end",
+    true,
+  );
+  assert.equal(desktopModel.placement, "top");
+  assert.equal(desktopModel.left, 812);
+  assert.equal(desktopModel.top, 492);
+
+  // Narrow 320px Chrome side panel keeps popover inside [8, 320 - 268 - 8].
+  const narrowChrome = computeInputPopoverCoordinates(
+    { left: 40, right: 310, top: 520, bottom: 546 },
+    { width: 268, height: 220 },
+    { width: 320, height: 600 },
+    "end",
+    true,
+  );
+  assert.ok(narrowChrome.left >= 8);
+  assert.ok(narrowChrome.left + 268 <= 312);
+  assert.equal(narrowChrome.placement, "top");
+
+  // Top-anchored popover near top edge flips below cleanly.
+  const flippedBelow = computeInputPopoverCoordinates(
+    { left: 20, right: 120, top: 24, bottom: 50 },
+    { width: 220, height: 180 },
+    { width: 400, height: 600 },
+    "start",
+    true,
+  );
+  assert.equal(flippedBelow.placement, "bottom");
+  assert.equal(flippedBelow.top, 58);
+});
+
+test("provider icon mapping, formatting helpers, and appState toggles behave deterministically", () => {
+  assert.equal(resolveProviderIconClass("gemini"), "icon-provider-google");
+  assert.equal(resolveProviderIconClass("Anthropic"), "icon-provider-anthropic");
+  assert.equal(resolveProviderIconClass("openai"), "icon-provider-openai");
+  assert.equal(resolveProviderIconClass("unknown-x"), "icon-provider-custom");
+
+  assert.equal(formatReasoningLabel("high"), "High");
+  assert.equal(formatReasoningLabel("off"), "Off");
+  assert.equal(formatFileSize(512), "512 B");
+  assert.equal(formatFileSize(2048), "2.0 KB");
+  assert.equal(formatFileSize(3 * 1024 * 1024), "3.0 MB");
+
+  appState.resetForTests();
+  assert.equal(appState.getAutoApprove(), false);
+  assert.equal(appState.toggleAutoApprove(), true);
+  assert.equal(appState.getAutoApprove(), true);
+
+  appState.setSelectedModel("work", {
+    provider: "anthropic",
+    model: "claude-sonnet-5-5",
+    modelLabel: "Sonnet 5.5",
+    reasoning: "low",
+    contextWindowLimit: 200000,
+  });
+  assert.equal(appState.getSelectedModel("work").modelLabel, "Sonnet 5.5");
+  assert.equal(appState.getSelectedModel("work").reasoning, "low");
+
+  appState.setActiveMode("work");
+  const lowReasoningModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState(),
+  );
+  assert.equal(lowReasoningModel.showReasoningLabel, true);
+  assert.equal(lowReasoningModel.reasoningLabel, "Low");
+
+  // When reasoning effort is "off", hide the label beside the model name.
+  appState.setSelectedModel("work", {
+    provider: "anthropic",
+    model: "claude-sonnet-5-5",
+    modelLabel: "Sonnet 5.5",
+    reasoning: "off",
+    contextWindowLimit: 200000,
+  });
+  const offReasoningModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState(),
+  );
+  assert.equal(offReasoningModel.showReasoningLabel, false);
+  assert.equal(offReasoningModel.reasoningLabel, "");
+  appState.resetForTests();
+});
+
+test("Input IPC wrappers integrate with mockTransport for providers, branches, send streaming, and cancel", async () => {
+  const client = new RpcClient(createMockTransport("desktop"));
+  resetRpcForTests(client);
+
+  const sessionEvents: SessionEventNotification[] = [];
+  const storageEvents: StorageChangedNotification[] = [];
+  const unsubSession = client.onNotification<SessionEventNotification>(
+    "session.event",
+    (evt) => sessionEvents.push(evt),
+  );
+  const unsubStorage = client.onNotification<StorageChangedNotification>(
+    "storage.changed",
+    (evt) => storageEvents.push(evt),
+  );
+
+  try {
+    // 1. Provider catalog
+    const catalog = await listProvidersIpc();
+    assert.ok(catalog.providers.length >= 3);
+    assert.equal(catalog.defaults.work_provider, "gemini");
+
+    // 2. Git branch listing & checkout
+    const branches = await listWorkspaceBranchesIpc("D:\\Operon");
+    assert.equal(branches.current_branch, "main");
+    assert.ok(branches.branches.includes("feat/input-panel"));
+    const checkedOut = await checkoutWorkspaceBranchIpc("D:\\Operon", "feat/input-panel");
+    assert.equal(checkedOut.current_branch, "feat/input-panel");
+
+    // 3. Create fresh Work project session (0 messages before 1st prompt)
+    const created = await createSessionIpc("work", "D:\\Operon");
+    assert.equal(created.message_count, 0);
+    const initialBundle = await getSessionContextIpc(created.id);
+    assert.equal(initialBundle.messages.length, 0);
+    assert.equal(initialBundle.context?.last_input_tokens, 0);
+
+    // 4. Send 1st user message and await simulated streaming completion
+    const sendRes = await sendSessionMessageIpc({
+      session_id: created.id,
+      text: "Verify input panel streaming flow",
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+      reasoning_effort: "high",
+      auto_approve: true,
+    });
+    assert.equal(sendRes.accepted, true);
+
+    await new Promise((resolve) => setTimeout(resolve, 230));
+
+    const updatedBundle = await getSessionContextIpc(created.id);
+    assert.ok(updatedBundle.messages.length >= 2);
+    assert.ok((updatedBundle.context?.last_input_tokens ?? 0) > 0);
+    assert.ok(sessionEvents.some((e) => e.session_id === created.id && e.event.type === "TextDelta"));
+    assert.ok(sessionEvents.some((e) => e.session_id === created.id && e.event.type === "Done"));
+    assert.ok(storageEvents.some((s) => s.scopes.includes("session")));
+
+    // 5. Mid-stream cancel emits Cancelled + Done cleanly
+    await sendSessionMessageIpc({
+      session_id: created.id,
+      text: "Cancel me mid-stream",
+    });
+    await cancelSessionTurnIpc(created.id);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(sessionEvents.some((e) => e.session_id === created.id && e.event.type === "Cancelled"));
+  } finally {
+    unsubSession();
+    unsubStorage();
+    resetRpcForTests(null);
+  }
+});

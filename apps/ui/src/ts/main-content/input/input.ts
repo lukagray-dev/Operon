@@ -1,0 +1,724 @@
+/**
+ * Cross-Surface Main Content Input Panel Controller (`apps/ui/src/ts/main-content/input/input.ts`).
+ *
+ * Mounts `#main-workspace-stage` and `#main-input-region` across Desktop, Mobile,
+ * VS Code, and Chrome:
+ * - Always docked at the bottom of `#content-pane` below `#main-messages-area`.
+ * - Shows the Project & Git Branch header wrapper strictly in `work` mode with a
+ *   project `workspace_dir` before the 1st user message (never in `research` mode).
+ * - Auto-grows `#prompt-textarea` up to ~6.5 visible lines before scrolling.
+ * - Renders footer controls: `[auto-approve]`, `[context ring + hover tooltip]`,
+ *   and `[provider icon] Model Name Level v`.
+ * - Dispatches `session.create` / `session.send` / `session.cancel` via `getRpc()`.
+ */
+
+import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
+import { sidebarState } from "../../left-sidebar/state.js";
+import { getRpc } from "../../shared/rpc.js";
+import { appState } from "../../shared/state.js";
+import type {
+  HostKind,
+  ReasoningEffort,
+  SessionEventNotification,
+  SessionMode,
+  SessionSendAttachment,
+  StorageChangedNotification,
+} from "../../shared/types.js";
+import {
+  cancelSessionTurnIpc,
+  checkoutWorkspaceBranchIpc,
+  createSessionIpc,
+  getSessionContextIpc,
+  listProvidersIpc,
+  listWorkspaceBranchesIpc,
+  moveSessionIpc,
+  sendSessionMessageIpc,
+} from "./ipc.js";
+import {
+  dismissInputPopovers,
+  handleInputPopoverKeydown,
+  toggleInputPopover,
+  type InputPopoverCallbacks,
+} from "./menu.js";
+import {
+  buildInputDisplayModel,
+  computeTextareaAutoHeight,
+  formatFileSize,
+} from "./state.js";
+import type { InputAttachmentDraft, InputDisplayModel, InputLocalState } from "./types.js";
+
+const MAX_TEXTAREA_LINES = 6.5;
+
+const localState: InputLocalState = {
+  draftText: "",
+  attachments: [],
+  draftHasUserMessage: false,
+  isVoiceListening: false,
+  usedInputTokens: 0,
+  contextWindowLimit: 200000,
+  compactionThresholdRatio: 0.95,
+  availableBranches: ["main"],
+  providers: [],
+};
+
+let lastLoadedContextSessionId: string | null = null;
+let lastLoadedBranchWorkspace: string | null = null;
+let attachmentSeq = 1;
+let currentModel: InputDisplayModel | null = null;
+
+function getDisplayModel(): InputDisplayModel {
+  currentModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    sidebarState.getSessions(),
+    localState,
+  );
+  return currentModel;
+}
+
+function resizeTextarea(textarea: HTMLTextAreaElement): void {
+  textarea.style.height = "auto";
+  const computed = window.getComputedStyle(textarea);
+  const lineHeight = Number.parseFloat(computed.lineHeight) || 22;
+  const minHeight = Math.ceil(lineHeight);
+  const metrics = computeTextareaAutoHeight(
+    textarea.scrollHeight,
+    lineHeight,
+    MAX_TEXTAREA_LINES,
+    minHeight,
+  );
+  textarea.style.height = `${metrics.heightPx}px`;
+  textarea.style.overflowY = metrics.shouldScroll ? "auto" : "hidden";
+}
+
+function renderAttachments(): void {
+  const container = document.getElementById("input-attachments");
+  if (!container) {
+    return;
+  }
+
+  container.textContent = "";
+  if (localState.attachments.length === 0) {
+    container.hidden = true;
+    return;
+  }
+
+  container.hidden = false;
+  for (const item of localState.attachments) {
+    const chip = document.createElement("div");
+    chip.className = "input-attachment-chip";
+
+    const icon = document.createElement("span");
+    icon.className = `ui-icon ${item.isImage ? "icon-input-image" : "icon-input-file"}`;
+    icon.setAttribute("aria-hidden", "true");
+    chip.appendChild(icon);
+
+    const name = document.createElement("span");
+    name.className = "input-attachment-name";
+    name.textContent = item.filename;
+    chip.appendChild(name);
+
+    const size = document.createElement("span");
+    size.className = "input-attachment-size";
+    size.textContent = formatFileSize(item.sizeBytes);
+    chip.appendChild(size);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "input-attachment-remove";
+    removeBtn.setAttribute("aria-label", `Remove ${item.filename}`);
+    removeBtn.setAttribute("data-tooltip", "Remove attachment");
+
+    const closeIcon = document.createElement("span");
+    closeIcon.className = "ui-icon icon-input-x";
+    closeIcon.setAttribute("aria-hidden", "true");
+    removeBtn.appendChild(closeIcon);
+
+    removeBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      localState.attachments = localState.attachments.filter((a) => a.id !== item.id);
+      renderAttachments();
+      renderInputPanel();
+    });
+
+    chip.appendChild(removeBtn);
+    container.appendChild(chip);
+  }
+}
+
+function renderInputPanel(): void {
+  const model = getDisplayModel();
+
+  const shell = document.getElementById("input-shell");
+  const contextBar = document.getElementById("input-context-bar");
+  const projectLabel = document.getElementById("input-project-label");
+  const branchLabel = document.getElementById("input-branch-label");
+  if (shell && contextBar) {
+    shell.classList.toggle("has-context-bar", model.showProjectBranchBar);
+    contextBar.hidden = !model.showProjectBranchBar;
+    if (projectLabel) {
+      projectLabel.textContent = model.projectName;
+    }
+    if (branchLabel) {
+      branchLabel.textContent = model.branchName;
+    }
+  }
+
+  const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+  if (textarea) {
+    textarea.placeholder = model.placeholderText;
+    if (textarea.value !== localState.draftText) {
+      textarea.value = localState.draftText;
+    }
+    resizeTextarea(textarea);
+  }
+
+  const voiceBtn = document.getElementById("btn-input-voice");
+  const voiceIcon = document.getElementById("icon-input-voice");
+  if (voiceBtn && voiceIcon) {
+    voiceBtn.classList.toggle("is-listening", model.isVoiceListening);
+    voiceBtn.setAttribute("aria-pressed", String(model.isVoiceListening));
+    voiceBtn.setAttribute(
+      "data-tooltip",
+      model.isVoiceListening ? "Stop voice input" : "Voice input",
+    );
+    voiceIcon.classList.toggle("is-listening", model.isVoiceListening);
+  }
+
+  const sendBtn = document.getElementById("btn-input-send") as HTMLButtonElement | null;
+  const sendIcon = document.getElementById("icon-input-send");
+  if (sendBtn && sendIcon) {
+    sendBtn.disabled = !model.canSubmit;
+    sendBtn.classList.toggle("is-streaming", model.isStreaming);
+    sendBtn.classList.toggle("is-ready", model.canSubmit && !model.isStreaming);
+    sendBtn.setAttribute(
+      "aria-label",
+      model.isStreaming ? "Stop response" : "Send message",
+    );
+    sendBtn.setAttribute(
+      "data-tooltip",
+      model.isStreaming ? "Stop generation" : "Send message (Enter)",
+    );
+    sendIcon.classList.toggle("icon-input-stop", model.isStreaming);
+    sendIcon.classList.toggle("icon-input-send", !model.isStreaming);
+  }
+
+  const autoApproveBtn = document.getElementById("btn-input-auto-approve");
+  const autoApproveIcon = document.getElementById("icon-input-auto-approve");
+  if (autoApproveBtn && autoApproveIcon) {
+    autoApproveBtn.classList.toggle("active", model.autoApproveEnabled);
+    autoApproveBtn.setAttribute("aria-pressed", String(model.autoApproveEnabled));
+    autoApproveBtn.setAttribute("data-tooltip", model.autoApproveTooltip);
+    autoApproveBtn.setAttribute("aria-label", model.autoApproveTooltip);
+    autoApproveIcon.classList.toggle("icon-input-auto-approve-on", model.autoApproveEnabled);
+    autoApproveIcon.classList.toggle("icon-input-auto-approve-off", !model.autoApproveEnabled);
+  }
+
+  const contextIndicator = document.getElementById("input-context-indicator");
+  const contextProgress = document.getElementById("input-context-ring-progress");
+  if (contextIndicator && contextProgress) {
+    contextIndicator.setAttribute("data-tooltip", model.contextMetrics.tooltipText);
+    contextIndicator.setAttribute("aria-label", model.contextMetrics.tooltipText);
+    contextIndicator.classList.toggle("is-warning", model.contextMetrics.isWarning);
+    contextIndicator.classList.toggle("is-critical", model.contextMetrics.isCritical);
+    contextProgress.setAttribute("stroke-dasharray", model.contextMetrics.strokeDasharray);
+    contextProgress.setAttribute(
+      "stroke-dashoffset",
+      String(model.contextMetrics.strokeDashoffset),
+    );
+  }
+
+  const modelProviderIcon = document.getElementById("input-model-provider-icon");
+  const modelNameEl = document.getElementById("input-model-name");
+  const modelReasoningEl = document.getElementById("input-model-reasoning");
+  if (modelProviderIcon) {
+    modelProviderIcon.className = `input-provider-icon ${model.providerIconClass}`;
+  }
+  if (modelNameEl) {
+    modelNameEl.textContent = model.modelLabel;
+  }
+  if (modelReasoningEl) {
+    modelReasoningEl.hidden = !model.showReasoningLabel;
+    modelReasoningEl.textContent = model.showReasoningLabel ? model.reasoningLabel : "";
+  }
+}
+
+async function syncSessionContext(sessionId: string | null): Promise<void> {
+  if (!sessionId) {
+    lastLoadedContextSessionId = null;
+    localState.draftHasUserMessage = false;
+    localState.usedInputTokens = 0;
+    const selected = appState.getSelectedModel();
+    localState.contextWindowLimit = selected.contextWindowLimit;
+    renderInputPanel();
+    return;
+  }
+
+  if (lastLoadedContextSessionId === sessionId) {
+    return;
+  }
+  lastLoadedContextSessionId = sessionId;
+
+  try {
+    const bundle = await getSessionContextIpc(sessionId);
+    if (appState.getActiveSessionId() !== sessionId) {
+      return;
+    }
+    localState.draftHasUserMessage = bundle.messages.some((m) => m.role === "user");
+    localState.usedInputTokens = bundle.context?.last_input_tokens ?? 0;
+    localState.contextWindowLimit =
+      bundle.context?.context_window_limit ??
+      appState.getSelectedModel(bundle.mode).contextWindowLimit;
+    localState.compactionThresholdRatio =
+      bundle.context?.compaction_threshold_ratio ?? 0.95;
+    renderInputPanel();
+  } catch (err) {
+    console.warn("[InputPanel] Failed to sync session context:", err);
+  }
+}
+
+async function syncWorkspaceBranches(workspaceDir: string | null): Promise<void> {
+  if (!workspaceDir || appState.getActiveMode() !== "work") {
+    lastLoadedBranchWorkspace = null;
+    localState.availableBranches = ["main"];
+    return;
+  }
+  if (lastLoadedBranchWorkspace === workspaceDir) {
+    return;
+  }
+  lastLoadedBranchWorkspace = workspaceDir;
+
+  try {
+    const res = await listWorkspaceBranchesIpc(workspaceDir);
+    if (getDisplayModel().resolvedWorkspaceDir !== workspaceDir) {
+      return;
+    }
+    localState.availableBranches = res.branches;
+    appState.setActiveBranchName(res.current_branch);
+  } catch (err) {
+    console.warn("[InputPanel] Failed to load workspace branches:", err);
+  }
+}
+
+async function loadProviderCatalog(): Promise<void> {
+  try {
+    const result = await listProvidersIpc();
+    localState.providers = result.providers;
+
+    const applyModeDefault = (
+      mode: SessionMode,
+      providerId: string,
+      modelId: string,
+    ): void => {
+      const provider = result.providers.find((p) => p.id === providerId);
+      const entry = provider?.models.find((m) => m.id === modelId);
+      if (entry) {
+        const current = appState.getSelectedModel(mode);
+        appState.setSelectedModel(mode, {
+          provider: providerId,
+          model: entry.id,
+          modelLabel: entry.label,
+          reasoning: current.reasoning,
+          contextWindowLimit: entry.context_window,
+        });
+      }
+    };
+
+    applyModeDefault(
+      "research",
+      result.defaults.research_provider,
+      result.defaults.research_model,
+    );
+    applyModeDefault(
+      "work",
+      result.defaults.work_provider,
+      result.defaults.work_model,
+    );
+    renderInputPanel();
+  } catch (err) {
+    console.warn("[InputPanel] Failed to load provider catalog:", err);
+  }
+}
+
+function readFileAsBase64(file: File): Promise<string | undefined> {
+  if (file.size > 4 * 1024 * 1024) {
+    return Promise.resolve(undefined);
+  }
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : undefined);
+    };
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function addFilesToDraft(files: FileList | File[]): Promise<void> {
+  const list = Array.from(files);
+  for (const file of list) {
+    const dataBase64 = await readFileAsBase64(file);
+    const mimeType = file.type || "application/octet-stream";
+    const draft: InputAttachmentDraft = {
+      id: `att_${attachmentSeq++}`,
+      filename: file.name,
+      mimeType,
+      sizeBytes: file.size,
+      isImage: mimeType.startsWith("image/"),
+      dataBase64,
+    };
+    localState.attachments.push(draft);
+  }
+  renderAttachments();
+  renderInputPanel();
+}
+
+async function submitPrompt(): Promise<void> {
+  const model = getDisplayModel();
+  if (model.isStreaming && appState.getActiveSessionId()) {
+    try {
+      await cancelSessionTurnIpc(appState.getActiveSessionId()!);
+      appState.setActiveStreamingSessionId(null);
+    } catch (err) {
+      console.warn("[InputPanel] Cancel turn failed:", err);
+    }
+    return;
+  }
+
+  const text = localState.draftText.trim();
+  const attachments: SessionSendAttachment[] = localState.attachments.map((item) => ({
+    filename: item.filename,
+    mime_type: item.mimeType,
+    size_bytes: item.sizeBytes,
+    data_base64: item.dataBase64,
+  }));
+
+  if (!text && attachments.length === 0) {
+    return;
+  }
+
+  dismissInputPopovers();
+
+  let sessionId = appState.getActiveSessionId();
+  if (!sessionId) {
+    const mode = appState.getActiveMode();
+    const workspace = mode === "research" ? null : appState.getActiveWorkspaceDir();
+    const created = await createSessionIpc(mode, workspace);
+    sessionId = created.id;
+    lastLoadedContextSessionId = sessionId;
+    appState.selectSession(created.id, created.workspace_dir);
+  }
+
+  localState.draftText = "";
+  localState.attachments = [];
+  localState.draftHasUserMessage = true;
+  localState.isVoiceListening = false;
+  renderAttachments();
+
+  appState.setActiveStreamingSessionId(sessionId);
+  renderInputPanel();
+
+  try {
+    await sendSessionMessageIpc({
+      session_id: sessionId,
+      text,
+      attachments: attachments.length > 0 ? attachments : undefined,
+      provider: model.providerId,
+      model: model.modelId,
+      reasoning_effort: model.reasoningEffort,
+      auto_approve: model.autoApproveEnabled,
+    });
+    await refreshSidebarContent();
+  } catch (err) {
+    console.warn("[InputPanel] Send message failed:", err);
+    appState.setActiveStreamingSessionId(null);
+    renderInputPanel();
+  }
+}
+
+function getPopoverCallbacks(): InputPopoverCallbacks {
+  return {
+    onSelectWorkspace: (workspaceDir: string) => {
+      const activeId = appState.getActiveSessionId();
+      const activeSession = getDisplayModel().activeSession;
+      appState.setActiveWorkspaceDir(workspaceDir);
+      if (
+        activeId &&
+        activeSession &&
+        activeSession.mode === "work" &&
+        activeSession.channel === null &&
+        activeSession.message_count === 0
+      ) {
+        void moveSessionIpc(activeId, workspaceDir)
+          .then(() => refreshSidebarContent())
+          .catch((err) => console.warn("[InputPanel] Move workspace failed:", err));
+      }
+      lastLoadedBranchWorkspace = null;
+      void syncWorkspaceBranches(workspaceDir);
+    },
+    onSelectBranch: (branchName: string) => {
+      const workspaceDir = getDisplayModel().resolvedWorkspaceDir;
+      if (!workspaceDir) {
+        return;
+      }
+      void checkoutWorkspaceBranchIpc(workspaceDir, branchName)
+        .then((res) => {
+          appState.setActiveBranchName(res.current_branch);
+        })
+        .catch((err) => {
+          console.warn("[InputPanel] Branch checkout failed:", err);
+        });
+    },
+    onTriggerFilePicker: () => {
+      const picker = document.getElementById("input-file-picker") as HTMLInputElement | null;
+      picker?.click();
+    },
+    onInsertPrefix: (prefix: "@" | "/") => {
+      const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+      if (!textarea) {
+        return;
+      }
+      const needsSpace =
+        localState.draftText.length > 0 && !/\s$/.test(localState.draftText);
+      localState.draftText = `${localState.draftText}${needsSpace ? " " : ""}${prefix}`;
+      textarea.value = localState.draftText;
+      textarea.focus();
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+      renderInputPanel();
+    },
+    onSelectModel: (
+      providerId: string,
+      modelId: string,
+      modelLabel: string,
+      contextWindowLimit: number,
+    ) => {
+      const mode = appState.getActiveMode();
+      const current = appState.getSelectedModel(mode);
+      appState.setSelectedModel(mode, {
+        provider: providerId,
+        model: modelId,
+        modelLabel,
+        reasoning: current.reasoning,
+        contextWindowLimit,
+      });
+      if (localState.usedInputTokens === 0) {
+        localState.contextWindowLimit = contextWindowLimit;
+      }
+      renderInputPanel();
+    },
+    onSelectReasoning: (effort: ReasoningEffort) => {
+      const mode = appState.getActiveMode();
+      const current = appState.getSelectedModel(mode);
+      appState.setSelectedModel(mode, {
+        ...current,
+        reasoning: effort,
+      });
+      renderInputPanel();
+    },
+  };
+}
+
+function setupInputControls(host: HostKind): void {
+  const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+  const filePicker = document.getElementById("input-file-picker") as HTMLInputElement | null;
+  const attachBtn = document.getElementById("btn-input-attach");
+  const projectBtn = document.getElementById("btn-input-project");
+  const branchBtn = document.getElementById("btn-input-branch");
+  const voiceBtn = document.getElementById("btn-input-voice");
+  const sendBtn = document.getElementById("btn-input-send");
+  const autoApproveBtn = document.getElementById("btn-input-auto-approve");
+  const modelBtn = document.getElementById("btn-input-model");
+  const inputPill = document.getElementById("input-pill");
+
+  textarea?.addEventListener("input", () => {
+    localState.draftText = textarea.value;
+    renderInputPanel();
+  });
+
+  textarea?.addEventListener("keydown", (event: KeyboardEvent) => {
+    // On desktop/VS Code/Chrome, Enter submits unless Shift is held (or IME composing).
+    if (
+      host !== "mobile" &&
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.isComposing
+    ) {
+      event.preventDefault();
+      void submitPrompt();
+    }
+  });
+
+  textarea?.addEventListener("paste", (event: ClipboardEvent) => {
+    const files = event.clipboardData?.files;
+    if (files && files.length > 0) {
+      event.preventDefault();
+      void addFilesToDraft(files);
+    }
+  });
+
+  inputPill?.addEventListener("click", (event) => {
+    if (event.target === inputPill) {
+      textarea?.focus();
+    }
+  });
+
+  filePicker?.addEventListener("change", () => {
+    if (filePicker.files && filePicker.files.length > 0) {
+      void addFilesToDraft(filePicker.files);
+      filePicker.value = "";
+    }
+  });
+
+  attachBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const model = getDisplayModel();
+    toggleInputPopover(
+      "attach",
+      attachBtn,
+      model,
+      localState.availableBranches,
+      localState.providers,
+      getPopoverCallbacks(),
+    );
+  });
+
+  projectBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const model = getDisplayModel();
+    toggleInputPopover(
+      "project",
+      projectBtn,
+      model,
+      localState.availableBranches,
+      localState.providers,
+      getPopoverCallbacks(),
+    );
+  });
+
+  branchBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const model = getDisplayModel();
+    toggleInputPopover(
+      "branch",
+      branchBtn,
+      model,
+      localState.availableBranches,
+      localState.providers,
+      getPopoverCallbacks(),
+    );
+  });
+
+  voiceBtn?.addEventListener("click", () => {
+    localState.isVoiceListening = !localState.isVoiceListening;
+    renderInputPanel();
+  });
+
+  sendBtn?.addEventListener("click", () => {
+    void submitPrompt();
+  });
+
+  autoApproveBtn?.addEventListener("click", () => {
+    appState.toggleAutoApprove();
+  });
+
+  modelBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const model = getDisplayModel();
+    toggleInputPopover(
+      "model",
+      modelBtn,
+      model,
+      localState.availableBranches,
+      localState.providers,
+      getPopoverCallbacks(),
+    );
+  });
+}
+
+function setupRpcListeners(): void {
+  const rpc = getRpc();
+
+  rpc.onNotification<SessionEventNotification>("session.event", (payload) => {
+    const activeId = appState.getActiveSessionId();
+    if (!activeId || payload.session_id !== activeId) {
+      return;
+    }
+
+    switch (payload.event.type) {
+      case "TokenUsageUpdated":
+        localState.usedInputTokens = payload.event.input_tokens;
+        localState.contextWindowLimit = payload.event.context_window_limit;
+        renderInputPanel();
+        break;
+      case "Done":
+      case "Cancelled":
+      case "Error":
+        if (appState.getActiveStreamingSessionId() === payload.session_id) {
+          appState.setActiveStreamingSessionId(null);
+        }
+        renderInputPanel();
+        break;
+      default:
+        break;
+    }
+  });
+
+  rpc.onNotification<StorageChangedNotification>("storage.changed", (payload) => {
+    if (payload.scopes.includes("session") || payload.scopes.includes("index")) {
+      const activeId = appState.getActiveSessionId();
+      if (activeId) {
+        lastLoadedContextSessionId = null;
+        void syncSessionContext(activeId);
+      }
+    }
+  });
+}
+
+/** Initializes the cross-surface Main Content Input Panel inside `#content-pane`. */
+export function initInputPanel(host: HostKind): void {
+  setupInputControls(host);
+  setupRpcListeners();
+  renderAttachments();
+  renderInputPanel();
+
+  void loadProviderCatalog();
+
+  appState.subscribe((snapshot) => {
+    const activeSession =
+      snapshot.activeSessionId !== null
+        ? sidebarState.getSessions().find((s) => s.id === snapshot.activeSessionId) ?? null
+        : null;
+    if (snapshot.activeSessionId === null) {
+      localState.draftHasUserMessage = false;
+    } else if (activeSession) {
+      localState.draftHasUserMessage = activeSession.message_count > 0;
+    }
+
+    renderInputPanel();
+    void syncSessionContext(snapshot.activeSessionId);
+    void syncWorkspaceBranches(getDisplayModel().resolvedWorkspaceDir);
+  });
+
+  sidebarState.subscribe(() => {
+    renderInputPanel();
+    void syncWorkspaceBranches(getDisplayModel().resolvedWorkspaceDir);
+  });
+
+  window.addEventListener("click", () => {
+    dismissInputPopovers();
+  });
+
+  window.addEventListener("resize", () => {
+    dismissInputPopovers();
+    const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+    if (textarea) {
+      resizeTextarea(textarea);
+    }
+  });
+
+  window.addEventListener("keydown", (event: KeyboardEvent) => {
+    handleInputPopoverKeydown(event);
+  });
+}

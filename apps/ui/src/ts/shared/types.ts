@@ -172,6 +172,14 @@ export interface TodoItem {
   status: "pending" | "in_progress" | "completed";
 }
 
+/** Context window consumption & sliding-compaction state (`docs/SYSTEM-PROMPT-AND-SESSIONS.md`). */
+export interface SessionContextState {
+  context_window_limit: number;
+  last_input_tokens: number;
+  compaction_threshold_ratio: number;
+  active_from_message_index: number;
+}
+
 /** Full session bundle returned by `session.get`. */
 export interface SessionBundle {
   version: 1;
@@ -182,8 +190,11 @@ export interface SessionBundle {
   host: HostKind | null;
   channel: string | null;
   workspace_dir: string | null;
+  provider?: string;
+  model?: string;
   created_at: string;
   updated_at: string;
+  context?: SessionContextState;
   todos?: TodoItem[];
   sources?: SourceEntry[];
   messages: SessionMessage[];
@@ -201,4 +212,94 @@ export type OpenInTarget = "vscode" | "antigravity" | "explorer" | "terminal";
 export interface ShellOpenInParams {
   target: OpenInTarget;
   path: string;
+}
+
+/** Supported reasoning effort levels for model execution. */
+export type ReasoningEffort = "off" | "low" | "medium" | "high";
+
+/** Single model entry returned by `provider.list` / `provider.discover`. */
+export interface ModelCatalogEntry {
+  id: string;
+  label: string;
+  provider: string;
+  context_window: number;
+  supports_vision: boolean;
+  supports_reasoning: boolean;
+}
+
+/** Provider descriptor returned by `provider.list`. */
+export interface ProviderInfo {
+  id: string;
+  label: string;
+  configured: boolean;
+  models: ModelCatalogEntry[];
+}
+
+/** Mode-level default provider/model selections stored in `config/profile.json`. */
+export interface ProviderListDefaults {
+  research_provider: string;
+  research_model: string;
+  work_provider: string;
+  work_model: string;
+}
+
+/** Result returned by `provider.list`. */
+export interface ProviderListResult {
+  providers: ProviderInfo[];
+  defaults: ProviderListDefaults;
+}
+
+/** Result returned by `workspace.branches`. */
+export interface WorkspaceBranchesResult {
+  workspace_dir: string;
+  current_branch: string;
+  branches: string[];
+}
+
+/** Result returned by `workspace.checkout`. */
+export interface WorkspaceCheckoutResult {
+  workspace_dir: string;
+  current_branch: string;
+}
+
+/** Attachment payload sent alongside a user prompt in `session.send`. */
+export interface SessionSendAttachment {
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  data_base64?: string;
+}
+
+/** Parameters accepted by `session.send`. */
+export interface SessionSendParams {
+  session_id: string;
+  text: string;
+  attachments?: SessionSendAttachment[];
+  provider?: string;
+  model?: string;
+  reasoning_effort?: ReasoningEffort;
+  auto_approve?: boolean;
+}
+
+/** Result returned by `session.send`. */
+export interface SessionSendResult {
+  accepted: boolean;
+}
+
+/** Streaming `session.event` union emitted by `operon-bridge` (`docs/RPC-AND-TRANSPORTS.md`). */
+export type SessionEventPayload =
+  | { type: "WorkSpanTick"; span_id: string; duration_ms: number }
+  | { type: "ThinkingDelta"; text: string }
+  | { type: "TextDelta"; text: string }
+  | { type: "WorkSpanClosed"; span_id: string; duration_ms: number }
+  | { type: "TokenUsageUpdated"; input_tokens: number; output_tokens: number; context_window_limit: number }
+  | { type: "TurnComplete" }
+  | { type: "Done" }
+  | { type: "Cancelled" }
+  | { type: "Error"; message: string };
+
+/** Unsolicited `session.event` JSON-RPC 2.0 notification payload. */
+export interface SessionEventNotification {
+  session_id: string;
+  event: SessionEventPayload;
 }

@@ -1,0 +1,70 @@
+/**
+ * Main Content Input Panel JSON-RPC 2.0 adapter (`apps/ui/src/ts/main-content/input/ipc.ts`).
+ *
+ * Routes every backend call through `getRpc()` and reuses session helpers from
+ * `left-sidebar/ipc.ts` so zero duplicate RPC wrappers exist.
+ */
+
+import { getRpc } from "../../shared/rpc.js";
+import type {
+  ProviderListResult,
+  RpcOkResult,
+  SessionBundle,
+  SessionGetResult,
+  SessionSendParams,
+  SessionSendResult,
+  WorkspaceBranchesResult,
+  WorkspaceCheckoutResult,
+} from "../../shared/types.js";
+
+export { createSessionIpc, moveSessionIpc } from "../../left-sidebar/ipc.js";
+
+/** Fetches configured LLM providers, available models, and mode defaults. */
+export async function listProvidersIpc(): Promise<ProviderListResult> {
+  return getRpc().call<ProviderListResult>("provider.list");
+}
+
+/** Loads a session bundle to inspect its active context window token counts. */
+export async function getSessionContextIpc(sessionId: string): Promise<SessionBundle> {
+  const result = await getRpc().call<SessionGetResult>("session.get", {
+    session_id: sessionId,
+  });
+  return result.session;
+}
+
+/** Lists Git branches for a local or remote project `workspaceDir`. */
+export async function listWorkspaceBranchesIpc(
+  workspaceDir: string,
+): Promise<WorkspaceBranchesResult> {
+  return getRpc().call<WorkspaceBranchesResult>("workspace.branches", {
+    workspace_dir: workspaceDir,
+  });
+}
+
+/** Checks out an existing or selected Git branch inside `workspaceDir`. */
+export async function checkoutWorkspaceBranchIpc(
+  workspaceDir: string,
+  branch: string,
+): Promise<WorkspaceCheckoutResult> {
+  return getRpc().call<WorkspaceCheckoutResult>("workspace.checkout", {
+    workspace_dir: workspaceDir,
+    branch,
+  });
+}
+
+/** Dispatches a user prompt (and optional attachments) to the active session. */
+export async function sendSessionMessageIpc(
+  params: SessionSendParams,
+): Promise<SessionSendResult> {
+  return getRpc().call<SessionSendResult>(
+    "session.send",
+    params as unknown as Record<string, unknown>,
+  );
+}
+
+/** Cancels an in-flight turn on the active session. */
+export async function cancelSessionTurnIpc(sessionId: string): Promise<void> {
+  await getRpc().call<RpcOkResult>("session.cancel", {
+    session_id: sessionId,
+  });
+}

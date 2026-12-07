@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="./css/titlebar/menu.css" />
     <link rel="stylesheet" href="./css/left-sidebar/sidebar.css" />
     <link rel="stylesheet" href="./css/main-content/topbar/topbar.css" />
+    <link rel="stylesheet" href="./css/main-content/input/input.css" />
     <link rel="stylesheet" href="./css/app.css" />
   </head>
   <body>
@@ -605,6 +606,158 @@
               </button>
             </div>
           </header>
+
+          <!-- Central Workspace Stage (Scrollable Message Area + Bottom-Docked Input Panel) -->
+          <div id="main-workspace-stage" class="main-workspace-stage">
+            <div id="main-messages-area" class="main-messages-area"></div>
+
+            <div id="main-input-region" class="main-input-region" aria-label="Prompt input region">
+              <div id="input-shell" class="input-shell">
+                <!-- Project & Git Branch Header Strip (Work Mode + Workspace before 1st user message) -->
+                <div id="input-context-bar" class="input-context-bar" hidden>
+                  <button
+                    id="btn-input-project"
+                    class="input-context-chip"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    title="Switch active project"
+                  >
+                    <span class="ui-icon icon-input-folder" aria-hidden="true"></span>
+                    <span id="input-project-label" class="input-context-chip-label"></span>
+                    <span class="ui-icon icon-input-chevron-down input-context-chip-chevron" aria-hidden="true"></span>
+                  </button>
+
+                  <button
+                    id="btn-input-branch"
+                    class="input-context-chip"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    title="Switch Git branch"
+                  >
+                    <span class="ui-icon icon-input-branch" aria-hidden="true"></span>
+                    <span id="input-branch-label" class="input-context-chip-label">main</span>
+                    <span class="ui-icon icon-input-chevron-down input-context-chip-chevron" aria-hidden="true"></span>
+                  </button>
+                </div>
+
+                <!-- Rounded Liquid Glass Prompt Pill -->
+                <div id="input-pill" class="input-pill">
+                  <div id="input-attachments" class="input-attachments" hidden></div>
+
+                  <div class="input-main-row">
+                    <button
+                      id="btn-input-attach"
+                      class="input-icon-btn"
+                      type="button"
+                      title="Attach files or add context"
+                      aria-label="Attach files or add context"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                    >
+                      <span class="ui-icon icon-input-attach" aria-hidden="true"></span>
+                    </button>
+
+                    <textarea
+                      id="prompt-textarea"
+                      class="prompt-textarea"
+                      rows="1"
+                      placeholder="Ask anything to research..."
+                      aria-label="Prompt input"
+                      spellcheck="true"
+                    ></textarea>
+
+                    <div class="input-trailing-actions">
+                      <button
+                        id="btn-input-voice"
+                        class="input-icon-btn"
+                        type="button"
+                        title="Voice input"
+                        aria-label="Voice input"
+                        aria-pressed="false"
+                      >
+                        <span id="icon-input-voice" class="ui-icon icon-input-voice" aria-hidden="true"></span>
+                      </button>
+
+                      <button
+                        id="btn-input-send"
+                        class="input-send-btn"
+                        type="button"
+                        title="Send message (Enter)"
+                        aria-label="Send message"
+                        disabled
+                      >
+                        <span id="icon-input-send" class="ui-icon icon-input-send" aria-hidden="true"></span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Footer Controls: Disclaimer (left) + [auto-approve] [context ring] [provider icon] Model Name [Level] v (right) -->
+              <div id="input-footer" class="input-footer">
+                <span id="input-disclaimer" class="input-disclaimer">Operon uses AI models and can make mistakes.</span>
+
+                <div class="input-footer-controls">
+                  <button
+                    id="btn-input-auto-approve"
+                    class="input-footer-icon-btn"
+                    type="button"
+                    title="Auto-approve: Off (Ask before sensitive tools)"
+                    aria-label="Auto-approve: Off (Ask before sensitive tools)"
+                    aria-pressed="false"
+                  >
+                    <span id="icon-input-auto-approve" class="ui-icon icon-input-auto-approve-off" aria-hidden="true"></span>
+                  </button>
+
+                  <div
+                    id="input-context-indicator"
+                    class="input-context-indicator"
+                    role="status"
+                    tabindex="0"
+                    data-tooltip="Context window: 0 / 1,000,000 tokens (0%) · Auto-compacts at 95%"
+                    aria-label="Context window usage"
+                  >
+                    <svg class="context-ring-svg" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle class="context-ring-track" cx="12" cy="12" r="9" />
+                      <circle
+                        id="input-context-ring-progress"
+                        class="context-ring-progress"
+                        cx="12"
+                        cy="12"
+                        r="9"
+                        stroke-dasharray="56.549"
+                        stroke-dashoffset="56.549"
+                      />
+                    </svg>
+                  </div>
+
+                  <button
+                    id="btn-input-model"
+                    class="input-model-btn"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    title="Select model and reasoning effort"
+                  >
+                    <span id="input-model-provider-icon" class="input-provider-icon icon-provider-google" aria-hidden="true"></span>
+                    <span id="input-model-name" class="input-model-name">Gemini 2.5 Pro</span>
+                    <span id="input-model-reasoning" class="input-model-reasoning">Medium</span>
+                    <span class="ui-icon icon-input-chevron-down input-model-chevron" aria-hidden="true"></span>
+                  </button>
+                </div>
+              </div>
+
+              <input
+                id="input-file-picker"
+                type="file"
+                multiple
+                accept="image/*,video/*,.pdf,.txt,.md,.json,.rs,.ts,.js,.py"
+                hidden
+              />
+            </div>
+          </div>
         </section>
       </main>
     </div>

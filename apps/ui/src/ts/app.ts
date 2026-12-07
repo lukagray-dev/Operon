@@ -8,6 +8,7 @@
  */
 
 import { initLeftSidebar } from "./left-sidebar/sidebar.js";
+import { initInputPanel } from "./main-content/input/input.js";
 import { initTopbar } from "./main-content/topbar/topbar.js";
 import { applyHostAttribute, detectHost, readBrowserEnvironment } from "./shared/host.js";
 import { initRpc } from "./shared/rpc.js";
@@ -23,6 +24,7 @@ function bootstrap(): void {
   initTitlebar(host);
   initLeftSidebar(host);
   initTopbar(host);
+  initInputPanel(host);
   initTooltips();
 }
 
