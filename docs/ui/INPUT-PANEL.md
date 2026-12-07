@@ -62,13 +62,13 @@ All four surfaces render the exact same [index.html](../../apps/ui/src/index.htm
 Split across the bottom row directly beneath `#input-shell` (wrapping the disclaimer cleanly below on narrow `mobile` / `chrome` side-panel widths):
 
 1. **Disclaimer (`#input-disclaimer`):** Displays `Operon uses AI models and can make mistakes.` aligned on the left.
-2. **Auto-Approve Toggle (`#btn-input-auto-approve`):** `30px × 30px` button toggling `appState.autoApprove` (`auto-approve-disabled.svg` ↔ `auto-approve-enabled.svg`) with dynamic hover tooltip (`Auto-approve: Off` / `On`).
+2. **Auto-Approve Toggle (`#btn-input-auto-approve`):** `26px × 24px` button (`16px` icon) toggling `appState.autoApprove` (`auto-approve-disabled.svg` ↔ `auto-approve-enabled.svg`) with dynamic hover tooltip (`Auto-approve: Off` / `On`).
 3. **Context Window Indicator (`#input-context-indicator`):**
-   * `30px × 30px` container hosting an inline `18px × 18px` (`24×24` viewBox) SVG progress ring (`r = 9`, circumference `56.549`) rotated `-90deg` so it fills clockwise proportionally to `usedTokens / limitTokens` (`computeContextUsageMetrics`).
+   * `26px × 24px` container hosting an inline `18px × 18px` (`24×24` viewBox) SVG progress ring (`r = 9`, circumference `56.549`) rotated `-90deg` so it fills clockwise proportionally to `usedTokens / limitTokens` (`computeContextUsageMetrics`).
    * Highlights warning state at `>= 80%` and semantic danger (`--danger-base`) at `>= 95%` (matching the sliding-window compaction threshold in [SYSTEM-PROMPT-AND-SESSIONS.md](../SYSTEM-PROMPT-AND-SESSIONS.md)).
    * Hovering displays exact usage in Operon's Liquid Glass tooltip (`Context window: <used> / <limit> tokens (<percent>%) · Auto-compacts at 95%`).
 4. **Model & Reasoning Selector (`#btn-input-model`):**
-   * `30px`-tall pill displaying `[provider icon] <Model Name> [<Reasoning Level>] ⌄` (using `background-image` for full-color brand SVGs such as `provider-google.svg`, and `mask-image` for `currentColor` SVGs such as `provider-openrouter.svg`, `provider-groq.svg`, `provider-custom.svg`). When reasoning effort is `"off"`, the reasoning text is omitted (`showReasoningLabel: false`).
+   * `24px`-tall compact pill displaying `[provider icon] <Model Name> [<Reasoning Level>] ⌄` (`16px` provider icon, `13px` label, using `background-image` for full-color brand SVGs such as `provider-google.svg`, and `mask-image` for `currentColor` SVGs such as `provider-openrouter.svg`, `provider-groq.svg`, `provider-custom.svg`). When reasoning effort is `"off"`, the reasoning text is omitted (`showReasoningLabel: false`).
    * Opens a Liquid Glass popover with a 4-option segmented Reasoning Effort selector (`Off`, `Low`, `Medium`, `High`) and grouped providers/models populated from `provider.list`.
 
 ---
