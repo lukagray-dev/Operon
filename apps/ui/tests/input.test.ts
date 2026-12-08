@@ -48,7 +48,7 @@ function makeLocalState(overrides: Partial<InputLocalState> = {}): InputLocalSta
     draftHasUserMessage: false,
     isVoiceListening: false,
     usedInputTokens: 0,
-    contextWindowLimit: 200000,
+    contextWindowLimit: 0,
     compactionThresholdRatio: 0.95,
     availableBranches: ["main", "feat/input-panel"],
     providers: [],
@@ -142,14 +142,44 @@ test("shouldShowProjectBranchBar & buildInputDisplayModel enforce pre-first-mess
   appState.setActiveBranchName("feat/input-panel");
 
   // 1. Draft new Work session with active workspace -> shows Project + Branch.
+  // Before any model is configured/selected, fallback label & unavailable context show cleanly.
+  const unconfiguredDraftModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState({ draftText: "Audit input CSS" }),
+  );
+  assert.equal(unconfiguredDraftModel.showProjectBranchBar, true);
+  assert.equal(unconfiguredDraftModel.projectName, "Operon");
+  assert.equal(unconfiguredDraftModel.branchName, "feat/input-panel");
+  assert.equal(unconfiguredDraftModel.hasSelectedModel, false);
+  assert.equal(unconfiguredDraftModel.modelLabel, "Select model");
+  assert.equal(unconfiguredDraftModel.providerIconClass, "");
+  assert.equal(unconfiguredDraftModel.showReasoningLabel, false);
+  assert.equal(unconfiguredDraftModel.contextMetrics.isConfigured, false);
+  assert.equal(unconfiguredDraftModel.contextMetrics.limitTokens, 0);
+  assert.equal(
+    unconfiguredDraftModel.contextMetrics.tooltipText,
+    "Context window: Unavailable (no model selected)",
+  );
+  assert.equal(unconfiguredDraftModel.canSubmit, false);
+
+  // Once a concrete model is selected, submit becomes enabled and real limit shows.
+  appState.setSelectedModel("work", {
+    provider: "anthropic",
+    model: "claude-sonnet-5-5",
+    modelLabel: "Sonnet 5.5",
+    reasoning: "high",
+    contextWindowLimit: 200000,
+  });
   const draftModel = buildInputDisplayModel(
     appState.getSnapshot(),
     SAMPLE_SESSIONS,
     makeLocalState({ draftText: "Audit input CSS" }),
   );
-  assert.equal(draftModel.showProjectBranchBar, true);
-  assert.equal(draftModel.projectName, "Operon");
-  assert.equal(draftModel.branchName, "feat/input-panel");
+  assert.equal(draftModel.hasSelectedModel, true);
+  assert.equal(draftModel.modelLabel, "Sonnet 5.5");
+  assert.equal(draftModel.contextMetrics.isConfigured, true);
+  assert.equal(draftModel.contextMetrics.limitTokens, 200000);
   assert.equal(draftModel.canSubmit, true);
 
   // 2. Empty saved project Work session (0 messages) -> still shows Project + Branch.
@@ -237,8 +267,26 @@ test("computeTextareaAutoHeight grows up to 6.5 lines before enabling scroll", (
   assert.equal(tenLines.shouldScroll, true);
 });
 
-test("computeContextUsageMetrics calculates ring fill, warnings, and detailed tooltip", () => {
+test("computeContextUsageMetrics calculates ring fill, warnings, unconfigured fallback, and detailed tooltip", () => {
+  const unconfigured = computeContextUsageMetrics(0, 0, 0.95);
+  assert.equal(unconfigured.isConfigured, false);
+  assert.equal(unconfigured.limitTokens, 0);
+  assert.equal(unconfigured.percent, 0);
+  assert.equal(unconfigured.isWarning, false);
+  assert.equal(unconfigured.isCritical, false);
+  assert.equal(unconfigured.strokeDashoffset, Number(unconfigured.strokeDasharray));
+  assert.equal(unconfigured.tooltipText, "Context window: Unavailable (no model selected)");
+
+  const usedWithoutLimit = computeContextUsageMetrics(1250, 0, 0.95);
+  assert.equal(usedWithoutLimit.isConfigured, false);
+  assert.equal(usedWithoutLimit.limitTokens, 0);
+  assert.equal(
+    usedWithoutLimit.tooltipText,
+    "Context window: 1,250 tokens used (limit unavailable)",
+  );
+
   const empty = computeContextUsageMetrics(0, 200000, 0.95);
+  assert.equal(empty.isConfigured, true);
   assert.equal(empty.percent, 0);
   assert.equal(empty.isWarning, false);
   assert.equal(empty.isCritical, false);

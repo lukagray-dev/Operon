@@ -22,6 +22,9 @@ const POPOVER_GAP_PX = 8;
 const CONTEXT_RING_RADIUS = 9;
 const CONTEXT_RING_CIRCUMFERENCE = 2 * Math.PI * CONTEXT_RING_RADIUS;
 
+/** Fallback label shown on `#btn-input-model` when no provider/model is active yet. */
+export const UNSELECTED_MODEL_LABEL = "Select model";
+
 const REASONING_LABELS: Record<ReasoningEffort, string> = {
   off: "Off",
   low: "Low",
@@ -123,28 +126,53 @@ export function shouldShowProjectBranchBar(
 /**
  * Computes exact SVG stroke progress and detailed hover tooltip text for the
  * footer Context Window ring indicator (`r = 9` inside `24x24` viewBox).
+ *
+ * When `limitTokens <= 0` (for example, before any model or session context limit
+ * is configured), returns an empty ring with an explicit unavailable message
+ * instead of fabricating a placeholder token cap.
  */
 export function computeContextUsageMetrics(
   usedTokens: number,
   limitTokens: number,
   compactionThresholdRatio: number = 0.95,
 ): ContextUsageMetrics {
-  const safeLimit = Math.max(1, Math.round(limitTokens));
-  const safeUsed = Math.max(0, Math.round(usedTokens));
+  const safeUsed = Number.isFinite(usedTokens) ? Math.max(0, Math.round(usedTokens)) : 0;
   const safeThreshold = Math.max(0.1, Math.min(1, compactionThresholdRatio));
+  const strokeDasharray = CONTEXT_RING_CIRCUMFERENCE.toFixed(3);
+
+  if (!Number.isFinite(limitTokens) || limitTokens <= 0) {
+    return {
+      isConfigured: false,
+      usedTokens: safeUsed,
+      limitTokens: 0,
+      compactionThresholdRatio: safeThreshold,
+      percent: 0,
+      isWarning: false,
+      isCritical: false,
+      strokeDasharray,
+      strokeDashoffset: Number(strokeDasharray),
+      tooltipText:
+        safeUsed > 0
+          ? `Context window: ${safeUsed.toLocaleString("en-US")} tokens used (limit unavailable)`
+          : "Context window: Unavailable (no model selected)",
+    };
+  }
+
+  const safeLimit = Math.max(1, Math.round(limitTokens));
   const ratio = Math.max(0, Math.min(1, safeUsed / safeLimit));
   const percent = Math.round(ratio * 1000) / 10;
   const strokeDashoffset = Number((CONTEXT_RING_CIRCUMFERENCE * (1 - ratio)).toFixed(3));
   const thresholdPercent = Math.round(safeThreshold * 100);
 
   return {
+    isConfigured: true,
     usedTokens: safeUsed,
     limitTokens: safeLimit,
     compactionThresholdRatio: safeThreshold,
     percent,
     isWarning: ratio >= 0.8 && ratio < safeThreshold,
     isCritical: ratio >= safeThreshold,
-    strokeDasharray: CONTEXT_RING_CIRCUMFERENCE.toFixed(3),
+    strokeDasharray,
     strokeDashoffset,
     tooltipText: `Context window: ${safeUsed.toLocaleString("en-US")} / ${safeLimit.toLocaleString("en-US")} tokens (${percent}%) · Auto-compacts at ${thresholdPercent}%`,
   };
@@ -178,14 +206,23 @@ export function buildInputDisplayModel(
   );
 
   const selectedModel = snapshot.selectedModelByMode[snapshot.activeMode];
+  const hasSelectedModel =
+    selectedModel.provider.trim().length > 0 && selectedModel.model.trim().length > 0;
+  // Session-reported context limits take precedence once active; otherwise use the
+  // currently selected model's limit (or 0 when unconfigured so no fake cap shows).
   const effectiveLimit =
-    local.contextWindowLimit > 0 ? local.contextWindowLimit : selectedModel.contextWindowLimit;
+    local.contextWindowLimit > 0
+      ? local.contextWindowLimit
+      : hasSelectedModel
+        ? selectedModel.contextWindowLimit
+        : 0;
 
   const isStreaming =
     snapshot.activeStreamingSessionId !== null &&
     snapshot.activeStreamingSessionId === snapshot.activeSessionId;
 
   const hasDraftContent = local.draftText.trim().length > 0 || local.attachments.length > 0;
+  const showReasoningLabel = hasSelectedModel && selectedModel.reasoning !== "off";
 
   return {
     hostKind: snapshot.hostKind,
@@ -208,17 +245,19 @@ export function buildInputDisplayModel(
       effectiveLimit,
       local.compactionThresholdRatio,
     ),
+    hasSelectedModel,
     providerId: selectedModel.provider,
-    providerIconClass: resolveProviderIconClass(selectedModel.provider),
+    providerIconClass: hasSelectedModel ? resolveProviderIconClass(selectedModel.provider) : "",
     modelId: selectedModel.model,
-    modelLabel: selectedModel.modelLabel,
+    modelLabel: hasSelectedModel
+      ? selectedModel.modelLabel.trim() || selectedModel.model
+      : UNSELECTED_MODEL_LABEL,
     reasoningEffort: selectedModel.reasoning,
-    reasoningLabel:
-      selectedModel.reasoning === "off" ? "" : formatReasoningLabel(selectedModel.reasoning),
-    showReasoningLabel: selectedModel.reasoning !== "off",
+    reasoningLabel: showReasoningLabel ? formatReasoningLabel(selectedModel.reasoning) : "",
+    showReasoningLabel,
     isVoiceListening: local.isVoiceListening,
     isStreaming,
-    canSubmit: isStreaming || hasDraftContent,
+    canSubmit: isStreaming || (hasDraftContent && hasSelectedModel),
     hasAttachments: local.attachments.length > 0,
   };
 }

@@ -599,27 +599,24 @@ function renderProviderSetupView(
 }
 
 function syncAppStateDefaults(profile: ProfileConfig, providers: ProviderInfo[]): void {
-  const findModelInfo = (provId: string, modelId: string) =>
-    providers.find((p) => p.id === provId)?.models.find((m) => m.id === modelId);
+  const applyModeDefault = (
+    mode: "research" | "work",
+    providerId: string,
+    modelId: string,
+  ): void => {
+    const provider = providers.find((p) => p.id === providerId);
+    const modelInfo = provider?.models.find((m) => m.id === modelId);
+    const hasIds = providerId.trim().length > 0 && modelId.trim().length > 0;
+    appState.setSelectedModel(mode, {
+      provider: hasIds ? providerId : "",
+      model: hasIds ? modelId : "",
+      modelLabel: hasIds ? (modelInfo?.label ?? modelId) : "",
+      reasoning: appState.getSelectedModel(mode).reasoning,
+      // Keep 0 when unknown rather than inventing a hardcoded context limit.
+      contextWindowLimit: hasIds ? (modelInfo?.context_window ?? 0) : 0,
+    });
+  };
 
-  const resModel = findModelInfo(
-    profile.defaults.research_provider,
-    profile.defaults.research_model,
-  );
-  appState.setSelectedModel("research", {
-    provider: profile.defaults.research_provider,
-    model: profile.defaults.research_model,
-    modelLabel: resModel?.label ?? profile.defaults.research_model,
-    reasoning: appState.getSelectedModel("research").reasoning,
-    contextWindowLimit: resModel?.context_window ?? 1000000,
-  });
-
-  const workModel = findModelInfo(profile.defaults.work_provider, profile.defaults.work_model);
-  appState.setSelectedModel("work", {
-    provider: profile.defaults.work_provider,
-    model: profile.defaults.work_model,
-    modelLabel: workModel?.label ?? profile.defaults.work_model,
-    reasoning: appState.getSelectedModel("work").reasoning,
-    contextWindowLimit: workModel?.context_window ?? 200000,
-  });
+  applyModeDefault("research", profile.defaults.research_provider, profile.defaults.research_model);
+  applyModeDefault("work", profile.defaults.work_provider, profile.defaults.work_model);
 }

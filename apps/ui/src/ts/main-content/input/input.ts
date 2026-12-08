@@ -52,7 +52,9 @@ const localState: InputLocalState = {
   draftHasUserMessage: false,
   isVoiceListening: false,
   usedInputTokens: 0,
-  contextWindowLimit: 200000,
+  // Starts at 0 (unconfigured) until a session context bundle or selected model
+  // provides a real token limit.
+  contextWindowLimit: 0,
   compactionThresholdRatio: 0.95,
   availableBranches: ["main"],
   providers: [],
@@ -184,13 +186,18 @@ function renderInputPanel(): void {
   const sendBtn = document.getElementById("btn-input-send") as HTMLButtonElement | null;
   const sendIcon = document.getElementById("icon-input-send");
   if (sendBtn && sendIcon) {
+    const hasDraft = localState.draftText.trim().length > 0 || localState.attachments.length > 0;
     sendBtn.disabled = !model.canSubmit;
     sendBtn.classList.toggle("is-streaming", model.isStreaming);
     sendBtn.classList.toggle("is-ready", model.canSubmit && !model.isStreaming);
     sendBtn.setAttribute("aria-label", model.isStreaming ? "Stop response" : "Send message");
     sendBtn.setAttribute(
       "data-tooltip",
-      model.isStreaming ? "Stop generation" : "Send message (Enter)",
+      model.isStreaming
+        ? "Stop generation"
+        : hasDraft && !model.hasSelectedModel
+          ? "Select a model before sending"
+          : "Send message (Enter)",
     );
     sendIcon.classList.toggle("icon-input-stop", model.isStreaming);
     sendIcon.classList.toggle("icon-input-send", !model.isStreaming);
@@ -212,6 +219,7 @@ function renderInputPanel(): void {
   if (contextIndicator && contextProgress) {
     contextIndicator.setAttribute("data-tooltip", model.contextMetrics.tooltipText);
     contextIndicator.setAttribute("aria-label", model.contextMetrics.tooltipText);
+    contextIndicator.classList.toggle("is-unconfigured", !model.contextMetrics.isConfigured);
     contextIndicator.classList.toggle("is-warning", model.contextMetrics.isWarning);
     contextIndicator.classList.toggle("is-critical", model.contextMetrics.isCritical);
     contextProgress.setAttribute("stroke-dasharray", model.contextMetrics.strokeDasharray);
@@ -221,11 +229,18 @@ function renderInputPanel(): void {
     );
   }
 
+  const modelBtn = document.getElementById("btn-input-model");
   const modelProviderIcon = document.getElementById("input-model-provider-icon");
   const modelNameEl = document.getElementById("input-model-name");
   const modelReasoningEl = document.getElementById("input-model-reasoning");
+  if (modelBtn) {
+    modelBtn.classList.toggle("is-unconfigured", !model.hasSelectedModel);
+  }
   if (modelProviderIcon) {
-    modelProviderIcon.className = `input-provider-icon ${model.providerIconClass}`;
+    modelProviderIcon.hidden = !model.hasSelectedModel;
+    modelProviderIcon.className = model.hasSelectedModel
+      ? `input-provider-icon ${model.providerIconClass}`
+      : "input-provider-icon";
   }
   if (modelNameEl) {
     modelNameEl.textContent = model.modelLabel;
@@ -241,8 +256,8 @@ async function syncSessionContext(sessionId: string | null): Promise<void> {
     lastLoadedContextSessionId = null;
     localState.draftHasUserMessage = false;
     localState.usedInputTokens = 0;
-    const selected = appState.getSelectedModel();
-    localState.contextWindowLimit = selected.contextWindowLimit;
+    // Leave local limit at 0 for drafts so buildInputDisplayModel reads the active mode's model limit.
+    localState.contextWindowLimit = 0;
     renderInputPanel();
     return;
   }
@@ -298,16 +313,32 @@ async function loadProviderCatalog(): Promise<void> {
     localState.providers = result.providers;
 
     const applyModeDefault = (mode: SessionMode, providerId: string, modelId: string): void => {
-      const provider = result.providers.find((p) => p.id === providerId);
-      const entry = provider?.models.find((m) => m.id === modelId);
-      if (entry) {
-        const current = appState.getSelectedModel(mode);
+      const current = appState.getSelectedModel(mode);
+      const defaultProvider = result.providers.find((p) => p.id === providerId && p.configured);
+      const defaultEntry = defaultProvider?.models.find((m) => m.id === modelId);
+      if (defaultEntry) {
         appState.setSelectedModel(mode, {
           provider: providerId,
-          model: entry.id,
-          modelLabel: entry.label,
+          model: defaultEntry.id,
+          modelLabel: defaultEntry.label,
           reasoning: current.reasoning,
-          contextWindowLimit: entry.context_window,
+          contextWindowLimit: defaultEntry.context_window,
+        });
+        return;
+      }
+
+      // Preserve an existing selection only if its provider is still configured with that model.
+      const existingProvider = result.providers.find(
+        (p) => p.id === current.provider && p.configured,
+      );
+      const existingEntry = existingProvider?.models.find((m) => m.id === current.model);
+      if (!existingEntry) {
+        appState.setSelectedModel(mode, {
+          provider: "",
+          model: "",
+          modelLabel: "",
+          reasoning: current.reasoning,
+          contextWindowLimit: 0,
         });
       }
     };
@@ -376,6 +407,22 @@ async function submitPrompt(): Promise<void> {
   }));
 
   if (!text && attachments.length === 0) {
+    return;
+  }
+
+  if (!model.hasSelectedModel) {
+    // Guide the user to pick a configured model rather than sending an empty provider/model ID.
+    const modelBtn = document.getElementById("btn-input-model");
+    if (modelBtn && localState.providers.some((p) => p.configured && p.models.length > 0)) {
+      toggleInputPopover(
+        "model",
+        modelBtn,
+        model,
+        localState.availableBranches,
+        localState.providers,
+        getPopoverCallbacks(),
+      );
+    }
     return;
   }
 

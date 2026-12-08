@@ -496,6 +496,10 @@
   stroke: var(--danger-base);
 }
 
+.input-context-indicator.is-unconfigured .context-ring-track {
+  opacity: 0.45;
+}
+
 /* Model + Reasoning Selector Trigger */
 .input-model-btn {
   height: 24px;
@@ -531,6 +535,10 @@
   background-position: center;
 }
 
+.input-provider-icon[hidden] {
+  display: none;
+}
+
 .input-model-name {
   color: var(--text-primary);
   font-weight: 500;
@@ -538,6 +546,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 210px;
+}
+
+.input-model-btn.is-unconfigured .input-model-name {
+  color: var(--text-secondary);
+  font-weight: 400;
 }
 
 .input-model-reasoning {
@@ -650,6 +663,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.input-popover-empty {
+  padding: 10px 8px;
+  font-family: var(--ui-font);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
 }
 
 .input-popover-group-label {

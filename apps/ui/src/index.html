@@ -844,11 +844,11 @@
 
                   <div
                     id="input-context-indicator"
-                    class="input-context-indicator"
+                    class="input-context-indicator is-unconfigured"
                     role="status"
                     tabindex="0"
-                    data-tooltip="Context window: 0 / 1,000,000 tokens (0%) · Auto-compacts at 95%"
-                    aria-label="Context window usage"
+                    data-tooltip="Context window: Unavailable (no model selected)"
+                    aria-label="Context window: Unavailable (no model selected)"
                   >
                     <svg class="context-ring-svg" viewBox="0 0 24 24" aria-hidden="true">
                       <circle class="context-ring-track" cx="12" cy="12" r="9" />
@@ -866,7 +866,7 @@
 
                   <button
                     id="btn-input-model"
-                    class="input-model-btn"
+                    class="input-model-btn is-unconfigured"
                     type="button"
                     aria-haspopup="menu"
                     aria-expanded="false"
@@ -874,11 +874,12 @@
                   >
                     <span
                       id="input-model-provider-icon"
-                      class="input-provider-icon icon-provider-google"
+                      class="input-provider-icon"
                       aria-hidden="true"
+                      hidden
                     ></span>
-                    <span id="input-model-name" class="input-model-name">Gemini 2.5 Pro</span>
-                    <span id="input-model-reasoning" class="input-model-reasoning">Medium</span>
+                    <span id="input-model-name" class="input-model-name">Select model</span>
+                    <span id="input-model-reasoning" class="input-model-reasoning" hidden></span>
                     <span
                       class="ui-icon icon-input-chevron-down input-model-chevron"
                       aria-hidden="true"

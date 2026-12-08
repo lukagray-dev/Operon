@@ -380,6 +380,7 @@ function buildModelPopover(
   const listWrap = document.createElement("div");
   listWrap.className = "input-popover-model-list";
 
+  let renderedCount = 0;
   for (const provider of providers) {
     if (provider.models.length === 0) {
       continue;
@@ -393,6 +394,7 @@ function buildModelPopover(
     listWrap.appendChild(groupHeader);
 
     for (const entry of provider.models) {
+      renderedCount += 1;
       const isSelected = entry.id === model.modelId && provider.id === model.providerId;
       const row = createCheckableRow(
         entry.label,
@@ -407,6 +409,13 @@ function buildModelPopover(
       }
       listWrap.appendChild(row);
     }
+  }
+
+  if (renderedCount === 0) {
+    const emptyState = document.createElement("div");
+    emptyState.className = "input-popover-empty";
+    emptyState.textContent = "No models available. Configure a provider in Settings.";
+    listWrap.appendChild(emptyState);
   }
 
   menu.appendChild(listWrap);

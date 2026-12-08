@@ -129,21 +129,24 @@ export function createDefaultUiPreferences(): AppUiPreferences {
   };
 }
 
+// Leave initial model identity and context window empty until `provider.list`
+// (or manual user selection) resolves a real configured model, so offline or
+// unconfigured launches never display hardcoded fake models or token limits.
 function createDefaultSelectedModels(): Record<SessionMode, SelectedModelConfig> {
   return {
     research: {
-      provider: "gemini",
-      model: "gemini-2.5-pro",
-      modelLabel: "Gemini 2.5 Pro",
+      provider: "",
+      model: "",
+      modelLabel: "",
       reasoning: "medium",
-      contextWindowLimit: 1000000,
+      contextWindowLimit: 0,
     },
     work: {
-      provider: "gemini",
-      model: "gemini-4-hydrogen",
-      modelLabel: "Gemini 4 Hydrogen",
+      provider: "",
+      model: "",
+      modelLabel: "",
       reasoning: "high",
-      contextWindowLimit: 200000,
+      contextWindowLimit: 0,
     },
   };
 }

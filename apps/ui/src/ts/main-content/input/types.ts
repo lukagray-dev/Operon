@@ -29,6 +29,8 @@ export interface InputAttachmentDraft {
 
 /** Computed geometry and tooltip details for the footer Context Window ring. */
 export interface ContextUsageMetrics {
+  /** Whether a positive model/session context limit is known and configured. */
+  isConfigured: boolean;
   usedTokens: number;
   limitTokens: number;
   compactionThresholdRatio: number;
@@ -70,6 +72,8 @@ export interface InputDisplayModel {
   autoApproveEnabled: boolean;
   autoApproveTooltip: string;
   contextMetrics: ContextUsageMetrics;
+  /** True once a concrete provider and model ID are selected for the active mode. */
+  hasSelectedModel: boolean;
   providerId: string;
   providerIconClass: string;
   modelId: string;
