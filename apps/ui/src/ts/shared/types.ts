@@ -453,3 +453,259 @@ export interface SessionEventNotification {
   session_id: string;
   event: SessionEventPayload;
 }
+
+/** Active view mode for the shared `index.html` bundle (`workspace` chat vs `settings` tab). */
+export type AppViewKind = "workspace" | "settings";
+
+/** Canonical 7 Settings categories matching `apps/ui/src/ts/settings/main-content/`. */
+export type SettingsTabId =
+  | "general"
+  | "appearance"
+  | "models"
+  | "permissions"
+  | "channels"
+  | "memory"
+  | "about";
+
+/** Bundled monospace font names persisted in `config/config.json`. */
+export type MonoFontName = "KodeMono" | "JetBrains Mono" | "Fira Code";
+
+/** Bundled assistant prose font names persisted in `config/config.json`. */
+export type AssistantFontName = "Literata" | "Lora" | "Merriweather";
+
+/** Bundled UI chrome font names persisted in `config/config.json`. */
+export type UiFontName = "OpenSans" | "Roboto" | "Inter";
+
+/** Code block visual themes selectable in Appearance settings. */
+export type CodeBlockThemeId =
+  | "github-dark"
+  | "midnight-oled"
+  | "tokyo-night"
+  | "monokai-matrix";
+
+/** Markdown table visual styles selectable in Appearance settings. */
+export type TableThemeId =
+  | "github-dark"
+  | "modern-minimal"
+  | "zebra-striped"
+  | "boxed-grid";
+
+/** Particle animation style for the 60fps Thinking Orb (`orb-renderer.ts`). */
+export type ThinkingOrbStyleId = "composing" | "shaping" | "working" | "connecting";
+
+/** Desktop window close action (`0` = Exit App, `1` = Minimize to Tray). */
+export type CloseButtonAction = 0 | 1;
+
+/** Visual presentation preferences stored under `config.json -> ui`. */
+export interface AppUiPreferences {
+  mono_font: MonoFontName;
+  assistant_font: AssistantFontName;
+  ui_font: UiFontName;
+  code_block_theme: CodeBlockThemeId;
+  show_line_numbers: boolean;
+  highlight_inline_code: boolean;
+  table_theme: TableThemeId;
+  thinking_orb_style: ThinkingOrbStyleId;
+  orb_speed_multiplier: number;
+  show_live_orb: boolean;
+}
+
+/** Desktop & session behavior defaults stored under `config.json -> behavior`. */
+export interface AppBehaviorConfig {
+  autostart_enabled: boolean;
+  minimize_to_tray_enabled: boolean;
+  start_minimized: boolean;
+  close_button_action: CloseButtonAction;
+  global_auto_approve_default: boolean;
+  auto_scroll_stream: boolean;
+  notify_on_permission_request: boolean;
+  notify_on_response_complete: boolean;
+  auto_collapse_reasoning_tools: boolean;
+  auto_update_checks: boolean;
+  telemetry_enabled: boolean;
+}
+
+/** Root `~/.operon/config/config.json` application configuration schema. */
+export interface AppConfig {
+  version: 1;
+  ui: AppUiPreferences;
+  workspace: {
+    owner_default_dir: string;
+    guest_default_dir: string | null;
+  };
+  sync: {
+    drive_enabled: boolean;
+    max_media_sync_bytes: number;
+  };
+  behavior: AppBehaviorConfig;
+}
+
+/** Single BYOK LLM provider entry stored in `~/.operon/config/profile.json`. */
+export interface ProviderConfigEntry {
+  api_key: string;
+  base_url: string;
+  enabled: boolean;
+}
+
+/** Form autofill data stored in `profile.json -> autofill` for `browser_fill`. */
+export interface AutofillProfile {
+  full_name: string;
+  email: string;
+  phone: string;
+  location: string;
+  links: {
+    github: string;
+    linkedin: string;
+    portfolio: string;
+  };
+  custom_fields: Record<string, string>;
+}
+
+/** Root `~/.operon/config/profile.json` identity, BYOK keys, defaults & autofill schema. */
+export interface ProfileConfig {
+  version: 1;
+  google_account: GoogleAccountProfile | null;
+  providers: Record<string, ProviderConfigEntry>;
+  defaults: ProviderListDefaults;
+  autofill: AutofillProfile;
+}
+
+/** Group-level permission preset (`allow_all` | `ask_all` | `deny_all` | `custom`). */
+export type PermissionGroupMode = "allow_all" | "ask_all" | "deny_all" | "custom";
+
+/** Tool group map storing group `mode` alongside per-tool `allow` / `ask` / `deny` states. */
+export interface ToolGroupPolicy {
+  mode: PermissionGroupMode;
+  [toolName: string]: PermissionPolicyDecision | PermissionGroupMode;
+}
+
+/** Per-role security profile (`owner` or `guest`) inside `config/permissions.json`. */
+export interface RolePermissionsProfile {
+  tools_enabled: boolean;
+  allowed_directories: string[];
+  fs_tools: ToolGroupPolicy;
+  global_tools: ToolGroupPolicy;
+  browser_tools?: ToolGroupPolicy;
+  mcp_tools: {
+    servers: Record<string, ToolGroupPolicy>;
+  };
+}
+
+/** Root `~/.operon/config/permissions.json` schema (`docs/PERMISSION-and-TOOLS.md`). */
+export interface PermissionsConfig {
+  version: 1;
+  profiles: {
+    owner: RolePermissionsProfile;
+    guest: RolePermissionsProfile;
+  };
+}
+
+/** Supported messaging connector identifiers (treated uniformly across the UI). */
+export type ChannelId = "whatsapp" | "telegram" | "discord" | "slack" | "feishu";
+
+/** Uniform channel configuration shape stored in `~/.operon/config/channels.json`. */
+export interface ChannelConnectorConfig {
+  id: ChannelId;
+  enabled: boolean;
+  owner_allowlist: string[];
+  workspace_dir: string;
+  session_data_dir: string;
+  bot_token: string;
+  app_token: string;
+  app_id: string;
+  app_secret: string;
+  guild_id: string;
+  domain: "feishu" | "lark";
+}
+
+/** Root `~/.operon/config/channels.json` schema treating all 5 channels uniformly. */
+export interface ChannelsConfig {
+  version: 1;
+  whatsapp: ChannelConnectorConfig;
+  telegram: ChannelConnectorConfig;
+  discord: ChannelConnectorConfig;
+  slack: ChannelConnectorConfig;
+  feishu: ChannelConnectorConfig;
+}
+
+/** Single MCP server entry inside `~/.operon/config/mcp.json`. */
+export interface McpServerConfig {
+  enabled: boolean;
+  transport: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
+/** Root `~/.operon/config/mcp.json` schema. */
+export interface McpConfig {
+  version: 1;
+  servers: Record<string, McpServerConfig>;
+}
+
+/** Single scheduled job entry inside `~/.operon/config/cron.json`. */
+export interface CronJobConfig {
+  id: string;
+  name: string;
+  enabled: boolean;
+  schedule: string;
+  mode: SessionMode;
+  role: SessionRole;
+  prompt: string;
+  delivery: {
+    channel: string;
+    target_id: string;
+  } | null;
+  last_run_at: string | null;
+  last_status: string | null;
+}
+
+/** Root `~/.operon/config/cron.json` schema. */
+export interface CronConfig {
+  version: 1;
+  jobs: CronJobConfig[];
+}
+
+/** Full configuration bundle returned by `settings.get` (`docs/RPC-AND-TRANSPORTS.md`). */
+export interface SettingsBundle {
+  app: AppConfig;
+  profile_redacted: ProfileConfig;
+  permissions: PermissionsConfig;
+  channels: ChannelsConfig;
+  mcp: McpConfig;
+  cron: CronConfig;
+}
+
+/** Metadata entry for a role-isolated Markdown file under `memory/{owner|guest}/`. */
+export interface MemoryFileEntry {
+  filename: string;
+  size_bytes: number;
+  updated_at: string;
+  protected: boolean;
+}
+
+/** File payload returned by `settings.memory_read`. */
+export interface MemoryFileContent {
+  role: SessionRole;
+  filename: string;
+  content: string;
+  protected: boolean;
+}
+
+/** Result returned by `sync.now`. */
+export interface SyncNowResult {
+  ok: boolean;
+  synced_at: string;
+}
+
+/** Parameters accepted by `shell.open_settings`. */
+export interface ShellOpenSettingsParams {
+  tab?: SettingsTabId;
+}
+
+/** Result returned by `shell.open_settings`. */
+export interface ShellOpenSettingsResult {
+  opened_in_tab: boolean;
+}

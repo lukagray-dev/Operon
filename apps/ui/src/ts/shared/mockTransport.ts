@@ -10,6 +10,7 @@
  */
 
 import type { RawRpcTransport } from "./rpc.js";
+import { MockSettingsStore } from "./mockSettingsStore.js";
 import type {
   ApprovalDecision,
   ContentBlock,
@@ -290,7 +291,15 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
   const sessionForkedFrom = new Map<string, ForkedFromMetadata>();
   const activeTurns = new Map<string, { cancelled: boolean; timers: ReturnType<typeof setTimeout>[] }>();
   const pendingQuestions = new Map<string, { sessionId: string; model: string }>();
-  const pendingApprovals = new Map<string, { sessionId: string; tool: string; callId: string; model: string }>();
+  const pendingApprovals = new Map<
+    string,
+    { sessionId: string; tool: string; callId: string; model: string; path: string | null }
+  >();
+  const providersCatalog: ProviderInfo[] = PROVIDERS_CATALOG.map((p) => ({
+    ...p,
+    models: p.models.map((m) => ({ ...m })),
+  }));
+  let providerDefaults: ProviderListDefaults = { ...DEFAULT_PROVIDER_MODELS };
 
   const defaultContextForMode = (mode: SessionMode, seeded = false): SessionContextState => ({
     context_window_limit: mode === "research" ? 1000000 : 200000,
@@ -318,6 +327,22 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
   ): void => {
     emitNotification("storage.changed", { paths, scopes });
   };
+
+  const settingsStore = new MockSettingsStore({
+    getSignedInAccount: () => signedInAccount,
+    getProviderCatalog: () => providersCatalog,
+    getProviderDefaults: () => providerDefaults,
+    setProviderConfigured: (providerId, configured) => {
+      const target = providersCatalog.find((p) => p.id === providerId);
+      if (target) {
+        target.configured = configured;
+      }
+    },
+    setProviderDefaults: (nextDefaults) => {
+      providerDefaults = { ...nextDefaults };
+    },
+    emitStorageChanged,
+  });
 
   const nextId = (prefix: string): string => `${prefix}_${String(seq++).padStart(26, "0")}`;
 
@@ -358,12 +383,12 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     workspace_dir: summary.workspace_dir,
     provider:
       summary.mode === "research"
-        ? DEFAULT_PROVIDER_MODELS.research_provider
-        : DEFAULT_PROVIDER_MODELS.work_provider,
+        ? providerDefaults.research_provider
+        : providerDefaults.work_provider,
     model:
       summary.mode === "research"
-        ? DEFAULT_PROVIDER_MODELS.research_model
-        : DEFAULT_PROVIDER_MODELS.work_model,
+        ? providerDefaults.research_model
+        : providerDefaults.work_model,
     created_at: summary.created_at,
     updated_at: summary.updated_at,
     context: { ...getOrInitContext(summary) },
@@ -532,11 +557,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       typeof params.model === "string" && params.model.trim()
         ? params.model.trim()
         : summary.mode === "research"
-          ? DEFAULT_PROVIDER_MODELS.research_model
-          : DEFAULT_PROVIDER_MODELS.work_model;
+          ? providerDefaults.research_model
+          : providerDefaults.work_model;
 
     const ctx = getOrInitContext(summary);
-    const modelInfo = PROVIDERS_CATALOG.flatMap((p) => p.models).find((m) => m.id === selectedModel);
+    const modelInfo = providersCatalog.flatMap((p) => p.models).find((m) => m.id === selectedModel);
     if (modelInfo) ctx.context_window_limit = modelInfo.context_window;
     ctx.last_input_tokens = Math.min(
       ctx.context_window_limit,
@@ -575,7 +600,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       const reqId = `perm_${seq++}`;
       const tool = isOob ? "read_files" : "run_command";
       const path = isOob ? "C:\\ExternalProject\\config.json" : "D:\\Operon";
-      pendingApprovals.set(reqId, { sessionId, tool, callId, model: selectedModel });
+      pendingApprovals.set(reqId, { sessionId, tool, callId, model: selectedModel, path });
       turnState.timers.push(
         scheduleUnrefTimer(() => {
           if (turnState.cancelled) return;
@@ -807,10 +832,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, { connected: false, device_id: null });
 
       case "provider.list":
-      case "provider.discover":
         return okReply(id, {
-          providers: PROVIDERS_CATALOG.map((p) => ({ ...p, models: p.models.map((m) => ({ ...m })) })),
-          defaults: { ...DEFAULT_PROVIDER_MODELS },
+          providers: providersCatalog.map((p) => ({ ...p, models: p.models.map((m) => ({ ...m })) })),
+          defaults: { ...providerDefaults },
         });
 
       case "workspace.branches":
@@ -911,7 +935,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
             completeTurn({
               sessionId,
               spanId: `span_ask_${seq++}`,
-              model: pending?.model ?? DEFAULT_PROVIDER_MODELS.work_model,
+              model: pending?.model ?? providerDefaults.work_model,
               replyText: followUp,
             });
           }, 50),
@@ -928,6 +952,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         }
         const pending = pendingApprovals.get(requestId);
         pendingApprovals.delete(requestId);
+        if (decision === "allow_and_add" && pending?.path) {
+          settingsStore.addOwnerAllowedDirectory(pending.path);
+        }
         const turnState = activeTurns.get(sessionId) ?? { cancelled: false, timers: [] };
         activeTurns.set(sessionId, turnState);
         const denied = decision === "deny";
@@ -952,7 +979,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
             completeTurn({
               sessionId,
               spanId: `span_perm_${seq++}`,
-              model: pending?.model ?? DEFAULT_PROVIDER_MODELS.work_model,
+              model: pending?.model ?? providerDefaults.work_model,
               replyText,
             });
           }, 50),
@@ -1084,8 +1111,16 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, { ok: true });
       }
 
-      default:
+      default: {
+        const settingsReply = settingsStore.handleRpc(method, params);
+        if (settingsReply.handled) {
+          if (settingsReply.error) {
+            return errReply(id, settingsReply.error.code, settingsReply.error.message);
+          }
+          return okReply(id, settingsReply.result);
+        }
         return errReply(id, -32601, `Method not found in mockTransport: ${method}`);
+      }
     }
   }
 

@@ -159,7 +159,7 @@ function setupFileMenuActions(): void {
   });
 
   bindMenuAction("menu-item-settings", () => {
-    appState.setSettingsOpen(true);
+    appState.openSettings();
   });
 }
 
@@ -203,7 +203,7 @@ function setupHelpMenuActions(): void {
   });
   bindMenuAction("menu-item-report-bug", () => openExternalUrlIpc(REPORT_BUG_URL));
   bindMenuAction("menu-item-about", () => {
-    appState.setSettingsOpen(true);
+    appState.openSettings("about");
   });
   bindMenuAction("menu-item-follow-creator", () => openExternalUrlIpc(FOLLOW_CREATOR_URL));
   bindMenuAction("menu-item-see-repo", () => openExternalUrlIpc(REPOSITORY_URL));

@@ -31,6 +31,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return false;
   }
 
+  // Open Operon Settings in a full browser tab instead of the narrow Chrome Side Panel.
+  if (parsedRequest && parsedRequest.method === "shell.open_settings") {
+    const tabParam =
+      parsedRequest.params && typeof parsedRequest.params.tab === "string"
+        ? `&tab=${encodeURIComponent(parsedRequest.params.tab)}`
+        : "";
+    const settingsUrl = chrome.runtime.getURL(`ui/index.html?host=chrome&view=settings${tabParam}`);
+    chrome.tabs.create({ url: settingsUrl }, () => {
+      sendResponse({
+        ok: true,
+        payload: JSON.stringify({
+          jsonrpc: "2.0",
+          id: parsedRequest.id ?? null,
+          result: { opened_in_tab: true },
+        }),
+      });
+    });
+    return true;
+  }
+
   // Chrome automatically encodes/decodes the 4-byte LE Native Messaging frame
   // when passing JSON objects to `sendNativeMessage`.
   chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, parsedRequest, (reply) => {

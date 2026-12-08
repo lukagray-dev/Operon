@@ -1,0 +1,246 @@
+/* ============================================================================
+ * Permissions Settings Panel (`apps/ui/src/css/settings/main-content/permissions.css`)
+ * Directory Allowlist, Tool Groups & 3-State Segmented Allow / Ask / Deny Controls
+ * ============================================================================ */
+
+.perm-directories-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.perm-dir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.perm-dir-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.icon-perm-directory {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  background-color: var(--text-secondary);
+  -webkit-mask-image: url("../../../assets/icons/settings/permission-directory.svg");
+  mask-image: url("../../../assets/icons/settings/permission-directory.svg");
+}
+
+.perm-dir-path {
+  font-family: var(--mono-font);
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.perm-dir-workspace-badge {
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(255, 255, 255, 0.1);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.perm-empty-row {
+  padding: 12px 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.perm-add-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.perm-add-dir-row .settings-input {
+  flex: 1;
+}
+
+.perm-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 4px;
+}
+
+.perm-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.perm-item-left.is-indented {
+  padding-left: 30px;
+}
+
+.perm-group-expand-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: rgba(255, 255, 255, 0.06);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.perm-group-expand-btn .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: var(--text-primary);
+}
+
+.perm-item-info {
+  min-width: 0;
+}
+
+.perm-item-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.perm-item-label.is-mono {
+  font-family: var(--mono-font);
+  font-size: 12px;
+}
+
+.perm-item-subtitle {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.perm-custom-pill {
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+}
+
+.perm-risk-badge {
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--danger-glass);
+  border: 1px solid var(--danger-border);
+  color: #ff6961;
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+}
+
+.perm-segmented-mode {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.perm-mode-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.perm-mode-btn .ui-icon {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+}
+
+.perm-mode-btn:hover:not(.is-active) {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.perm-mode-btn.is-active.is-allow,
+.perm-mode-btn.is-active.is-allow:hover {
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  font-weight: 600;
+}
+
+.perm-mode-btn.is-active.is-ask {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.perm-mode-btn.is-active.is-deny {
+  background-color: var(--danger-glass);
+  border-color: var(--danger-border);
+  color: #ff6961;
+  font-weight: 600;
+}
+
+.icon-perm-allow {
+  -webkit-mask-image: url("../../../assets/icons/settings/permission-allow.svg");
+  mask-image: url("../../../assets/icons/settings/permission-allow.svg");
+}
+
+.icon-perm-ask {
+  -webkit-mask-image: url("../../../assets/icons/settings/permission-ask.svg");
+  mask-image: url("../../../assets/icons/settings/permission-ask.svg");
+}
+
+.icon-perm-deny {
+  -webkit-mask-image: url("../../../assets/icons/settings/permission-deny.svg");
+  mask-image: url("../../../assets/icons/settings/permission-deny.svg");
+}
+
+@media (max-width: 680px) {
+  .perm-item-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .perm-add-dir-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

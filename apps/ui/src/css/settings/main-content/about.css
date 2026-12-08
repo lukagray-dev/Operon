@@ -1,0 +1,108 @@
+/* ============================================================================
+ * About Settings Panel (`apps/ui/src/css/settings/main-content/about.css`)
+ * Runtime Specification Rows, Repository README Preview & External Links
+ * ============================================================================ */
+
+.about-specs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.about-spec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.about-spec-key {
+  color: var(--text-secondary);
+}
+
+.about-spec-value {
+  font-family: var(--mono-font);
+  color: var(--text-primary);
+  text-align: right;
+}
+
+.about-readme-refresh-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.06);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.about-readme-refresh-btn:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.about-readme-refresh-btn .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: var(--text-primary);
+}
+
+.about-readme-body {
+  max-height: 360px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 2px 4px;
+}
+
+.about-readme-empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.about-links-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.about-link-btn {
+  flex: 1;
+  min-width: 140px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background-color: var(--bg-surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.about-link-btn:hover {
+  background-color: var(--bg-surface-2);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.about-link-btn .ui-icon {
+  width: 15px;
+  height: 15px;
+  background-color: var(--text-primary);
+}
+
+.about-link-ext {
+  width: 12px !important;
+  height: 12px !important;
+  background-color: var(--text-secondary) !important;
+}

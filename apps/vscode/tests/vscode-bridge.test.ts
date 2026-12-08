@@ -39,6 +39,18 @@ test("renderWebviewHtml rewrites relative assets and injects strict CSP", () => 
   );
 });
 
+test("renderWebviewHtml injects vscode host and standalone settings view attributes", () => {
+  const sampleHtml = '<html lang="en" data-host="desktop"><head></head><body></body></html>';
+  const rendered = renderWebviewHtml(
+    sampleHtml,
+    "https://webview.vscode-cdn.net",
+    (rel) => `https://webview.vscode-cdn.net/ui/${rel}`,
+    { view: "settings", initialTab: "models" },
+  );
+
+  assert.match(rendered, /data-host="vscode" data-view="settings" data-settings-tab="models"/);
+});
+
 test("DaemonClient completes live JSON-RPC 2.0 roundtrip against operon binary", async (t) => {
   const extRoot = resolve(__dirname, "..", "..");
   const binPath = resolveDaemonBinary(extRoot);

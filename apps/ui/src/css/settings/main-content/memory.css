@@ -1,0 +1,237 @@
+/* ============================================================================
+ * Memory Settings Panel (`apps/ui/src/css/settings/main-content/memory.css`)
+ * Role-Isolated Markdown File List (with card Delete) & Preview/Raw Editor
+ * ============================================================================ */
+
+.mem-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mem-search-wrap {
+  flex: 1;
+  min-width: 180px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-badge);
+  background-color: var(--bg-surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mem-search-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-secondary);
+}
+
+.mem-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.mem-workspace-grid {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 12px;
+  min-height: 300px;
+}
+
+.mem-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mem-file-item {
+  padding: 9px 10px 9px 11px;
+  border-radius: 12px;
+  background-color: var(--bg-surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.mem-file-item:hover {
+  background-color: var(--bg-surface-2);
+  color: var(--text-primary);
+}
+
+.mem-file-item.is-selected {
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--text-primary);
+}
+
+.mem-file-info-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mem-file-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mem-file-icon,
+.mem-file-lock {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  background-color: currentColor;
+}
+
+.mem-file-lock {
+  color: var(--text-muted);
+  margin-right: 6px;
+}
+
+.mem-file-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mem-file-meta {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.mem-file-delete-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.mem-editor-card {
+  min-height: 300px;
+}
+
+.mem-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mem-view-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 2px;
+}
+
+.mem-view-icon-btn {
+  width: 30px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.mem-view-icon-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-secondary);
+}
+
+.mem-view-icon-btn:hover:not(.is-active) .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.mem-view-icon-btn.is-active {
+  background-color: var(--accent-mono-bg);
+}
+
+.mem-view-icon-btn.is-active .ui-icon {
+  background-color: var(--accent-mono-fg);
+}
+
+.mem-preview-body {
+  min-height: 220px;
+  flex: 1;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background-color: var(--bg-canvas);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.mem-editor-textarea {
+  width: 100%;
+  min-height: 220px;
+  flex: 1;
+  padding: 12px;
+  border-radius: 12px;
+  background-color: var(--bg-canvas);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-family: var(--mono-font);
+  font-size: 12.5px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+
+.mem-editor-textarea:focus {
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.mem-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mem-empty-hint {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 680px) {
+  .mem-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+}

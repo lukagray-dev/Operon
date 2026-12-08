@@ -52,6 +52,24 @@ function syncEmptyStateQuoteModule(targetJsRoot) {
 }
 
 /**
+ * Generates an ES module (`readmeData.js`) from the repository root `README.md`
+ * so strict-CSP surfaces (VS Code, Chrome, Mobile) can preview the repo README
+ * inside Settings -> About without external network requests.
+ */
+function syncRepoReadmeModule(targetJsRoot) {
+  const repoReadmePath = resolve(uiRoot, "..", "..", "README.md");
+  const rawReadme = existsSync(repoReadmePath) ? readFileSync(repoReadmePath, "utf8") : "";
+  const targetDir = resolve(targetJsRoot, "settings", "main-content", "about");
+  mkdirSync(targetDir, { recursive: true });
+
+  writeFileSync(
+    resolve(targetDir, "readmeData.js"),
+    `// Auto-generated from repository README.md by scripts/build-assets.mjs\nexport default ${JSON.stringify(rawReadme)};\n`,
+    "utf8",
+  );
+}
+
+/**
  * Copies single-file ESM vendor modules (`marked.esm.js` and `purify.es.mjs`)
  * into the compiled JS output directory so both browsers (strict CSP) and Node
  * tests resolve relative `./vendor/...` imports identically without a bundler.
@@ -86,6 +104,7 @@ function syncVendorCssAssets(targetAssetsRoot) {
 if (isTestAssetsOnly) {
   const testTsRoot = resolve(testDistDir, "src", "ts");
   syncEmptyStateQuoteModule(testTsRoot);
+  syncRepoReadmeModule(testTsRoot);
   syncMarkdownVendorModules(testTsRoot);
   process.exit(0);
 }
@@ -106,8 +125,9 @@ if (existsSync(resolve(srcDir, "assets"))) {
 }
 syncVendorCssAssets(resolve(distDir, "assets"));
 
-// Sync JSON-backed runtime data & zero-bundler ESM vendor modules into `dist/js/`
+// Sync JSON/Markdown-backed runtime data & zero-bundler ESM vendor modules into `dist/js/`
 syncEmptyStateQuoteModule(resolve(distDir, "js"));
+syncRepoReadmeModule(resolve(distDir, "js"));
 syncMarkdownVendorModules(resolve(distDir, "js"));
 
 console.log("[operon-ui] Assembled static bundle in apps/ui/dist/");

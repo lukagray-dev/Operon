@@ -1,0 +1,845 @@
+/* ============================================================================
+ * Operon Cross-Surface Settings Shell & Shared Controls
+ * Strict OLED Monochrome + Crimson Red Danger + Apple Liquid Glass
+ * ============================================================================ */
+
+/* Standalone Settings Tab View (`data-view="settings"` in VS Code & Chrome) */
+html[data-view="settings"] #app-titlebar,
+html[data-view="settings"] #main-viewport {
+  display: none !important;
+}
+
+/* ----------------------------------------------------------------------------
+ * Overlay Backdrop & Responsive Modal Shell
+ * ---------------------------------------------------------------------------- */
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  padding: 0;
+  animation: settingsFadeIn 160ms ease-out;
+}
+
+.settings-overlay[hidden] {
+  display: none;
+}
+
+@keyframes settingsFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Desktop (and browser preview fallback): 85% centered Liquid Glass modal */
+.settings-modal-shell {
+  width: 85vw;
+  height: 85vh;
+  max-width: 1200px;
+  max-height: 860px;
+  min-width: 300px;
+  min-height: 360px;
+  background-color: var(--bg-surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-panel);
+  box-shadow:
+    var(--glass-specular-top),
+    0 24px 64px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+  animation: settingsModalIn 220ms var(--ease-spring);
+}
+
+@keyframes settingsModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Standalone Editor / Browser Tab (`data-view="settings"`): full-bleed 2-column layout */
+html[data-view="settings"] .settings-overlay {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background-color: var(--bg-canvas);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: none;
+}
+
+html[data-view="settings"] .settings-modal-shell {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+
+/* Mobile Full-Viewport Page Mode */
+html[data-host="mobile"] .settings-overlay {
+  background-color: var(--bg-canvas);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html[data-host="mobile"] .settings-modal-shell {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Content Area & Topbar */
+.settings-content-area {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background-color: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.settings-content-topbar {
+  height: 46px;
+  min-height: 46px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  background-color: var(--bg-canvas);
+  flex-shrink: 0;
+}
+
+html[data-view="settings"] .settings-content-topbar {
+  display: none;
+}
+
+.settings-mobile-back-btn,
+.settings-mobile-detail-title {
+  display: none;
+}
+
+html[data-host="mobile"] .settings-content-topbar {
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+html[data-host="mobile"] .settings-mobile-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+html[data-host="mobile"] .settings-mobile-back-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-primary);
+}
+
+html[data-host="mobile"] .settings-mobile-detail-title {
+  display: inline-block;
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-host="mobile"] .settings-modal-shell[data-mobile-view="categories"] .settings-content-area {
+  display: none;
+}
+
+html[data-host="mobile"] .settings-modal-shell[data-mobile-view="detail"] .settings-sidebar {
+  display: none;
+}
+
+/* Danger red styling matching `.action-btn.close-btn` in the desktop titlebar */
+.settings-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  background-color: var(--danger-glass);
+  border: 1px solid var(--danger-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.settings-close-btn:hover {
+  background-color: rgba(215, 0, 21, 0.28);
+  border-color: rgba(255, 69, 58, 0.55);
+}
+
+.settings-close-btn:active {
+  background-color: rgba(215, 0, 21, 0.36);
+}
+
+.settings-close-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--danger-base);
+  transition: background-color 140ms ease;
+}
+
+.settings-close-btn:hover .ui-icon {
+  background-color: #ff453a;
+}
+
+/* Scrollable Right Panel Viewport */
+.settings-content-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 32px 36px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-content-viewport > * {
+  width: 100%;
+  max-width: 780px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+html[data-host="mobile"] .settings-content-viewport {
+  padding: 16px 14px 28px 14px;
+}
+
+.settings-loading-state {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+/* ----------------------------------------------------------------------------
+ * Header Banner, Cards, Rows & Shared Primitives
+ * ---------------------------------------------------------------------------- */
+.settings-header-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-specular-top);
+}
+
+.settings-header-icon {
+  width: 24px;
+  height: 24px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  background-color: var(--text-primary);
+}
+
+.settings-header-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-header-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-header-title {
+  font-family: var(--ui-font);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.settings-header-desc {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.settings-surface-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-family: var(--ui-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.settings-card {
+  background-color: var(--bg-surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-card);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+.settings-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--ui-font);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.settings-card-divider {
+  height: 1px;
+  width: 100%;
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.settings-subsection-title {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-row.is-align-start {
+  align-items: flex-start;
+}
+
+.settings-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-row-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-row-title {
+  font-family: var(--ui-font);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.settings-row-desc {
+  font-family: var(--ui-font);
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+/* Toggle Switch */
+.settings-toggle {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: var(--bg-surface-2);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    opacity 150ms ease;
+}
+
+.settings-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: var(--text-secondary);
+  transition:
+    transform 200ms var(--ease-spring),
+    background-color 180ms ease;
+}
+
+.settings-toggle.is-checked {
+  background-color: var(--accent-mono-bg);
+  border-color: var(--accent-mono-bg);
+}
+
+.settings-toggle.is-checked::after {
+  transform: translateX(18px);
+  background-color: var(--accent-mono-fg);
+}
+
+.settings-toggle:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Segmented Control */
+.settings-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 2px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.settings-segmented-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.settings-segmented-btn:hover:not(:disabled):not(.is-active) {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.settings-segmented-btn.is-active,
+.settings-segmented-btn.is-active:hover {
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  font-weight: 600;
+}
+
+.settings-segmented-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+/* Inputs & Selects */
+.settings-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: min(300px, 100%);
+  flex-shrink: 0;
+}
+
+.settings-input,
+.settings-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--radius-badge);
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.settings-select {
+  width: min(300px, 100%);
+  cursor: pointer;
+}
+
+.settings-input.is-mono {
+  font-family: var(--mono-font);
+  font-size: 12px;
+}
+
+.settings-input-wrap .settings-input {
+  padding-right: 34px;
+}
+
+.settings-input:focus,
+.settings-select:focus {
+  border-color: rgba(255, 255, 255, 0.48);
+}
+
+.settings-input-reveal-btn {
+  position: absolute;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.settings-input-reveal-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.settings-input-reveal-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-secondary);
+}
+
+/* Shared Directory Input + Icon-Only Browse Button */
+.settings-path-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(340px, 100%);
+  flex-shrink: 0;
+}
+
+.settings-path-control .settings-input-wrap {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.settings-browse-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-badge);
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.settings-browse-icon-btn:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.settings-browse-icon-btn .ui-icon {
+  width: 15px;
+  height: 15px;
+  background-color: var(--text-primary);
+}
+
+/* Buttons */
+.settings-btn-primary,
+.settings-btn-secondary,
+.settings-btn-danger-outline {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    opacity 140ms ease;
+}
+
+.settings-btn-primary {
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  border: 1px solid var(--accent-mono-bg);
+}
+
+.settings-btn-primary .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--accent-mono-fg);
+}
+
+.settings-btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.settings-btn-secondary {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.settings-btn-secondary .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-primary);
+}
+
+.settings-btn-secondary:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.settings-btn-danger-outline {
+  background-color: var(--danger-glass);
+  color: #ff6961;
+  border: 1px solid var(--danger-border);
+}
+
+.settings-btn-danger-outline:hover:not(:disabled) {
+  background-color: rgba(255, 59, 48, 0.24);
+}
+
+.settings-btn-primary:disabled,
+.settings-btn-secondary:disabled,
+.settings-btn-danger-outline:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.settings-icon-danger-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.settings-icon-danger-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-secondary);
+}
+
+.settings-icon-danger-btn:hover {
+  background-color: var(--danger-glass);
+  border-color: var(--danger-border);
+}
+
+.settings-icon-danger-btn:hover .ui-icon {
+  background-color: #ff453a;
+}
+
+/* Banners & Subview Nav */
+.settings-danger-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background-color: var(--danger-glass);
+  border: 1px solid var(--danger-border);
+}
+
+.settings-danger-icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  background-color: #ff453a;
+}
+
+.settings-danger-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ff6961;
+}
+
+.settings-danger-desc {
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.settings-info-banner {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.settings-status-note {
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.settings-empty-inline {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-subview-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-back-btn {
+  height: 30px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.settings-back-btn:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.settings-back-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-primary);
+}
+
+.settings-subview-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-subview-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.settings-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Narrow-viewport stacking (Mobile & narrow VS Code / Chrome preview fallback) */
+@media (max-width: 680px) {
+  .settings-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .settings-input-wrap,
+  .settings-path-control,
+  .settings-select {
+    width: 100%;
+  }
+
+  .settings-toggle {
+    align-self: flex-start;
+  }
+}
+
+/* Live Appearance Preference Hooks (`html[data-*]`) */
+html[data-line-numbers="false"] .code-line-numbers {
+  display: none;
+}
+
+html[data-inline-code="false"] .markdown-body code:not(pre code) {
+  background-color: transparent !important;
+  border-color: transparent;
+  padding: 0;
+}
+
+html[data-code-theme="midnight-oled"] .code-block-wrapper {
+  background-color: #000000;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+html[data-code-theme="tokyo-night"] .code-block-wrapper {
+  background-color: #11131d;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+html[data-code-theme="monokai-matrix"] .code-block-wrapper {
+  background-color: #161714;
+  border-color: rgba(255, 255, 255, 0.14);
+}

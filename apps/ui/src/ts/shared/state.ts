@@ -6,7 +6,18 @@
  * with zero DOM dependencies so it remains 100% unit-testable in Node.
  */
 
-import type { GoogleAccountProfile, HostKind, ReasoningEffort, SessionMode } from "./types.js";
+import type {
+  AppUiPreferences,
+  AppViewKind,
+  AssistantFontName,
+  GoogleAccountProfile,
+  HostKind,
+  MonoFontName,
+  ReasoningEffort,
+  SessionMode,
+  SettingsTabId,
+  UiFontName,
+} from "./types.js";
 
 /** Active model & reasoning selection stored per mode (`research` vs `work`). */
 export interface SelectedModelConfig {
@@ -23,12 +34,14 @@ export type TitlebarMenuId = "file" | "view" | "mode" | "window" | "help";
 /** Immutable snapshot of the shared UI state exposed to subscribers. */
 export interface AppStateSnapshot {
   hostKind: HostKind;
+  viewKind: AppViewKind;
   sidebarOpen: boolean;
   rightSidebarOpen: boolean;
   overviewOpen: boolean;
   gitDiffOpen: boolean;
   terminalOpen: boolean;
   settingsOpen: boolean;
+  activeSettingsTab: SettingsTabId;
   automationOpen: boolean;
   libraryOpen: boolean;
   connectorsOpen: boolean;
@@ -40,11 +53,79 @@ export interface AppStateSnapshot {
   activeBranchName: string | null;
   activeStreamingSessionId: string | null;
   autoApprove: boolean;
+  autoScrollStream: boolean;
+  autoCollapseReasoningTools: boolean;
+  uiPreferences: AppUiPreferences;
   selectedModelByMode: Record<SessionMode, SelectedModelConfig>;
   authAccount: GoogleAccountProfile | null;
 }
 
 type StateChangeListener = (snapshot: AppStateSnapshot) => void;
+
+const MONO_FONT_ATTR_BY_NAME: Record<MonoFontName, string> = {
+  KodeMono: "kode-mono",
+  "JetBrains Mono": "jetbrains-mono",
+  "Fira Code": "fira-code",
+};
+
+const ASSISTANT_FONT_ATTR_BY_NAME: Record<AssistantFontName, string> = {
+  Literata: "literata",
+  Lora: "lora",
+  Merriweather: "merriweather",
+};
+
+const UI_FONT_ATTR_BY_NAME: Record<UiFontName, string> = {
+  OpenSans: "open-sans",
+  Roboto: "roboto",
+  Inter: "inter",
+};
+
+/**
+ * Maps human-readable font names stored in `config/config.json` to lowercase
+ * kebab-case `<html>` data attributes consumed by `css/shared/tokens.css`.
+ */
+export function resolveUiFontAttributes(ui: Pick<AppUiPreferences, "mono_font" | "assistant_font" | "ui_font">): {
+  monoFont: string;
+  assistantFont: string;
+  uiFont: string;
+} {
+  return {
+    monoFont: MONO_FONT_ATTR_BY_NAME[ui.mono_font] ?? "kode-mono",
+    assistantFont: ASSISTANT_FONT_ATTR_BY_NAME[ui.assistant_font] ?? "literata",
+    uiFont: UI_FONT_ATTR_BY_NAME[ui.ui_font] ?? "open-sans",
+  };
+}
+
+/** Applies bundled font, code-theme, table-theme, and line-number attributes to `<html>`. */
+export function applyUiPreferencesToDocument(ui: AppUiPreferences): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  const root = document.documentElement;
+  const fontAttrs = resolveUiFontAttributes(ui);
+  root.dataset.monoFont = fontAttrs.monoFont;
+  root.dataset.assistantFont = fontAttrs.assistantFont;
+  root.dataset.uiFont = fontAttrs.uiFont;
+  root.dataset.codeTheme = ui.code_block_theme;
+  root.dataset.tableTheme = ui.table_theme;
+  root.dataset.lineNumbers = String(ui.show_line_numbers);
+  root.dataset.inlineCode = String(ui.highlight_inline_code);
+}
+
+export function createDefaultUiPreferences(): AppUiPreferences {
+  return {
+    mono_font: "KodeMono",
+    assistant_font: "Literata",
+    ui_font: "OpenSans",
+    code_block_theme: "github-dark",
+    show_line_numbers: true,
+    highlight_inline_code: true,
+    table_theme: "github-dark",
+    thinking_orb_style: "composing",
+    orb_speed_multiplier: 3.0,
+    show_live_orb: true,
+  };
+}
 
 function createDefaultSelectedModels(): Record<SessionMode, SelectedModelConfig> {
   return {
@@ -67,12 +148,14 @@ function createDefaultSelectedModels(): Record<SessionMode, SelectedModelConfig>
 
 const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   hostKind: "desktop",
+  viewKind: "workspace",
   sidebarOpen: true,
   rightSidebarOpen: false,
   overviewOpen: false,
   gitDiffOpen: false,
   terminalOpen: false,
   settingsOpen: false,
+  activeSettingsTab: "general",
   automationOpen: false,
   libraryOpen: false,
   connectorsOpen: false,
@@ -84,6 +167,9 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   activeBranchName: null,
   activeStreamingSessionId: null,
   autoApprove: false,
+  autoScrollStream: true,
+  autoCollapseReasoningTools: false,
+  uiPreferences: createDefaultUiPreferences(),
   selectedModelByMode: createDefaultSelectedModels(),
   authAccount: null,
 };
@@ -121,14 +207,28 @@ export function resolveHostDefaults(host: HostKind): Pick<AppStateSnapshot, "hos
 export class AppStateManager {
   private state: AppStateSnapshot = {
     ...DEFAULT_SNAPSHOT,
+    uiPreferences: createDefaultUiPreferences(),
     selectedModelByMode: createDefaultSelectedModels(),
   };
   private readonly listeners = new Set<StateChangeListener>();
 
   /** Applies surface-specific startup defaults (sidebar drawer state & default mode). */
-  public initHostDefaults(host: HostKind): void {
+  public initHostDefaults(
+    host: HostKind,
+    viewKind: AppViewKind = "workspace",
+    initialSettingsTab?: SettingsTabId | null,
+  ): void {
     const defaults = resolveHostDefaults(host);
-    this.update(defaults);
+    this.update({
+      ...defaults,
+      viewKind,
+      settingsOpen: viewKind === "settings",
+      activeSettingsTab: initialSettingsTab ?? this.state.activeSettingsTab,
+    });
+  }
+
+  public getViewKind(): AppViewKind {
+    return this.state.viewKind;
   }
 
   /** Returns a shallow copy of the full state snapshot. */
@@ -218,10 +318,49 @@ export class AppStateManager {
     this.update({ settingsOpen: open });
   }
 
+  public openSettings(tab?: SettingsTabId): void {
+    this.update({
+      settingsOpen: true,
+      activeSettingsTab: tab ?? this.state.activeSettingsTab,
+    });
+  }
+
+  public getActiveSettingsTab(): SettingsTabId {
+    return this.state.activeSettingsTab;
+  }
+
+  public setActiveSettingsTab(tab: SettingsTabId): void {
+    this.update({ activeSettingsTab: tab });
+  }
+
   public toggleSettings(): boolean {
     const next = !this.state.settingsOpen;
     this.update({ settingsOpen: next });
     return next;
+  }
+
+  public getUiPreferences(): AppUiPreferences {
+    return { ...this.state.uiPreferences };
+  }
+
+  public setUiPreferences(next: Partial<AppUiPreferences>): void {
+    const merged: AppUiPreferences = {
+      ...this.state.uiPreferences,
+      ...next,
+    };
+    applyUiPreferencesToDocument(merged);
+    this.update({ uiPreferences: merged });
+  }
+
+  public setBehaviorPreferences(opts: {
+    autoScrollStream?: boolean;
+    autoCollapseReasoningTools?: boolean;
+  }): void {
+    this.update({
+      autoScrollStream: opts.autoScrollStream ?? this.state.autoScrollStream,
+      autoCollapseReasoningTools:
+        opts.autoCollapseReasoningTools ?? this.state.autoCollapseReasoningTools,
+    });
   }
 
   public getAutomationOpen(): boolean {
@@ -392,6 +531,7 @@ export class AppStateManager {
   public resetForTests(): void {
     this.state = {
       ...DEFAULT_SNAPSHOT,
+      uiPreferences: createDefaultUiPreferences(),
       selectedModelByMode: createDefaultSelectedModels(),
     };
     this.notify();

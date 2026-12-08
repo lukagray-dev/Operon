@@ -1,0 +1,140 @@
+/* ============================================================================
+ * Models & Providers Settings Panel (`apps/ui/src/css/settings/main-content/models.css`)
+ * Provider Status Metadata, Model Discovery Box & Bundled Brand SVG Icons
+ * ============================================================================ */
+
+.provider-subinfo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.provider-status.is-configured {
+  color: var(--text-primary);
+}
+
+.provider-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+}
+
+.provider-active-model {
+  font-family: var(--mono-font);
+  font-size: 11px;
+}
+
+.models-discovery-column {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.models-discovered-box {
+  max-height: 220px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background-color: var(--bg-canvas);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.models-empty-box {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.model-discovered-row {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: var(--bg-surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.model-discovered-meta {
+  min-width: 0;
+}
+
+.model-discovered-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.model-discovered-id {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.model-discovered-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.model-cap-badge {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+}
+
+.model-default-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.model-default-btn:hover:not(.is-active) {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.model-default-btn.is-active,
+.model-default-btn.is-active:hover {
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  border-color: var(--accent-mono-bg);
+}
+
+/* Provider Brand SVGs */
+.icon-provider-google { background-image: url("../../../assets/icons/settings/provider-google.svg"); }
+.icon-provider-anthropic { background-image: url("../../../assets/icons/settings/provider-anthropic.svg"); }
+.icon-provider-openai { background-image: url("../../../assets/icons/settings/provider-openai.svg"); }
+.icon-provider-openrouter { background-image: url("../../../assets/icons/settings/provider-openrouter.svg"); }
+.icon-provider-groq { background-image: url("../../../assets/icons/settings/provider-groq.svg"); }
+.icon-provider-deepseek { background-image: url("../../../assets/icons/settings/provider-deepseek.svg"); }
+.icon-provider-mistral { background-image: url("../../../assets/icons/settings/provider-mistral.svg"); }
+.icon-provider-moonshot { background-image: url("../../../assets/icons/settings/provider-moonshot.svg"); }
+.icon-provider-qwen { background-image: url("../../../assets/icons/settings/provider-qwen.svg"); }
+.icon-provider-nvidia { background-image: url("../../../assets/icons/settings/provider-nvidia.svg"); }
+.icon-provider-huggingface { background-image: url("../../../assets/icons/settings/provider-huggingface.svg"); }
+.icon-provider-ollama { background-image: url("../../../assets/icons/settings/provider-ollama.svg"); }
+.icon-provider-custom { background-image: url("../../../assets/icons/settings/provider-custom.svg"); }

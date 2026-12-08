@@ -1,0 +1,112 @@
+/* ============================================================================
+ * Shared Settings Main-Content Styles (`apps/ui/src/css/settings/main-content/panels.css`)
+ * Only styles shared across multiple category panels live here.
+ * ============================================================================ */
+
+/* Shared clickable entity card list (used by Models & Channels) */
+.models-providers-list,
+.channels-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.provider-card,
+.channel-card {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background-color: var(--bg-surface-1);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.provider-card:hover,
+.channel-card:hover {
+  background-color: var(--bg-surface-2);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.provider-icon-wrapper,
+.channel-icon-wrapper {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-badge);
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.provider-icon,
+.channel-icon {
+  width: 20px;
+  height: 20px;
+  display: inline-block;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.provider-info,
+.channel-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.provider-label,
+.channel-label {
+  font-family: var(--ui-font);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.provider-action,
+.channel-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.provider-active-badge,
+.channel-status-badge {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.provider-active-badge,
+.channel-status-badge.is-enabled {
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  border-color: var(--accent-mono-bg);
+}
+
+.provider-chevron,
+.channel-chevron {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-secondary);
+}

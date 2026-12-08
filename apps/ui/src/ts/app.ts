@@ -12,23 +12,45 @@ import { initEmptyState } from "./main-content/empty-state/emptyState.js";
 import { initInputPanel } from "./main-content/input/input.js";
 import { initMessages } from "./main-content/messages/messages.js";
 import { initTopbar } from "./main-content/topbar/topbar.js";
-import { applyHostAttribute, detectHost, readBrowserEnvironment } from "./shared/host.js";
+import { initSettings } from "./settings/settings.js";
+import {
+  applyHostAttribute,
+  applyViewAttribute,
+  detectHost,
+  detectInitialSettingsTab,
+  detectViewKind,
+  readBrowserEnvironment,
+} from "./shared/host.js";
 import { initRpc } from "./shared/rpc.js";
 import { appState } from "./shared/state.js";
 import { initTooltips } from "./shared/tooltip.js";
 import { initTitlebar } from "./titlebar/titlebar.js";
 
 function bootstrap(): void {
-  const host = detectHost(readBrowserEnvironment());
+  const env = readBrowserEnvironment();
+  const host = detectHost(env);
+  const viewKind = detectViewKind(env);
+  const initialSettingsTab = detectInitialSettingsTab(env);
+
   applyHostAttribute(host);
-  appState.initHostDefaults(host);
+  applyViewAttribute(viewKind);
+  appState.initHostDefaults(host, viewKind, initialSettingsTab);
   initRpc(host);
+
+  if (viewKind === "settings") {
+    document.title = "Operon Settings";
+    initSettings(host, viewKind);
+    initTooltips();
+    return;
+  }
+
   initTitlebar(host);
   initLeftSidebar(host);
   initTopbar(host);
   initEmptyState(host);
   initMessages(host);
   initInputPanel(host);
+  initSettings(host, viewKind);
   initTooltips();
 }
 

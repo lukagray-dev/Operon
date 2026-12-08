@@ -1,0 +1,173 @@
+/* ============================================================================
+ * Appearance Settings Panel (`apps/ui/src/css/settings/main-content/appearance.css`)
+ * Code/Table Theme Grids, Bundled Font Cards & 60fps Thinking Orb Previews
+ * ============================================================================ */
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 10px;
+}
+
+.font-preview-grid {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.theme-preview-card,
+.orb-selection-card {
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.theme-preview-card:hover,
+.orb-selection-card:hover {
+  background-color: var(--bg-hover);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.theme-preview-card.is-selected,
+.orb-selection-card.is-selected {
+  border-color: var(--accent-mono-bg);
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.theme-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.theme-card-title {
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.theme-card-badge {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--text-muted);
+}
+
+.theme-preview-card.is-selected .theme-card-badge {
+  background-color: var(--accent-mono-bg);
+  border-color: var(--accent-mono-bg);
+}
+
+.theme-code-preview {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-family: var(--mono-font);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.theme-code-preview.is-github-dark {
+  background-color: #161b22;
+}
+
+.theme-code-preview.is-midnight-oled {
+  background-color: #000000;
+}
+
+.theme-code-preview.is-tokyo-night {
+  background-color: #151722;
+}
+
+.theme-code-preview.is-monokai-matrix {
+  background-color: #1c1d19;
+}
+
+.theme-table-preview {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.theme-table-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.theme-table-cell {
+  padding: 4px 8px;
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-1);
+}
+
+.theme-table-cell.is-head {
+  font-weight: 600;
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.theme-table-preview.is-modern-minimal .theme-table-cell.is-head {
+  background-color: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.theme-table-preview.is-boxed-grid .theme-table-cell {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.font-card-sample {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.font-sample-headline {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.font-sample-desc {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.orb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.orb-selection-card {
+  align-items: center;
+  text-align: center;
+  padding: 14px 10px;
+}
+
+.orb-preview-canvas {
+  width: 64px;
+  height: 64px;
+}
+
+.orb-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.orb-card-subtitle {
+  font-size: 11px;
+  color: var(--text-secondary);
+}

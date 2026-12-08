@@ -134,7 +134,9 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
   }
 
   document.getElementById("btn-sidebar-library")?.classList.toggle("active", snapshot.libraryOpen);
-  document.getElementById("btn-sidebar-connectors")?.classList.toggle("active", snapshot.connectorsOpen);
+  document
+    .getElementById("btn-sidebar-connectors")
+    ?.classList.toggle("active", snapshot.settingsOpen && snapshot.activeSettingsTab === "channels");
 
   // Sync Google Sign-In/Up button vs Signed-In Profile footer.
   const authBtn = document.getElementById("btn-sidebar-auth");
@@ -233,7 +235,7 @@ function setupTopActions(): void {
   });
 
   document.getElementById("btn-sidebar-connectors")?.addEventListener("click", () => {
-    appState.toggleConnectors();
+    appState.openSettings("channels");
     if (appState.getHostKind() !== "desktop") {
       appState.setSidebarOpen(false);
     }

@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as vscode from "vscode";
 import { DaemonClient, resolveDaemonBinary } from "./daemonClient";
-import { renderWebviewHtml } from "./webviewHtml";
+import { renderWebviewHtml, type RenderWebviewHtmlOptions } from "./webviewHtml";
 
 /** Resolves the static UI folder (`ui/` packaged in extension, or monorepo `../ui/dist`). */
 function resolveUiRoot(extensionPath: string): string {
@@ -24,6 +24,7 @@ function resolveUiRoot(extensionPath: string): string {
 function buildHtmlForWebview(
   webview: vscode.Webview,
   extensionPath: string,
+  options?: RenderWebviewHtmlOptions,
 ): string {
   const uiRoot = resolveUiRoot(extensionPath);
   const indexPath = resolve(uiRoot, "index.html");
@@ -36,15 +37,59 @@ function buildHtmlForWebview(
   }
 
   const rawHtml = readFileSync(indexPath, "utf8");
-  return renderWebviewHtml(rawHtml, webview.cspSource, (relPath) => {
-    const targetUri = vscode.Uri.file(resolve(uiRoot, relPath));
-    return webview.asWebviewUri(targetUri).toString();
+  return renderWebviewHtml(
+    rawHtml,
+    webview.cspSource,
+    (relPath) => {
+      const targetUri = vscode.Uri.file(resolve(uiRoot, relPath));
+      return webview.asWebviewUri(targetUri).toString();
+    },
+    options,
+  );
+}
+
+let activeSettingsPanel: vscode.WebviewPanel | undefined;
+
+function openOrRevealSettingsPanel(
+  extensionPath: string,
+  daemon: DaemonClient,
+  initialTab?: string,
+): void {
+  if (activeSettingsPanel) {
+    activeSettingsPanel.reveal(vscode.ViewColumn.Active);
+    return;
+  }
+
+  const uiRoot = resolveUiRoot(extensionPath);
+  const panel = vscode.window.createWebviewPanel(
+    "operon.settings",
+    "Operon Settings",
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [vscode.Uri.file(uiRoot)],
+    },
+  );
+  activeSettingsPanel = panel;
+  panel.webview.html = buildHtmlForWebview(panel.webview, extensionPath, {
+    view: "settings",
+    initialTab,
+  });
+
+  const bridgeSub = attachRpcBridge(panel.webview, daemon, extensionPath);
+  panel.onDidDispose(() => {
+    bridgeSub.dispose();
+    if (activeSettingsPanel === panel) {
+      activeSettingsPanel = undefined;
+    }
   });
 }
 
 function attachRpcBridge(
   webview: vscode.Webview,
   daemon: DaemonClient,
+  extensionPath: string,
 ): vscode.Disposable {
   return webview.onDidReceiveMessage(async (message: unknown) => {
     const msg = message as { type?: string; payload?: string } | undefined;
@@ -52,21 +97,71 @@ function attachRpcBridge(
       return;
     }
 
+    let parsedRequest: { id?: number | string | null; method?: string; params?: Record<string, unknown> } = {};
+    try {
+      parsedRequest = JSON.parse(msg.payload) as typeof parsedRequest;
+    } catch {
+      // Forward malformed JSON to daemon so canonical -32700 error handling runs.
+    }
+
+    // Intercept `shell.open_settings` in the extension host to launch an editor-area WebviewPanel tab.
+    if (parsedRequest.method === "shell.open_settings") {
+      const tab = typeof parsedRequest.params?.tab === "string" ? parsedRequest.params.tab : undefined;
+      openOrRevealSettingsPanel(extensionPath, daemon, tab);
+      await webview.postMessage({
+        type: "operon.rpc.reply",
+        payload: JSON.stringify({
+          jsonrpc: "2.0",
+          id: parsedRequest.id ?? null,
+          result: { opened_in_tab: true },
+        }),
+      });
+      return;
+    }
+
+    // Intercept `shell.pick_directory` to open the native OS folder dialog via VS Code's host API.
+    if (parsedRequest.method === "shell.pick_directory") {
+      const title =
+        typeof parsedRequest.params?.title === "string" && parsedRequest.params.title.trim()
+          ? parsedRequest.params.title.trim()
+          : "Select Folder";
+      const defaultPathRaw =
+        typeof parsedRequest.params?.default_path === "string"
+          ? parsedRequest.params.default_path.trim()
+          : "";
+      const defaultUri =
+        defaultPathRaw && !defaultPathRaw.startsWith("~")
+          ? vscode.Uri.file(defaultPathRaw)
+          : undefined;
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: "Select Folder",
+        title,
+        ...(defaultUri ? { defaultUri } : {}),
+      });
+      await webview.postMessage({
+        type: "operon.rpc.reply",
+        payload: JSON.stringify({
+          jsonrpc: "2.0",
+          id: parsedRequest.id ?? null,
+          result: {
+            supported: true,
+            path: picked?.[0]?.fsPath ?? null,
+          },
+        }),
+      });
+      return;
+    }
+
     try {
       const reply = await daemon.sendRaw(msg.payload);
       await webview.postMessage({ type: "operon.rpc.reply", payload: reply });
     } catch (err) {
-      let id: number | string | null = null;
-      try {
-        const parsed = JSON.parse(msg.payload) as { id?: number | string | null };
-        id = parsed.id ?? null;
-      } catch {
-        // Keep null id if incoming payload was invalid JSON.
-      }
-
       const errorReply = JSON.stringify({
         jsonrpc: "2.0",
-        id,
+        id: parsedRequest.id ?? null,
         error: {
           code: -32603,
           message: err instanceof Error ? err.message : "Daemon communication failed",
@@ -94,7 +189,7 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
       webviewView.webview,
       this.extensionPath,
     );
-    attachRpcBridge(webviewView.webview, this.daemon);
+    attachRpcBridge(webviewView.webview, this.daemon, this.extensionPath);
   }
 }
 
@@ -132,7 +227,7 @@ export function activate(context: vscode.ExtensionContext): void {
         panel.webview,
         context.extensionPath,
       );
-      const bridgeSub = attachRpcBridge(panel.webview, daemon);
+      const bridgeSub = attachRpcBridge(panel.webview, daemon, context.extensionPath);
       panel.onDidDispose(() => bridgeSub.dispose());
     }),
   );

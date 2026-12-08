@@ -1,0 +1,110 @@
+/* ============================================================================
+ * Channels Settings Panel (`apps/ui/src/css/settings/main-content/channels.css`)
+ * Owner Allowlist Chips, WhatsApp Pairing Modals & Connector Brand SVG Icons
+ * ============================================================================ */
+
+.channel-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.channel-allowlist-wrap {
+  width: min(340px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.channel-allowlist-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.channel-allowlist-input-row .settings-input {
+  flex: 1;
+}
+
+.channel-allowlist-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background-color: var(--bg-canvas);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  min-height: 38px;
+}
+
+.channel-allowlist-chip {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.channel-allowlist-remove {
+  width: 14px;
+  height: 14px;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.channel-allowlist-remove .ui-icon {
+  width: 10px;
+  height: 10px;
+  background-color: var(--text-secondary);
+}
+
+.channel-allowlist-remove:hover .ui-icon {
+  background-color: #ff453a;
+}
+
+.channel-pairing-steps {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.channel-pairing-stage {
+  padding: 16px;
+  border-radius: 14px;
+  background-color: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 110px;
+}
+
+.channel-pairing-qr-img {
+  width: 140px;
+  height: 140px;
+  border-radius: 10px;
+}
+
+.channel-pairing-code {
+  font-family: var(--mono-font);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-primary);
+}
+
+.icon-channel-whatsapp { background-image: url("../../../assets/icons/settings/connector-whatsapp.svg"); }
+.icon-channel-telegram { background-image: url("../../../assets/icons/settings/connector-telegram.svg"); }
+.icon-channel-discord { background-image: url("../../../assets/icons/settings/connector-discord.svg"); }
+.icon-channel-slack { background-image: url("../../../assets/icons/settings/connector-slack.svg"); }
+.icon-channel-feishu { background-image: url("../../../assets/icons/settings/connector-feishu.svg"); }

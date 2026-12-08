@@ -5,7 +5,7 @@
  * and sets `<html data-host="...">` so CSS and features adapt without separate builds.
  */
 
-import type { HostKind } from "./types.js";
+import type { AppViewKind, HostKind, SettingsTabId } from "./types.js";
 
 /** Subset of globals inspected to detect which shell loaded `apps/ui/dist/`. */
 export interface HostEnvironment {
@@ -14,6 +14,8 @@ export interface HostEnvironment {
   hasTauri?: boolean;
   hasVsCodeApi?: boolean;
   hasChromeRuntime?: boolean;
+  dataView?: string;
+  dataSettingsTab?: string;
 }
 
 const VALID_HOSTS: ReadonlySet<string> = new Set([
@@ -21,6 +23,16 @@ const VALID_HOSTS: ReadonlySet<string> = new Set([
   "desktop",
   "vscode",
   "chrome",
+]);
+
+const VALID_SETTINGS_TABS: ReadonlySet<string> = new Set([
+  "general",
+  "appearance",
+  "models",
+  "permissions",
+  "channels",
+  "memory",
+  "about",
 ]);
 
 /**
@@ -53,12 +65,50 @@ export function detectHost(env: HostEnvironment): HostKind {
   return "desktop";
 }
 
+/**
+ * Detects whether the shared `index.html` bundle booted as the main chat workspace
+ * (`workspace`) or as a standalone editor/browser Settings tab (`settings`).
+ */
+export function detectViewKind(env: HostEnvironment): AppViewKind {
+  if (env.search) {
+    const queryView = new URLSearchParams(env.search).get("view");
+    if (queryView === "settings") {
+      return "settings";
+    }
+  }
+  if (env.dataView === "settings") {
+    return "settings";
+  }
+  return "workspace";
+}
+
+/**
+ * Resolves an optional initial Settings tab requested via `?tab=...` or `data-settings-tab`.
+ */
+export function detectInitialSettingsTab(env: HostEnvironment): SettingsTabId | null {
+  const normalizeTab = (raw: string | undefined): SettingsTabId | null => {
+    if (!raw) return null;
+    if (raw === "connectors") return "channels";
+    return VALID_SETTINGS_TABS.has(raw) ? (raw as SettingsTabId) : null;
+  };
+
+  if (env.search) {
+    const queryTab = new URLSearchParams(env.search).get("tab") ?? undefined;
+    const mapped = normalizeTab(queryTab);
+    if (mapped) {
+      return mapped;
+    }
+  }
+  return normalizeTab(env.dataSettingsTab);
+}
+
 /** Reads the live browser globals into a plain `HostEnvironment` descriptor. */
 export function readBrowserEnvironment(): HostEnvironment {
   const win = globalThis as Record<string, unknown>;
   const chromeObj = win.chrome as
     | { runtime?: { id?: string } }
     | undefined;
+  const docEl = typeof document !== "undefined" ? document.documentElement : null;
 
   return {
     search: typeof location !== "undefined" ? location.search : "",
@@ -66,6 +116,8 @@ export function readBrowserEnvironment(): HostEnvironment {
     hasTauri: typeof win.__TAURI_INTERNALS__ !== "undefined",
     hasVsCodeApi: typeof win.acquireVsCodeApi === "function",
     hasChromeRuntime: Boolean(chromeObj?.runtime?.id),
+    dataView: docEl?.dataset.view,
+    dataSettingsTab: docEl?.dataset.settingsTab,
   };
 }
 
@@ -73,5 +125,12 @@ export function readBrowserEnvironment(): HostEnvironment {
 export function applyHostAttribute(host: HostKind): void {
   if (typeof document !== "undefined") {
     document.documentElement.dataset.host = host;
+  }
+}
+
+/** Applies `<html data-view="...">` on the active document (`workspace` or `settings`). */
+export function applyViewAttribute(view: AppViewKind): void {
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.view = view;
   }
 }

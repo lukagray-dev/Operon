@@ -173,16 +173,174 @@ fn try_handle_desktop_shell_rpc(
     }
 }
 
-/// Desktop IPC command: intercepts `window.*` / `shell.open_external` on the active
+/// Opens the native OS folder picker dialog using platform APIs (`FolderBrowserDialog` on
+/// Windows with hidden console window, `osascript` on macOS, `zenity`/`kdialog` on Linux).
+/// Returns `Ok(None)` when the user cancels without choosing a directory.
+#[cfg(not(mobile))]
+fn pick_native_directory(title: &str, default_path: &str) -> Result<Option<String>, String> {
+    let trimmed_title = if title.trim().is_empty() {
+        "Select Folder"
+    } else {
+        title.trim()
+    };
+    let trimmed_default = default_path.trim();
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // Prevents a brief console window flash when running PowerShell from the GUI process.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+if ($env:OPERON_PICKER_TITLE) { $dialog.Description = $env:OPERON_PICKER_TITLE }
+$dialog.UseDescriptionForTitle = $true
+$startDir = $env:OPERON_PICKER_DIR
+if ($startDir -and $startDir.StartsWith('~')) {
+    $startDir = Join-Path $HOME ($startDir.Substring(1).TrimStart('\', '/'))
+}
+if ($startDir -and (Test-Path -LiteralPath $startDir -PathType Container)) {
+    $dialog.SelectedPath = (Resolve-Path -LiteralPath $startDir).Path
+}
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$result = $dialog.ShowDialog($owner)
+$owner.Dispose()
+if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.SelectedPath) {
+    [Console]::Out.Write($dialog.SelectedPath)
+}
+$dialog.Dispose()
+"#;
+
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+            .env("OPERON_PICKER_TITLE", trimmed_title)
+            .env("OPERON_PICKER_DIR", trimmed_default)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|err| format!("failed to launch Windows folder picker: {err}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Windows folder picker failed: {}", stderr.trim()));
+        }
+
+        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        return Ok(if selected.is_empty() { None } else { Some(selected) });
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = r#"
+set pickerPrompt to system attribute "OPERON_PICKER_TITLE"
+set defaultDir to system attribute "OPERON_PICKER_DIR"
+try
+    if defaultDir is not "" then
+        set chosenFolder to choose folder with prompt pickerPrompt default location (POSIX file defaultDir)
+    else
+        set chosenFolder to choose folder with prompt pickerPrompt
+    end if
+    return POSIX path of chosenFolder
+on error number -128
+    return ""
+end try
+"#;
+        let output = std::process::Command::new("osascript")
+            .args(["-e", script])
+            .env("OPERON_PICKER_TITLE", trimmed_title)
+            .env("OPERON_PICKER_DIR", trimmed_default)
+            .output()
+            .map_err(|err| format!("failed to launch macOS folder picker: {err}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("macOS folder picker failed: {}", stderr.trim()));
+        }
+
+        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        return Ok(if selected.is_empty() { None } else { Some(selected) });
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        if let Ok(output) = std::process::Command::new("zenity")
+            .args([
+                "--file-selection",
+                "--directory",
+                "--title",
+                trimmed_title,
+            ])
+            .output()
+        {
+            if output.status.success() {
+                let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                return Ok(if selected.is_empty() { None } else { Some(selected) });
+            }
+            if output.status.code() == Some(1) {
+                return Ok(None);
+            }
+        }
+
+        if let Ok(output) = std::process::Command::new("kdialog")
+            .args(["--getexistingdirectory", trimmed_default])
+            .output()
+        {
+            if output.status.success() {
+                let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                return Ok(if selected.is_empty() { None } else { Some(selected) });
+            }
+            if output.status.code() == Some(1) {
+                return Ok(None);
+            }
+        }
+
+        Err("no native OS folder picker (zenity or kdialog) available".to_string())
+    }
+}
+
+/// Desktop IPC command: intercepts `window.*` / `shell.*` on the active
 /// Tauri window and forwards all other JSON-RPC payloads to the `operon` child daemon.
 #[cfg(not(mobile))]
 #[tauri::command]
-fn rpc_call(
+async fn rpc_call(
     window: WebviewWindow,
     app: AppHandle,
     bridge: State<'_, DaemonBridge>,
     payload: String,
 ) -> Result<String, String> {
+    if let Ok(parsed) = serde_json::from_str::<Value>(&payload) {
+        if parsed.get("method").and_then(Value::as_str) == Some("shell.pick_directory") {
+            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+            let title = parsed
+                .get("params")
+                .and_then(|p| p.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("Select Folder")
+                .to_string();
+            let default_path = parsed
+                .get("params")
+                .and_then(|p| p.get("default_path"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+
+            // Run the modal OS picker off the main Tauri thread so the UI stays responsive.
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                pick_native_directory(&title, &default_path)
+            })
+            .await
+            .map_err(|err| format!("folder picker task failed: {err}"))?;
+
+            return Ok(match picked {
+                Ok(path) => rpc_ok(id, json!({ "supported": true, "path": path })),
+                Err(err) => rpc_err(id, -32603, err),
+            });
+        }
+    }
+
     if let Some(reply) = try_handle_desktop_shell_rpc(&window, &app, &payload) {
         return Ok(reply);
     }
