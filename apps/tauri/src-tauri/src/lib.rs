@@ -229,7 +229,7 @@ $dialog.Dispose()
         }
 
         let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        return Ok(if selected.is_empty() { None } else { Some(selected) });
+        Ok(if selected.is_empty() { None } else { Some(selected) })
     }
 
     #[cfg(target_os = "macos")]
@@ -261,7 +261,7 @@ end try
         }
 
         let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        return Ok(if selected.is_empty() { None } else { Some(selected) });
+        Ok(if selected.is_empty() { None } else { Some(selected) })
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]

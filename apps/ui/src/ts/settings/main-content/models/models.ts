@@ -475,7 +475,17 @@ function renderProviderSetupView(
         profile.defaults.research_provider === providerId &&
         profile.defaults.research_model === m.id;
       setResBtn.className = `model-default-btn ${isRes ? "is-active" : ""}`;
-      setResBtn.textContent = isRes ? "Research ✓" : "Set Research";
+      if (isRes) {
+        const checkIcon = document.createElement("span");
+        checkIcon.className = "ui-icon icon-model-check";
+        checkIcon.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = "Research";
+        setResBtn.appendChild(checkIcon);
+        setResBtn.appendChild(label);
+      } else {
+        setResBtn.textContent = "Set Research";
+      }
       setResBtn.addEventListener("click", () => {
         profile.defaults.research_provider = providerId;
         profile.defaults.research_model = m.id;
@@ -487,7 +497,17 @@ function renderProviderSetupView(
       const isWork =
         profile.defaults.work_provider === providerId && profile.defaults.work_model === m.id;
       setWorkBtn.className = `model-default-btn ${isWork ? "is-active" : ""}`;
-      setWorkBtn.textContent = isWork ? "Work ✓" : "Set Work";
+      if (isWork) {
+        const checkIcon = document.createElement("span");
+        checkIcon.className = "ui-icon icon-model-check";
+        checkIcon.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = "Work";
+        setWorkBtn.appendChild(checkIcon);
+        setWorkBtn.appendChild(label);
+      } else {
+        setWorkBtn.textContent = "Set Work";
+      }
       setWorkBtn.addEventListener("click", () => {
         profile.defaults.work_provider = providerId;
         profile.defaults.work_model = m.id;

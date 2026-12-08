@@ -68,7 +68,7 @@ All Operon configuration, persistent memory, default workspace files, and sessio
 
 When `operon-rs` initializes `~/.operon/` on first launch (or when any required directory/file is missing), it executes an idempotent bootstrap routine using atomic file writes:
 
-1. **Directory Creation:** Creates `~/.operon/`, `config/`, `memory/owner/`, `memory/guest/`, `workspace/`, `sessions/research/`, `sessions/work/owner/`, `sessions/work/guest/`, `sessions/whatsapp/owner/`, `sessions/whatsapp/guest/`, `sessions/telegram/owner/`, and `sessions/telegram/guest/`.
+1. **Directory Creation:** Creates `~/.operon/`, `config/`, `memory/owner/`, `memory/guest/`, `workspace/`, `sessions/research/`, `sessions/work/owner/`, `sessions/work/guest/`, and `{owner,guest}/` session directories for all configured channels (`whatsapp`, `telegram`, `discord`, `slack`, `feishu`).
 2. **Default Config Files:** Writes default JSON structures for `index.json`, `config/profile.json`, `config/config.json`, `config/permissions.json`, `config/channels.json`, `config/mcp.json`, and `config/cron.json` if absent.
 3. **Default Workspace Allowlists:**
    * Pre-populates `profiles.owner.allowed_directories` in `config/permissions.json` with the portable tilde path `"~/.operon/workspace"` (matching `workspace.owner_default_dir` in `config/config.json`; expanded and canonicalized at runtime for cross-OS sync safety) so non-project Owner Work sessions work out of the box without prompting.
@@ -200,7 +200,7 @@ Synced via the user's private Google Drive `appDataFolder`. While the Google OAu
 
 ### `config/config.json` (Application & UI Preferences)
 
-Stores user interface preferences (matching `docs/UI-PREFERANCES.md`), default non-project workspace paths for both **Owner** and **Guest** sessions, and synchronization settings.
+Stores user interface preferences (matching `docs/UI-PREFERANCES.md`), default non-project workspace paths for both **Owner** and **Guest** sessions, synchronization settings, and desktop/session behavior defaults.
 
 ```json
 {
@@ -208,7 +208,14 @@ Stores user interface preferences (matching `docs/UI-PREFERANCES.md`), default n
   "ui": {
     "mono_font": "KodeMono",
     "assistant_font": "Literata",
-    "ui_font": "OpenSans"
+    "ui_font": "OpenSans",
+    "code_block_theme": "github-dark",
+    "show_line_numbers": true,
+    "highlight_inline_code": true,
+    "table_theme": "github-dark",
+    "thinking_orb_style": "composing",
+    "orb_speed_multiplier": 3.0,
+    "show_live_orb": true
   },
   "workspace": {
     "owner_default_dir": "~/.operon/workspace",
@@ -217,6 +224,19 @@ Stores user interface preferences (matching `docs/UI-PREFERANCES.md`), default n
   "sync": {
     "drive_enabled": true,
     "max_media_sync_bytes": 10485760
+  },
+  "behavior": {
+    "autostart_enabled": false,
+    "minimize_to_tray_enabled": false,
+    "start_minimized": false,
+    "close_button_action": 0,
+    "global_auto_approve_default": false,
+    "auto_scroll_stream": true,
+    "notify_on_permission_request": true,
+    "notify_on_response_complete": true,
+    "auto_collapse_reasoning_tools": false,
+    "auto_update_checks": true,
+    "telemetry_enabled": false
   }
 }
 ```
@@ -229,29 +249,80 @@ Follows the exact schema and three-state evaluation rules (`allow` / `ask` / `de
 
 ### `config/channels.json` (Messaging Channels & Owner Allowlist)
 
-Stores messaging connector configuration (WhatsApp, Telegram, and future channels) and the `owner_allowlist`—the list of phone numbers or platform user IDs whose incoming messages are elevated to `role: "owner"` instead of defaulting to `role: "guest"`. Channel session histories and WhatsApp auth state live inside `~/.operon/sessions/<channel>/` rather than `config/`.
+Stores messaging connector configuration uniformly across all five supported platforms (`whatsapp`, `telegram`, `discord`, `slack`, `feishu`) and each platform's `owner_allowlist`—the list of phone numbers or platform user IDs whose incoming messages are elevated to `role: "owner"` instead of defaulting to `role: "guest"`. Channel session histories and WhatsApp auth state live inside `~/.operon/sessions/<channel>/` rather than `config/`.
 
 ```json
 {
   "version": 1,
   "whatsapp": {
+    "id": "whatsapp",
     "enabled": false,
+    "owner_allowlist": ["+919876543210"],
+    "workspace_dir": "",
     "session_data_dir": "~/.operon/sessions/whatsapp/.auth",
-    "owner_allowlist": [
-      "+919876543210"
-    ]
+    "bot_token": "",
+    "app_token": "",
+    "app_id": "",
+    "app_secret": "",
+    "guild_id": "",
+    "domain": "feishu"
   },
   "telegram": {
+    "id": "telegram",
     "enabled": false,
+    "owner_allowlist": ["123456789"],
+    "workspace_dir": "",
+    "session_data_dir": "",
     "bot_token": "",
-    "owner_allowlist": [
-      "123456789"
-    ]
+    "app_token": "",
+    "app_id": "",
+    "app_secret": "",
+    "guild_id": "",
+    "domain": "feishu"
+  },
+  "discord": {
+    "id": "discord",
+    "enabled": false,
+    "owner_allowlist": [],
+    "workspace_dir": "",
+    "session_data_dir": "",
+    "bot_token": "",
+    "app_token": "",
+    "app_id": "",
+    "app_secret": "",
+    "guild_id": "",
+    "domain": "feishu"
+  },
+  "slack": {
+    "id": "slack",
+    "enabled": false,
+    "owner_allowlist": [],
+    "workspace_dir": "",
+    "session_data_dir": "",
+    "bot_token": "",
+    "app_token": "",
+    "app_id": "",
+    "app_secret": "",
+    "guild_id": "",
+    "domain": "feishu"
+  },
+  "feishu": {
+    "id": "feishu",
+    "enabled": false,
+    "owner_allowlist": [],
+    "workspace_dir": "",
+    "session_data_dir": "",
+    "bot_token": "",
+    "app_token": "",
+    "app_id": "",
+    "app_secret": "",
+    "guild_id": "",
+    "domain": "feishu"
   }
 }
 ```
 
-* **Role & Storage Resolution Rule:** When a message arrives from a messaging channel (e.g., `whatsapp` or `telegram`), `operon-rs` normalizes the sender identifier (E.164 phone number for WhatsApp; numeric string ID for Telegram) and checks `channels[platform].owner_allowlist`:
+* **Role & Storage Resolution Rule:** When a message arrives from a messaging channel (`whatsapp`, `telegram`, `discord`, `slack`, or `feishu`), `operon-rs` normalizes the sender identifier (E.164 phone number for WhatsApp; platform user ID for Telegram/Discord/Slack/Feishu) and checks `channels[platform].owner_allowlist`:
   * Match found $\rightarrow$ `role = "owner"` (routes memory to `memory/owner/` and session files to `sessions/<channel>/owner/<session-id>/`).
   * No match $\rightarrow$ `role = "guest"` (routes memory to `memory/guest/` and session files to `sessions/<channel>/guest/<session-id>/`).
 

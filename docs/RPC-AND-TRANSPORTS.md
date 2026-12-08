@@ -155,12 +155,12 @@ All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirr
 | :--- | :--- | :--- |
 | `session.event` (`TextDelta` / `ThinkingDelta`) | `session_id`, `text` | Live Markdown & reasoning stream in `main-content/` |
 | `session.event` (`WorkSpanTick` / `WorkSpanClosed`) | `session_id`, `span_id`, `duration_ms`, `before_content_index` | `Working... 1s` $\rightarrow$ `Worked for 12s` pills |
-| `session.event` (`ToolCallStart` / `ArgsReady` / `Progress` / `Result`) | `session_id`, `call_id`, `name`, `is_error`, `duration_ms` | Expandable tool cards & raw-text previews |
+| `session.event` (`ToolCallStart` / `ToolCallArgsReady` / `ToolCallProgress` / `ToolCallResult`) | `session_id`, `call_id`, `name`, `is_error`, `duration_ms` | Expandable tool cards & raw-text previews |
 | `session.event` (`ApprovalRequired` / `OutOfBoundsDirPrompt`) | `session_id`, `request_id`, `tool`, `path`, `choices` | Interactive Allow/Deny or 3-choice directory card |
 | `session.event` (`AskQuestion`) | `session_id`, `request_id`, `question`, `options` | Multiple-choice card + automatic `"Other"` input |
-| `session.event` (`SubagentSpawned` / `Progress` / `Completed` / `Failed`) | `parent_session_id`, `subagent_session_id`, `call_id` | Collapsible subagent trace card |
+| `session.event` (`SubagentSpawned` / `SubagentProgress` / `SubagentCompleted` / `SubagentFailed`) | `call_id`, `subagent_session_id`, `title` / `summary` / `error` | Collapsible subagent trace card |
 | `session.event` (`CompactionStarted` / `CompactionOccurred`) | `session_id`, `tokens_before`, `tokens_after`, `active_from_message_index` | `"Context Compacted"` divider pill |
-| `session.event` (`TokenUsageUpdated` / `TurnComplete` / `Done` / `Error`) | `session_id`, token counts, terminal status | Context gauge & idle/error state transition |
+| `session.event` (`TokenUsageUpdated` / `TurnComplete` / `Done` / `Cancelled` / `Error`) | `session_id`, token counts, terminal status | Context gauge & idle/cancelled/error state transition |
 | `storage.changed` | `paths`, `scopes` (`index`, `config`, `memory`, `session`) | Instant sidebar & Settings refresh across Desktop/VS Code/Chrome |
 
 ### 4.2 Reverse-RPC `BrowserHost` Bridge (`host/browser_bridge.rs`)
@@ -198,36 +198,54 @@ All RPC methods use **lowercase `domain.action`** naming with typed `serde` para
 * `session.list` — Reads `~/.operon/index.json` (supports optional `mode`, `archived`, `query` filters).
 * `session.get` — Loads full `<session-id>.json` (or `<subagent-session-id>.json`) bundle for rendering.
 * `session.create` — Creates a new `res_<ULID>` (Research) or `wrk_<ULID>` (Work) bundle with `host`, optional `workspace_dir`, `provider`, `model`, and captures `initial_snapshot`.
-* `session.send` — Appends user message (plus uploaded `.media` attachments), spawns turn execution on `operon-rs::session::runner`, and registers `cmd_tx` in `BridgeState`.
+* `session.send` — Appends user message (plus uploaded `.media` attachments, optional `provider`, `model`, `reasoning_effort`, and `auto_approve`), spawns turn execution on `operon-rs::session::runner`, and registers `cmd_tx` in `BridgeState`.
 * `session.cancel` — Sends `SessionCommand::Cancel` to the specified `session_id`.
-* `session.rollback` — Truncates `session.messages` to target `message_id`, reconciles `active_from_message_index`, prunes orphaned sidecars/sources, and updates `index.json`.
+* `session.rollback` — Truncates `session.messages` to target `message_id` (supporting `inclusive` flag), reconciles `active_from_message_index`, prunes orphaned sidecars/sources, and updates `index.json`.
 * `session.fork` — Clones a sibling session bundle from a target assistant `message_id` (`forked_from`).
 * `session.feedback` — Toggles `"like"` / `"dislike"` / `null` on a target assistant `message_id`.
+* `session.move` — Moves a Work session between standalone (`workspace_dir: null`) and a project `workspace_dir`, updating manifest + bundle atomically.
 * `session.rename` / `session.pin` / `session.archive` / `session.delete` — Updates manifest/bundle atomically and triggers `storage.changed`.
 
-### 5.3 Approvals & Clarifications (`handlers/approval.rs`)
+### 5.3 Workspace Git Helpers (`handlers/session.rs` / `operon-rs`)
+
+* `workspace.branches` — Lists available Git branches and `current_branch` for a given `workspace_dir`.
+* `workspace.checkout` — Checks out a target Git `branch` inside `workspace_dir` before dispatching a Work prompt.
+
+### 5.4 Approvals & Clarifications (`handlers/approval.rs`)
 
 * `approval.respond` — Params: `{ session_id, request_id, decision: "allow" | "deny" | "allow_once" | "allow_and_add" }`. Delivers `SessionCommand` to the suspended `session_id` (and persists directory allowlist via `operon-rs` on `"allow_and_add"`).
 * `ask.respond` — Params: `{ session_id, request_id, answer }`. Resumes `ask_question` with the selected choice or custom `"Other"` text.
 
-### 5.4 Settings, Permissions & Memory (`handlers/settings.rs`)
+### 5.5 Settings, Permissions, Channels & Memory (`handlers/settings.rs`)
 
-* `settings.get` — Returns `{ app, profile_redacted, permissions, channels, mcp, cron }` (masking/redacting secrets as needed for display or explicitly providing profile settings for the Settings form).
+* `settings.get` — Returns `{ app, profile_redacted, permissions, channels, mcp, cron }`.
 * `settings.save_app` / `settings.save_profile` / `settings.save_permissions` / `settings.save_channels` / `settings.save_mcp` / `settings.save_cron` — Validates and atomically writes the corresponding `~/.operon/config/*.json` file (preserving cross-OS `allowed_directories`).
 * `settings.memory_list` / `settings.memory_read` / `settings.memory_write` / `settings.memory_delete` — Owner/Guest memory inspection & editing scoped to `memory/{owner|guest}/` for the Settings Memory tab.
+* `channels.test` — Verifies connector credentials/connectivity for a configured channel (`whatsapp`, `telegram`, `discord`, `slack`, `feishu`).
+* `channels.whatsapp_pair` — Initiates WhatsApp pairing (`mode: "qr" | "code"`) and returns `{ mode, pairing_code?, qr_svg_data_uri? }`.
 
-### 5.5 Providers & Discovery (`handlers/provider.rs`)
+### 5.6 Providers & Discovery (`handlers/provider.rs`)
 
-* `provider.list` — Lists supported LLM providers, configured status, and cached catalog models.
-* `provider.discover` — Queries a provider's live `/models` endpoint (via `operon-rs::providers::discovery`) and returns context window + vision/video capabilities.
+* `provider.list` — Lists supported LLM providers, configured status, cached catalog models, and mode `defaults`.
+* `provider.discover` — Queries a provider's live `/models` endpoint (via `operon-rs::providers::discovery`) and returns context window + vision/video/reasoning capabilities.
 
-### 5.6 Google OAuth & Drive Sync (`handlers/sync.rs`)
+### 5.7 Google OAuth & Drive Sync (`handlers/sync.rs`)
 
 * `auth.status` — Returns signed-in Google account metadata (`sub`, `email`, `name`, `avatar_url`) or `signed_out`.
 * `auth.signin` / `auth.signout` — Launches Google OAuth 2.0 PKCE sign-in (storing refresh token in OS Keychain / Keystore) or revokes local tokens.
 * `sync.now` — Triggers immediate `appDataFolder` SHA-256 diff & bidirectional sync (`operon-rs::sync::drive`).
 
-### 5.7 Remote Control (`remote/client.rs` & `handlers/`)
+### 5.8 Host Shell & Window Controls (Intercepted by Host Shells)
+
+Handled directly by the host shell (`apps/tauri/src-tauri`, `apps/vscode`, `apps/chrome`) before reaching `operon` daemon (and simulated in `mockTransport.ts` under `?mock=1`):
+
+* `window.minimize` / `window.toggle_maximize` / `window.is_maximized` / `window.close` / `window.start_dragging` / `window.exit` / `window.new` — Desktop custom titlebar and multi-window controls (`apps/tauri`).
+* `shell.open_external` — Validates `https://` URLs and launches the OS default browser.
+* `shell.open_in` — Opens a `workspace_dir` in `vscode`, `antigravity`, `explorer`, or `terminal`.
+* `shell.open_settings` — Opens Settings in a dedicated VS Code editor tab or Chrome tab (`{ opened_in_tab: boolean }`).
+* `shell.pick_directory` — Launches the native OS folder picker (`{ supported: boolean, path: string | null }`).
+
+### 5.9 Remote Control (`remote/client.rs` & `handlers/`)
 
 * `remote.devices` — Queries the stateless relay for online Desktop / VS Code instances belonging to the same Google `sub`.
 * `remote.connect` / `remote.disconnect` / `remote.status` — Manages Mobile Remote Cockpit connection to a target `device_id`.

@@ -109,7 +109,21 @@
   color: var(--text-secondary);
   font-size: 10.5px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   cursor: pointer;
+}
+
+.model-default-btn .ui-icon {
+  width: 11px;
+  height: 11px;
+  background-color: currentColor;
+}
+
+.icon-model-check {
+  -webkit-mask-image: url("../../../assets/icons/settings/permission-allow.svg");
+  mask-image: url("../../../assets/icons/settings/permission-allow.svg");
 }
 
 .model-default-btn:hover:not(.is-active) {

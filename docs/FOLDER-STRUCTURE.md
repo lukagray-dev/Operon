@@ -454,7 +454,10 @@ crates/operon-rs/
     │   ├── mod.rs
     │   ├── router.rs                       # Sender normalization, `owner_allowlist` -> `Owner`/`Guest` & Guest escalation
     │   ├── whatsapp/                       # WhatsApp multi-device connector (`.auth/`)
-    │   └── telegram/                       # Telegram Bot API connector
+    │   ├── telegram/                       # Telegram Bot API connector
+    │   ├── discord/                        # Discord Gateway & REST connector
+    │   ├── slack/                          # Slack Socket Mode / Events connector
+    │   └── feishu/                         # Feishu / Lark Open Platform connector
     │
     └── cron/                               # Scheduled jobs & heartbeats (non-mobile `#[cfg]`)
         ├── mod.rs

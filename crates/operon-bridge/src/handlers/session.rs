@@ -3,7 +3,8 @@
 //! What this file does:
 //! - Handles `session.list`, `session.get`, `session.create`, `session.send`,
 //!   `session.cancel`, `session.rollback`, `session.fork`, `session.feedback`,
-//!   `session.rename`, `session.pin`, `session.archive`, and `session.delete`.
+//!   `session.move`, `session.rename`, `session.pin`, `session.archive`,
+//!   `session.delete`, `workspace.branches`, and `workspace.checkout`.
 //! - Stores each active session's `mpsc::Sender<SessionCommand>` in `BridgeState`
 //!   (keyed by `session_id`, zero global statics) so multiple sessions, subagents,
 //!   and background jobs never collide.

@@ -1,1 +1,1 @@
-//! Telegram Bot API long-polling/webhook connector routing messages through `channels::router`.
+//! Telegram Bot API connector routing messages through `channels::router`.
