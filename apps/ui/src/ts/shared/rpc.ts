@@ -40,10 +40,7 @@ export class RpcClient {
   }
 
   /** Sends a JSON-RPC 2.0 request and resolves its typed `result` or throws on RPC error. */
-  async call<TResult>(
-    method: string,
-    params: Record<string, unknown> = {},
-  ): Promise<TResult> {
+  async call<TResult>(method: string, params: Record<string, unknown> = {}): Promise<TResult> {
     const id = this.nextId++;
     const request: JsonRpcRequest = {
       jsonrpc: "2.0",
@@ -71,10 +68,7 @@ export class RpcClient {
    * (for example `session.event` or `storage.changed`).
    * Returns an unsubscribe callback so UI modules can clean up cleanly.
    */
-  onNotification<TParams>(
-    method: string,
-    handler: (params: TParams) => void,
-  ): () => void {
+  onNotification<TParams>(method: string, handler: (params: TParams) => void): () => void {
     this.ensureTransportSubscribed();
 
     let bucket = this.listeners.get(method);

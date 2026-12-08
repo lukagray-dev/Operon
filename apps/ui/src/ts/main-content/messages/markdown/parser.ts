@@ -8,7 +8,10 @@
  */
 
 import type { SourceEntry } from "../../../shared/types.js";
-import type { TokenizerAndRendererExtension, Tokens } from "../../../../../node_modules/marked/lib/marked.js";
+import type {
+  TokenizerAndRendererExtension,
+  Tokens,
+} from "../../../../../node_modules/marked/lib/marked.js";
 import { Marked } from "./vendor/marked.esm.js";
 import DOMPurify from "./vendor/purify.es.mjs";
 
@@ -169,11 +172,7 @@ export function compileMarkdownToHtml(
   });
 
   marked.use({
-    extensions: [
-      blockMathExtension,
-      inlineMathExtension,
-      createCitationExtension(sourcesByIndex),
-    ],
+    extensions: [blockMathExtension, inlineMathExtension, createCitationExtension(sourcesByIndex)],
     renderer: {
       html({ text }): string {
         // Escape raw inline/block HTML so untrusted tags never execute even in non-DOM test envs.

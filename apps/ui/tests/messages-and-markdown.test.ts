@@ -25,7 +25,10 @@ import {
   getToolFriendlyTitle,
   getWorkGroupSummaryText,
 } from "../src/ts/main-content/messages/asistant/work-group/work-group.js";
-import { compileMarkdownToHtml, sanitizeUrl } from "../src/ts/main-content/messages/markdown/parser.js";
+import {
+  compileMarkdownToHtml,
+  sanitizeUrl,
+} from "../src/ts/main-content/messages/markdown/parser.js";
 import {
   forkSessionAtMessageIpc,
   loadSessionBundleIpc,
@@ -42,7 +45,11 @@ import {
 import { formatApprovalDisplayInfo } from "../src/ts/main-content/permission/permission.js";
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
-import type { SessionBundle, SessionEventNotification, SourceEntry } from "../src/ts/shared/types.js";
+import type {
+  SessionBundle,
+  SessionEventNotification,
+  SourceEntry,
+} from "../src/ts/shared/types.js";
 
 test("compileMarkdownToHtml renders GFM, fenced code, KaTeX math spans, and [[n]] citations safely", () => {
   const sources = new Map<number, SourceEntry>([
@@ -65,7 +72,7 @@ test("compileMarkdownToHtml renders GFM, fenced code, KaTeX math spans, and [[n]
     "$$\\tau_{\\text{ipc}} = \\tau_{\\text{jni}} + \\frac{N}{B}$$",
     "",
     "```rust",
-    "let price = \"$100\";",
+    'let price = "$100";',
     "fn ping() -> bool { true }",
     "```",
     "",
@@ -81,7 +88,11 @@ test("compileMarkdownToHtml renders GFM, fenced code, KaTeX math spans, and [[n]
 
   assert.ok(html.includes("<h2"));
   assert.ok(html.includes('class="math math-inline">O(N_{\\text{bytes}})</span>'));
-  assert.ok(html.includes('class="math math-display">\\tau_{\\text{ipc}} = \\tau_{\\text{jni}} + \\frac{N}{B}</div>'));
+  assert.ok(
+    html.includes(
+      'class="math math-display">\\tau_{\\text{ipc}} = \\tau_{\\text{jni}} + \\frac{N}{B}</div>',
+    ),
+  );
   assert.ok(html.includes('class="citation-pill" data-source-index="1"'));
   assert.ok(html.includes("Tauri IPC Docs (v2.tauri.app)"));
   assert.ok(html.includes('class="language-rust"'));
@@ -89,7 +100,10 @@ test("compileMarkdownToHtml renders GFM, fenced code, KaTeX math spans, and [[n]
   // Raw script tags & javascript: links must be neutralized.
   assert.equal(html.includes("<script>"), false);
   assert.equal(html.includes("javascript:alert"), false);
-  assert.equal(sanitizeUrl("https://github.com/lukagray-dev/Operon"), "https://github.com/lukagray-dev/Operon");
+  assert.equal(
+    sanitizeUrl("https://github.com/lukagray-dev/Operon"),
+    "https://github.com/lukagray-dev/Operon",
+  );
   assert.equal(sanitizeUrl("javascript:alert(1)"), null);
 });
 
@@ -162,7 +176,7 @@ test("mapSessionBundleToUiItems maps Research & Work transcripts and hides turn_
             name: "read_files",
             is_error: false,
             duration_ms: 25,
-            content: "[package]\nname = \"operon-rs\"",
+            content: '[package]\nname = "operon-rs"',
           },
           {
             type: "tool_result",
@@ -235,9 +249,17 @@ test("MessagesStateManager processes live streaming events deterministically", (
   const turnId = manager.startOptimisticTurn("wrk_stream", "Analyze build");
   assert.equal(manager.getStreamingTurnId(), turnId);
 
-  manager.applySessionEvent("wrk_stream", { type: "WorkSpanTick", span_id: "s1", duration_ms: 1200 });
+  manager.applySessionEvent("wrk_stream", {
+    type: "WorkSpanTick",
+    span_id: "s1",
+    duration_ms: 1200,
+  });
   manager.applySessionEvent("wrk_stream", { type: "ThinkingDelta", text: "Checking crate..." });
-  manager.applySessionEvent("wrk_stream", { type: "ToolCallStart", call_id: "c1", name: "read_files" });
+  manager.applySessionEvent("wrk_stream", {
+    type: "ToolCallStart",
+    call_id: "c1",
+    name: "read_files",
+  });
   manager.applySessionEvent("wrk_stream", {
     type: "ToolCallArgsReady",
     call_id: "c1",
@@ -259,7 +281,11 @@ test("MessagesStateManager processes live streaming events deterministically", (
   });
   manager.resolveAskQuestion("ask_1", "Yes");
   manager.applySessionEvent("wrk_stream", { type: "TextDelta", text: "Done." });
-  manager.applySessionEvent("wrk_stream", { type: "WorkSpanClosed", span_id: "s1", duration_ms: 3200 });
+  manager.applySessionEvent("wrk_stream", {
+    type: "WorkSpanClosed",
+    span_id: "s1",
+    duration_ms: 3200,
+  });
   manager.applySessionEvent("wrk_stream", { type: "Done" });
 
   assert.equal(manager.getStreamingTurnId(), null);
@@ -294,7 +320,10 @@ test("Myers diff utilities, WorkGroup titles, and Permission labels behave accur
 
   assert.equal(detectLanguageFromPath("crates/operon-rs/Cargo.toml"), "toml");
   assert.equal(detectLanguageFromPath("apps/ui/src/ts/app.ts"), "typescript");
-  assert.equal(getToolFriendlyTitle("read_files", JSON.stringify({ paths: ["a/b/main.rs#1-20"] })), "Reading main.rs");
+  assert.equal(
+    getToolFriendlyTitle("read_files", JSON.stringify({ paths: ["a/b/main.rs#1-20"] })),
+    "Reading main.rs",
+  );
   assert.equal(
     getWorkGroupSummaryText([
       { kind: "thinking", thinking_text: "t", is_expanded: false },
@@ -311,10 +340,13 @@ test("Myers diff utilities, WorkGroup titles, and Permission labels behave accur
     ]),
     "Thought · 1 tool call",
   );
-  assert.deepEqual(formatApprovalDisplayInfo("run_command", null, JSON.stringify({ command: "npm test" })), {
-    displayAction: "execute",
-    displayTarget: "npm test",
-  });
+  assert.deepEqual(
+    formatApprovalDisplayInfo("run_command", null, JSON.stringify({ command: "npm test" })),
+    {
+      displayAction: "execute",
+      displayTarget: "npm test",
+    },
+  );
 });
 
 test("resolveDevToolFileIcon and collapsed tool edit stats resolve real SVGs and diff totals", () => {
@@ -382,27 +414,63 @@ test("resolveDevToolFileIcon and collapsed tool edit stats resolve real SVGs and
 
   // Wheel scroll chaining: chains to conversation when card has no vertical overflow or hits top/bottom.
   assert.equal(
-    shouldChainWheelToConversation({ scrollTop: 0, scrollHeight: 180, clientHeight: 280, deltaY: 40, deltaX: 0 }),
+    shouldChainWheelToConversation({
+      scrollTop: 0,
+      scrollHeight: 180,
+      clientHeight: 280,
+      deltaY: 40,
+      deltaX: 0,
+    }),
     true,
   );
   assert.equal(
-    shouldChainWheelToConversation({ scrollTop: 0, scrollHeight: 281, clientHeight: 280, deltaY: 40, deltaX: 0 }),
+    shouldChainWheelToConversation({
+      scrollTop: 0,
+      scrollHeight: 281,
+      clientHeight: 280,
+      deltaY: 40,
+      deltaX: 0,
+    }),
     true,
   );
   assert.equal(
-    shouldChainWheelToConversation({ scrollTop: 40, scrollHeight: 500, clientHeight: 280, deltaY: 40, deltaX: 0 }),
+    shouldChainWheelToConversation({
+      scrollTop: 40,
+      scrollHeight: 500,
+      clientHeight: 280,
+      deltaY: 40,
+      deltaX: 0,
+    }),
     false,
   );
   assert.equal(
-    shouldChainWheelToConversation({ scrollTop: 0, scrollHeight: 500, clientHeight: 280, deltaY: -40, deltaX: 0 }),
+    shouldChainWheelToConversation({
+      scrollTop: 0,
+      scrollHeight: 500,
+      clientHeight: 280,
+      deltaY: -40,
+      deltaX: 0,
+    }),
     true,
   );
   assert.equal(
-    shouldChainWheelToConversation({ scrollTop: 220, scrollHeight: 500, clientHeight: 280, deltaY: 40, deltaX: 0 }),
+    shouldChainWheelToConversation({
+      scrollTop: 220,
+      scrollHeight: 500,
+      clientHeight: 280,
+      deltaY: 40,
+      deltaX: 0,
+    }),
     true,
   );
   assert.equal(
-    shouldChainWheelToConversation({ scrollTop: 0, scrollHeight: 500, clientHeight: 280, deltaY: 10, deltaX: 40 }),
+    shouldChainWheelToConversation({
+      scrollTop: 0,
+      scrollHeight: 500,
+      clientHeight: 280,
+      deltaY: 10,
+      deltaX: 40,
+    }),
     false,
   );
 });
@@ -412,7 +480,9 @@ test("Messages IPC integrates end-to-end with mockTransport for feedback, fork, 
   resetRpcForTests(client);
 
   const events: SessionEventNotification[] = [];
-  const off = client.onNotification<SessionEventNotification>("session.event", (evt) => events.push(evt));
+  const off = client.onNotification<SessionEventNotification>("session.event", (evt) =>
+    events.push(evt),
+  );
 
   try {
     // 1. Load Research & Work mock bundles cleanly.
@@ -447,9 +517,7 @@ test("Messages IPC integrates end-to-end with mockTransport for feedback, fork, 
     // 5. Interactive AskQuestion pause/resume flow.
     await client.call("session.send", { session_id: work.id, text: "Trigger ask flow" });
     await new Promise((r) => setTimeout(r, 70));
-    const askEvt = events.find(
-      (e) => e.session_id === work.id && e.event.type === "AskQuestion",
-    );
+    const askEvt = events.find((e) => e.session_id === work.id && e.event.type === "AskQuestion");
     assert.ok(askEvt && askEvt.event.type === "AskQuestion");
     await respondToAskIpc(work.id, askEvt.event.request_id, "Run UI unit tests only");
     await new Promise((r) => setTimeout(r, 80));
@@ -464,7 +532,9 @@ test("Messages IPC integrates end-to-end with mockTransport for feedback, fork, 
     await respondToApprovalIpc(work.id, oobEvt.event.request_id, "allow_and_add");
     await new Promise((r) => setTimeout(r, 80));
 
-    assert.ok(events.filter((e) => e.session_id === work.id && e.event.type === "Done").length >= 2);
+    assert.ok(
+      events.filter((e) => e.session_id === work.id && e.event.type === "Done").length >= 2,
+    );
   } finally {
     off();
     resetRpcForTests(null);

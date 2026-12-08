@@ -41,11 +41,7 @@ import {
   toggleInputPopover,
   type InputPopoverCallbacks,
 } from "./menu.js";
-import {
-  buildInputDisplayModel,
-  computeTextareaAutoHeight,
-  formatFileSize,
-} from "./state.js";
+import { buildInputDisplayModel, computeTextareaAutoHeight, formatFileSize } from "./state.js";
 import type { InputAttachmentDraft, InputDisplayModel, InputLocalState } from "./types.js";
 
 const MAX_TEXTAREA_LINES = 6.5;
@@ -191,10 +187,7 @@ function renderInputPanel(): void {
     sendBtn.disabled = !model.canSubmit;
     sendBtn.classList.toggle("is-streaming", model.isStreaming);
     sendBtn.classList.toggle("is-ready", model.canSubmit && !model.isStreaming);
-    sendBtn.setAttribute(
-      "aria-label",
-      model.isStreaming ? "Stop response" : "Send message",
-    );
+    sendBtn.setAttribute("aria-label", model.isStreaming ? "Stop response" : "Send message");
     sendBtn.setAttribute(
       "data-tooltip",
       model.isStreaming ? "Stop generation" : "Send message (Enter)",
@@ -269,8 +262,7 @@ async function syncSessionContext(sessionId: string | null): Promise<void> {
     localState.contextWindowLimit =
       bundle.context?.context_window_limit ??
       appState.getSelectedModel(bundle.mode).contextWindowLimit;
-    localState.compactionThresholdRatio =
-      bundle.context?.compaction_threshold_ratio ?? 0.95;
+    localState.compactionThresholdRatio = bundle.context?.compaction_threshold_ratio ?? 0.95;
     renderInputPanel();
   } catch (err) {
     console.warn("[InputPanel] Failed to sync session context:", err);
@@ -305,11 +297,7 @@ async function loadProviderCatalog(): Promise<void> {
     const result = await listProvidersIpc();
     localState.providers = result.providers;
 
-    const applyModeDefault = (
-      mode: SessionMode,
-      providerId: string,
-      modelId: string,
-    ): void => {
+    const applyModeDefault = (mode: SessionMode, providerId: string, modelId: string): void => {
       const provider = result.providers.find((p) => p.id === providerId);
       const entry = provider?.models.find((m) => m.id === modelId);
       if (entry) {
@@ -324,16 +312,8 @@ async function loadProviderCatalog(): Promise<void> {
       }
     };
 
-    applyModeDefault(
-      "research",
-      result.defaults.research_provider,
-      result.defaults.research_model,
-    );
-    applyModeDefault(
-      "work",
-      result.defaults.work_provider,
-      result.defaults.work_model,
-    );
+    applyModeDefault("research", result.defaults.research_provider, result.defaults.research_model);
+    applyModeDefault("work", result.defaults.work_provider, result.defaults.work_model);
     renderInputPanel();
   } catch (err) {
     console.warn("[InputPanel] Failed to load provider catalog:", err);
@@ -485,8 +465,7 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
       if (!textarea) {
         return;
       }
-      const needsSpace =
-        localState.draftText.length > 0 && !/\s$/.test(localState.draftText);
+      const needsSpace = localState.draftText.length > 0 && !/\s$/.test(localState.draftText);
       localState.draftText = `${localState.draftText}${needsSpace ? " " : ""}${prefix}`;
       textarea.value = localState.draftText;
       textarea.focus();
@@ -545,12 +524,7 @@ function setupInputControls(host: HostKind): void {
 
   textarea?.addEventListener("keydown", (event: KeyboardEvent) => {
     // On desktop/VS Code/Chrome, Enter submits unless Shift is held (or IME composing).
-    if (
-      host !== "mobile" &&
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.isComposing
-    ) {
+    if (host !== "mobile" && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       void submitPrompt();
     }
@@ -694,7 +668,7 @@ export function initInputPanel(host: HostKind): void {
   appState.subscribe((snapshot) => {
     const activeSession =
       snapshot.activeSessionId !== null
-        ? sidebarState.getSessions().find((s) => s.id === snapshot.activeSessionId) ?? null
+        ? (sidebarState.getSessions().find((s) => s.id === snapshot.activeSessionId) ?? null)
         : null;
     if (snapshot.activeSessionId === null) {
       localState.draftHasUserMessage = false;

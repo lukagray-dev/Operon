@@ -9,7 +9,12 @@
 
 import { copyTextToClipboard } from "../../markdown/markdown.js";
 import { escapeHtml } from "../../markdown/parser.js";
-import { detectLanguageFromPath, type DiffHunk, type DiffLine, type DiffResult } from "./diff-utils.js";
+import {
+  detectLanguageFromPath,
+  type DiffHunk,
+  type DiffLine,
+  type DiffResult,
+} from "./diff-utils.js";
 import { resolveDevToolFileIcon, shouldChainWheelToConversation } from "./tool-file-meta.js";
 import type { WorkGroupToolStatus } from "./types.js";
 
@@ -42,11 +47,7 @@ function highlightLineSafe(lineContent: string, lang: string): string {
 function renderDiffLineElement(line: DiffLine, lang: string): HTMLElement {
   const row = document.createElement("div");
   const typeClass =
-    line.type === "add"
-      ? "diff-line-add"
-      : line.type === "del"
-        ? "diff-line-del"
-        : "diff-line-ctx";
+    line.type === "add" ? "diff-line-add" : line.type === "del" ? "diff-line-del" : "diff-line-ctx";
   row.className = `diff-line-row ${typeClass}`;
 
   const gutter = document.createElement("div");

@@ -10,7 +10,9 @@
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: var(--glass-specular-top), 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    var(--glass-specular-top),
+    0 8px 24px rgba(0, 0, 0, 0.45);
   border-radius: 16px;
   margin: 6px 0;
   overflow: hidden;
@@ -113,7 +115,9 @@
   color: var(--text-primary);
   font-size: 12.5px;
   font-family: var(--ui-font);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 
 .input-ask-custom::placeholder {

@@ -84,7 +84,9 @@ const UI_FONT_ATTR_BY_NAME: Record<UiFontName, string> = {
  * Maps human-readable font names stored in `config/config.json` to lowercase
  * kebab-case `<html>` data attributes consumed by `css/shared/tokens.css`.
  */
-export function resolveUiFontAttributes(ui: Pick<AppUiPreferences, "mono_font" | "assistant_font" | "ui_font">): {
+export function resolveUiFontAttributes(
+  ui: Pick<AppUiPreferences, "mono_font" | "assistant_font" | "ui_font">,
+): {
   monoFont: string;
   assistantFont: string;
   uiFont: string;
@@ -188,7 +190,9 @@ export function canSwitchModeOnHost(host: HostKind, targetMode: SessionMode): bo
 }
 
 /** Computes initial surface-specific `sidebarOpen` and `activeMode` defaults. */
-export function resolveHostDefaults(host: HostKind): Pick<AppStateSnapshot, "hostKind" | "sidebarOpen" | "activeMode"> {
+export function resolveHostDefaults(
+  host: HostKind,
+): Pick<AppStateSnapshot, "hostKind" | "sidebarOpen" | "activeMode"> {
   switch (host) {
     case "mobile":
       return { hostKind: host, sidebarOpen: false, activeMode: "research" };

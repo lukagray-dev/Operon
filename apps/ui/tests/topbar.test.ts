@@ -314,7 +314,10 @@ test("Topbar IPC wrappers integrate cleanly with RpcClient and mockTransport", a
     assert.equal(archived.archived, true);
 
     const listed = await client.call<{ sessions: SessionSummary[] }>("session.list");
-    assert.equal(listed.sessions.some((s) => s.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0"), false);
+    assert.equal(
+      listed.sessions.some((s) => s.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0"),
+      false,
+    );
   } finally {
     resetRpcForTests(null);
   }

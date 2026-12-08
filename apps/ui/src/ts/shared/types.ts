@@ -173,7 +173,13 @@ export type ContentBlock =
       duration_ms?: number;
       assigned_source_indices?: number[];
     }
-  | { type: "media_ref"; media_id: string; mime_type: string; filename: string; size_bytes: number };
+  | {
+      type: "media_ref";
+      media_id: string;
+      mime_type: string;
+      filename: string;
+      size_bytes: number;
+    };
 
 /** Antigravity-style thinking/tool work-span timer persisted on assistant messages. */
 export interface WorkSpan {
@@ -442,7 +448,12 @@ export type SessionEventPayload =
       active_from_message_index: number;
       summary: string;
     }
-  | { type: "TokenUsageUpdated"; input_tokens: number; output_tokens: number; context_window_limit: number }
+  | {
+      type: "TokenUsageUpdated";
+      input_tokens: number;
+      output_tokens: number;
+      context_window_limit: number;
+    }
   | { type: "TurnComplete" }
   | { type: "Done" }
   | { type: "Cancelled" }
@@ -459,13 +470,7 @@ export type AppViewKind = "workspace" | "settings";
 
 /** Canonical 7 Settings categories matching `apps/ui/src/ts/settings/main-content/`. */
 export type SettingsTabId =
-  | "general"
-  | "appearance"
-  | "models"
-  | "permissions"
-  | "channels"
-  | "memory"
-  | "about";
+  "general" | "appearance" | "models" | "permissions" | "channels" | "memory" | "about";
 
 /** Bundled monospace font names persisted in `config/config.json`. */
 export type MonoFontName = "KodeMono" | "JetBrains Mono" | "Fira Code";
@@ -477,18 +482,10 @@ export type AssistantFontName = "Literata" | "Lora" | "Merriweather";
 export type UiFontName = "OpenSans" | "Roboto" | "Inter";
 
 /** Code block visual themes selectable in Appearance settings. */
-export type CodeBlockThemeId =
-  | "github-dark"
-  | "midnight-oled"
-  | "tokyo-night"
-  | "monokai-matrix";
+export type CodeBlockThemeId = "github-dark" | "midnight-oled" | "tokyo-night" | "monokai-matrix";
 
 /** Markdown table visual styles selectable in Appearance settings. */
-export type TableThemeId =
-  | "github-dark"
-  | "modern-minimal"
-  | "zebra-striped"
-  | "boxed-grid";
+export type TableThemeId = "github-dark" | "modern-minimal" | "zebra-striped" | "boxed-grid";
 
 /** Particle animation style for the 60fps Thinking Orb (`orb-renderer.ts`). */
 export type ThinkingOrbStyleId = "composing" | "shaping" | "working" | "connecting";

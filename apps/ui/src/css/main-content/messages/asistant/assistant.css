@@ -199,7 +199,9 @@
   width: 14px;
   height: 14px;
   background-color: var(--text-secondary);
-  transition: background-color 140ms ease, transform 140ms var(--ease-spring);
+  transition:
+    background-color 140ms ease,
+    transform 140ms var(--ease-spring);
 }
 
 .assistant-action-btn:hover .ui-icon {

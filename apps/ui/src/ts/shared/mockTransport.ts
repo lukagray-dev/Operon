@@ -289,7 +289,10 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
   const sessionContexts = new Map<string, SessionContextState>();
   const sessionSources = new Map<string, SourceEntry[]>();
   const sessionForkedFrom = new Map<string, ForkedFromMetadata>();
-  const activeTurns = new Map<string, { cancelled: boolean; timers: ReturnType<typeof setTimeout>[] }>();
+  const activeTurns = new Map<
+    string,
+    { cancelled: boolean; timers: ReturnType<typeof setTimeout>[] }
+  >();
   const pendingQuestions = new Map<string, { sessionId: string; model: string }>();
   const pendingApprovals = new Map<
     string,
@@ -386,9 +389,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         ? providerDefaults.research_provider
         : providerDefaults.work_provider,
     model:
-      summary.mode === "research"
-        ? providerDefaults.research_model
-        : providerDefaults.work_model,
+      summary.mode === "research" ? providerDefaults.research_model : providerDefaults.work_model,
     created_at: summary.created_at,
     updated_at: summary.updated_at,
     context: { ...getOrInitContext(summary) },
@@ -409,7 +410,15 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     workSpans?: SessionMessage["work_spans"];
     citedSources?: number[];
   }): void => {
-    const { sessionId, spanId, model, replyText, extraPreMessages = [], workSpans, citedSources } = opts;
+    const {
+      sessionId,
+      spanId,
+      model,
+      replyText,
+      extraPreMessages = [],
+      workSpans,
+      citedSources,
+    } = opts;
     emitSessionEvent(sessionId, {
       type: "WorkSpanClosed",
       span_id: spanId,
@@ -511,9 +520,15 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     ]);
   }
 
-  function handleSendTurn(idx: number, params: Record<string, unknown>, id: number | string | null): string {
+  function handleSendTurn(
+    idx: number,
+    params: Record<string, unknown>,
+    id: number | string | null,
+  ): string {
     const text = typeof params.text === "string" ? params.text.trim() : "";
-    const attachments = Array.isArray(params.attachments) ? (params.attachments as SessionSendAttachment[]) : [];
+    const attachments = Array.isArray(params.attachments)
+      ? (params.attachments as SessionSendAttachment[])
+      : [];
     if (!text && attachments.length === 0) {
       return errReply(id, -32602, "session.send requires non-empty text or attachments");
     }
@@ -547,11 +562,15 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     const isDefaultTitle = summary.title === "New Conversation" || summary.title === "New Research";
     sessions[idx] = {
       ...summary,
-      title: summary.message_count === 0 && isDefaultTitle && text ? text.slice(0, 48) : summary.title,
+      title:
+        summary.message_count === 0 && isDefaultTitle && text ? text.slice(0, 48) : summary.title,
       message_count: transcript.filter((m) => m.role === "user" || m.role === "assistant").length,
       updated_at: now,
     };
-    emitStorageChanged([`~/.operon/index.json`, `~/.operon/sessions/${summary.id}.json`], ["index", "session"]);
+    emitStorageChanged(
+      [`~/.operon/index.json`, `~/.operon/sessions/${summary.id}.json`],
+      ["index", "session"],
+    );
 
     const selectedModel =
       typeof params.model === "string" && params.model.trim()
@@ -706,7 +725,10 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
               timestamp: nowIso,
               model: selectedModel,
               content: [
-                { type: "thinking", text: `Processing "${text || "attachments"}" in ${summary.mode} mode.` },
+                {
+                  type: "thinking",
+                  text: `Processing "${text || "attachments"}" in ${summary.mode} mode.`,
+                },
                 { type: "tool_use", id: callId, name: toolName, input: toolInput },
               ],
             },
@@ -734,7 +756,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     return okReply(id, { accepted: true });
   }
 
-  function handleMethod(id: number | string | null, method: string, params: Record<string, unknown>): string {
+  function handleMethod(
+    id: number | string | null,
+    method: string,
+    params: Record<string, unknown>,
+  ): string {
     switch (method) {
       case "system.ping":
         return okReply(id, { ok: true, version: "0.1.0" });
@@ -813,7 +839,14 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, {
           devices:
             host === "mobile"
-              ? [{ device_id: "dev_desktop_01", name: "Workstation", host: "desktop", online: true }]
+              ? [
+                  {
+                    device_id: "dev_desktop_01",
+                    name: "Workstation",
+                    host: "desktop",
+                    online: true,
+                  },
+                ]
               : [],
         });
 
@@ -833,13 +866,17 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
 
       case "provider.list":
         return okReply(id, {
-          providers: providersCatalog.map((p) => ({ ...p, models: p.models.map((m) => ({ ...m })) })),
+          providers: providersCatalog.map((p) => ({
+            ...p,
+            models: p.models.map((m) => ({ ...m })),
+          })),
           defaults: { ...providerDefaults },
         });
 
       case "workspace.branches":
       case "workspace.checkout": {
-        const workspaceDir = typeof params.workspace_dir === "string" ? params.workspace_dir.trim() : "";
+        const workspaceDir =
+          typeof params.workspace_dir === "string" ? params.workspace_dir.trim() : "";
         if (!workspaceDir) return errReply(id, -32602, "Invalid workspace_dir");
         let entry = workspaceBranches.get(workspaceDir);
         if (!entry) {
@@ -853,7 +890,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           entry.current = branch;
           return okReply(id, { workspace_dir: workspaceDir, current_branch: entry.current });
         }
-        return okReply(id, { workspace_dir: workspaceDir, current_branch: entry.current, branches: [...entry.branches] });
+        return okReply(id, {
+          workspace_dir: workspaceDir,
+          current_branch: entry.current,
+          branches: [...entry.branches],
+        });
       }
 
       case "session.list": {
@@ -906,7 +947,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
 
       case "session.send": {
         const idx = findSessionIdx(params.session_id);
-        return idx === -1 ? errReply(id, -32602, "Invalid session_id for session.send") : handleSendTurn(idx, params, id);
+        return idx === -1
+          ? errReply(id, -32602, "Invalid session_id for session.send")
+          : handleSendTurn(idx, params, id);
       }
 
       case "session.cancel": {
@@ -922,7 +965,8 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         const sessionId = typeof params.session_id === "string" ? params.session_id.trim() : "";
         const requestId = typeof params.request_id === "string" ? params.request_id.trim() : "";
         const answer = typeof params.answer === "string" ? params.answer.trim() : "";
-        if (!sessionId || !requestId || !answer) return errReply(id, -32602, "Invalid params for ask.respond");
+        if (!sessionId || !requestId || !answer)
+          return errReply(id, -32602, "Invalid params for ask.respond");
         const pending = pendingQuestions.get(requestId);
         pendingQuestions.delete(requestId);
         const turnState = activeTurns.get(sessionId) ?? { cancelled: false, timers: [] };
@@ -998,16 +1042,26 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
 
       case "session.pin": {
         const idx = findSessionIdx(params.session_id);
-        if (idx === -1 || typeof params.pinned !== "boolean") return errReply(id, -32602, "Invalid params for session.pin");
-        sessions[idx] = { ...sessions[idx], pinned: params.pinned, updated_at: new Date().toISOString() };
+        if (idx === -1 || typeof params.pinned !== "boolean")
+          return errReply(id, -32602, "Invalid params for session.pin");
+        sessions[idx] = {
+          ...sessions[idx],
+          pinned: params.pinned,
+          updated_at: new Date().toISOString(),
+        };
         emitStorageChanged(["~/.operon/index.json"], ["index"]);
         return okReply(id, { session: sessions[idx] });
       }
 
       case "session.archive": {
         const idx = findSessionIdx(params.session_id);
-        if (idx === -1 || typeof params.archived !== "boolean") return errReply(id, -32602, "Invalid params for session.archive");
-        sessions[idx] = { ...sessions[idx], archived: params.archived, updated_at: new Date().toISOString() };
+        if (idx === -1 || typeof params.archived !== "boolean")
+          return errReply(id, -32602, "Invalid params for session.archive");
+        sessions[idx] = {
+          ...sessions[idx],
+          archived: params.archived,
+          updated_at: new Date().toISOString(),
+        };
         emitStorageChanged(["~/.operon/index.json"], ["index"]);
         return okReply(id, { session: sessions[idx] });
       }
@@ -1015,8 +1069,15 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "session.move": {
         const idx = findSessionIdx(params.session_id);
         if (idx === -1) return errReply(id, -32602, "Invalid session_id for session.move");
-        const workspaceDir = typeof params.workspace_dir === "string" && params.workspace_dir.trim() ? params.workspace_dir.trim() : null;
-        sessions[idx] = { ...sessions[idx], workspace_dir: workspaceDir, updated_at: new Date().toISOString() };
+        const workspaceDir =
+          typeof params.workspace_dir === "string" && params.workspace_dir.trim()
+            ? params.workspace_dir.trim()
+            : null;
+        sessions[idx] = {
+          ...sessions[idx],
+          workspace_dir: workspaceDir,
+          updated_at: new Date().toISOString(),
+        };
         emitStorageChanged(["~/.operon/index.json"], ["index", "session"]);
         return okReply(id, { session: sessions[idx] });
       }
@@ -1025,7 +1086,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         const idx = findSessionIdx(params.session_id);
         const messageId = typeof params.message_id === "string" ? params.message_id.trim() : "";
         const feedback = params.feedback as MessageFeedbackValue;
-        if (idx === -1 || !messageId || (feedback !== "like" && feedback !== "dislike" && feedback !== null)) {
+        if (
+          idx === -1 ||
+          !messageId ||
+          (feedback !== "like" && feedback !== "dislike" && feedback !== null)
+        ) {
           return errReply(id, -32602, "Invalid params for session.feedback");
         }
         const msg = (sessionMessages.get(sessions[idx].id) ?? []).find(
@@ -1042,12 +1107,14 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "session.rollback": {
         const idx = findSessionIdx(params.session_id);
         const messageId = typeof params.message_id === "string" ? params.message_id.trim() : "";
-        if (idx === -1 || !messageId) return errReply(id, -32602, "Invalid params for session.rollback");
+        if (idx === -1 || !messageId)
+          return errReply(id, -32602, "Invalid params for session.rollback");
         const summary = sessions[idx];
         cancelActiveTurn(summary.id);
         const list = sessionMessages.get(summary.id) ?? [];
         const targetIndex = list.findIndex((m) => m.id === messageId);
-        if (targetIndex === -1) return errReply(id, -32602, "Target message_id not found for session.rollback");
+        if (targetIndex === -1)
+          return errReply(id, -32602, "Target message_id not found for session.rollback");
         let cutoff = params.inclusive === true ? targetIndex + 1 : targetIndex;
         while (cutoff > 0 && list[cutoff - 1]?.kind === "turn_timestamp") cutoff -= 1;
         const kept = list.slice(0, cutoff);
@@ -1055,7 +1122,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
 
         const ctx = getOrInitContext(summary);
         if (ctx.active_from_message_index >= kept.length) ctx.active_from_message_index = 0;
-        const lastUsage = [...kept].reverse().find((m) => m.role === "assistant" && typeof m.usage?.input_tokens === "number");
+        const lastUsage = [...kept]
+          .reverse()
+          .find((m) => m.role === "assistant" && typeof m.usage?.input_tokens === "number");
         ctx.last_input_tokens = lastUsage?.usage?.input_tokens ?? 0;
 
         sessions[idx] = {
@@ -1063,7 +1132,10 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           message_count: kept.filter((m) => m.role === "user" || m.role === "assistant").length,
           updated_at: new Date().toISOString(),
         };
-        emitStorageChanged(["~/.operon/index.json", `~/.operon/sessions/${summary.id}.json`], ["index", "session"]);
+        emitStorageChanged(
+          ["~/.operon/index.json", `~/.operon/sessions/${summary.id}.json`],
+          ["index", "session"],
+        );
         return okReply(id, { session: buildSessionBundle(sessions[idx]) });
       }
 
@@ -1072,7 +1144,10 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         if (idx === -1) return errReply(id, -32602, "Invalid session_id for session.fork");
         const source = sessions[idx];
         const now = new Date().toISOString();
-        const messageId = typeof params.message_id === "string" && params.message_id.trim() ? params.message_id.trim() : null;
+        const messageId =
+          typeof params.message_id === "string" && params.message_id.trim()
+            ? params.message_id.trim()
+            : null;
         let cloned = structuredClone(sessionMessages.get(source.id) ?? []);
         if (messageId) {
           const cutIdx = cloned.findIndex((m) => m.id === messageId);
@@ -1090,11 +1165,18 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         };
         sessions.unshift(forked);
         sessionMessages.set(forked.id, cloned);
-        sessionContexts.set(forked.id, { ...getOrInitContext(source), active_from_message_index: 0 });
+        sessionContexts.set(forked.id, {
+          ...getOrInitContext(source),
+          active_from_message_index: 0,
+        });
         const srcList = sessionSources.get(source.id);
         if (srcList) sessionSources.set(forked.id, structuredClone(srcList));
         if (messageId) {
-          sessionForkedFrom.set(forked.id, { session_id: source.id, message_id: messageId, forked_at: now });
+          sessionForkedFrom.set(forked.id, {
+            session_id: source.id,
+            message_id: messageId,
+            forked_at: now,
+          });
         }
         emitStorageChanged(["~/.operon/index.json"], ["index", "session"]);
         return okReply(id, { session: forked });
@@ -1131,13 +1213,19 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       try {
         req = JSON.parse(payload) as Partial<JsonRpcRequest>;
       } catch (err) {
-        return errReply(null, -32700, `Parse error: ${err instanceof Error ? err.message : String(err)}`);
+        return errReply(
+          null,
+          -32700,
+          `Parse error: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
       if (req.jsonrpc !== "2.0" || typeof req.method !== "string" || !req.method.trim()) {
         return errReply(req.id ?? null, -32600, "Invalid JSON-RPC 2.0 request");
       }
       const params =
-        req.params && typeof req.params === "object" && !Array.isArray(req.params) ? req.params : {};
+        req.params && typeof req.params === "object" && !Array.isArray(req.params)
+          ? req.params
+          : {};
       return handleMethod(req.id ?? null, req.method, params);
     },
     onNotification(handler: (rawNotification: string) => void): () => void {

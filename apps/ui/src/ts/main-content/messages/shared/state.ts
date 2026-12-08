@@ -448,7 +448,12 @@ export class MessagesStateManager {
       return;
     }
 
-    if (!this.streamingTurnId && event.type !== "Done" && event.type !== "Cancelled" && event.type !== "TurnComplete") {
+    if (
+      !this.streamingTurnId &&
+      event.type !== "Done" &&
+      event.type !== "Cancelled" &&
+      event.type !== "TurnComplete"
+    ) {
       // Lazily open a streaming turn if events arrive without an optimistic start.
       const turnId = `asst_stream_${this.streamSeq++}`;
       this.items.push({
@@ -470,7 +475,9 @@ export class MessagesStateManager {
       this.notifyChange();
     }
 
-    const active = this.streamingTurnId ? this.getAssistantTurnById(this.streamingTurnId) : undefined;
+    const active = this.streamingTurnId
+      ? this.getAssistantTurnById(this.streamingTurnId)
+      : undefined;
 
     switch (event.type) {
       case "WorkSpanTick": {
@@ -612,7 +619,10 @@ export class MessagesStateManager {
           if (b.kind === "work_group" && b.data.is_active) {
             b.data.is_active = false;
             if (b.data.elapsed_secs <= 0 && this.streamStartMs) {
-              b.data.elapsed_secs = Math.max(1, Math.round((Date.now() - this.streamStartMs) / 1000));
+              b.data.elapsed_secs = Math.max(
+                1,
+                Math.round((Date.now() - this.streamStartMs) / 1000),
+              );
             }
             this.emitStreamWorkGroup(active.id, bIdx);
           }

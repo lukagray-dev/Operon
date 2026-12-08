@@ -42,9 +42,12 @@ export function saveProfileConfigIpc(
 export function savePermissionsConfigIpc(
   permissions: PermissionsConfig,
 ): Promise<{ ok: boolean; permissions: PermissionsConfig }> {
-  return getRpc().call<{ ok: boolean; permissions: PermissionsConfig }>("settings.save_permissions", {
-    permissions,
-  });
+  return getRpc().call<{ ok: boolean; permissions: PermissionsConfig }>(
+    "settings.save_permissions",
+    {
+      permissions,
+    },
+  );
 }
 
 /** Saves `config/channels.json` atomically (`settings.save_channels`). */
@@ -132,7 +135,8 @@ function pickDirectoryViaFileInput(): Promise<string | null> {
         return;
       }
       // Browser security hides the full OS path, so extract the selected root folder name.
-      const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath || "";
+      const firstRel =
+        (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath || "";
       const rootFolder = firstRel.split("/")[0]?.trim() || files[0]?.name?.trim() || null;
       finish(rootFolder);
     });

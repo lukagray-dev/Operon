@@ -25,18 +25,9 @@ test("renderWebviewHtml rewrites relative assets and injects strict CSP", () => 
 
   assert.match(rendered, /Content-Security-Policy/);
   assert.match(rendered, /font-src https:\/\/webview\.vscode-cdn\.net/);
-  assert.match(
-    rendered,
-    /href="https:\/\/webview\.vscode-cdn\.net\/ui\/css\/shared\/tokens\.css"/,
-  );
-  assert.match(
-    rendered,
-    /src="https:\/\/webview\.vscode-cdn\.net\/ui\/assets\/logo\.svg"/,
-  );
-  assert.match(
-    rendered,
-    /src="https:\/\/webview\.vscode-cdn\.net\/ui\/js\/app\.js"/,
-  );
+  assert.match(rendered, /href="https:\/\/webview\.vscode-cdn\.net\/ui\/css\/shared\/tokens\.css"/);
+  assert.match(rendered, /src="https:\/\/webview\.vscode-cdn\.net\/ui\/assets\/logo\.svg"/);
+  assert.match(rendered, /src="https:\/\/webview\.vscode-cdn\.net\/ui\/js\/app\.js"/);
 });
 
 test("renderWebviewHtml injects vscode host and standalone settings view attributes", () => {

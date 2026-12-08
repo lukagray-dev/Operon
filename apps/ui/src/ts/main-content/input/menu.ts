@@ -111,9 +111,7 @@ function createCheckableRow(
 
   if (iconClass) {
     const icon = document.createElement("span");
-    icon.className = isBrandIcon
-      ? `input-provider-icon ${iconClass}`
-      : `ui-icon ${iconClass}`;
+    icon.className = isBrandIcon ? `input-provider-icon ${iconClass}` : `ui-icon ${iconClass}`;
     icon.setAttribute("aria-hidden", "true");
     main.appendChild(icon);
   }
@@ -296,14 +294,24 @@ function buildAttachPopover(callbacks: InputPopoverCallbacks): HTMLElement {
     }),
   );
   menu.appendChild(
-    createActionRow("Mention File", "icon-input-at", () => {
-      callbacks.onInsertPrefix("@");
-    }, "@"),
+    createActionRow(
+      "Mention File",
+      "icon-input-at",
+      () => {
+        callbacks.onInsertPrefix("@");
+      },
+      "@",
+    ),
   );
   menu.appendChild(
-    createActionRow("Slash Command", "icon-input-file", () => {
-      callbacks.onInsertPrefix("/");
-    }, "/"),
+    createActionRow(
+      "Slash Command",
+      "icon-input-file",
+      () => {
+        callbacks.onInsertPrefix("/");
+      },
+      "/",
+    ),
   );
 
   menu.addEventListener("click", (event) => event.stopPropagation());
@@ -385,19 +393,12 @@ function buildModelPopover(
     listWrap.appendChild(groupHeader);
 
     for (const entry of provider.models) {
-      const isSelected =
-        entry.id === model.modelId && provider.id === model.providerId;
+      const isSelected = entry.id === model.modelId && provider.id === model.providerId;
       const row = createCheckableRow(
         entry.label,
         isSelected,
         resolveProviderIconClass(provider.id),
-        () =>
-          callbacks.onSelectModel(
-            provider.id,
-            entry.id,
-            entry.label,
-            entry.context_window,
-          ),
+        () => callbacks.onSelectModel(provider.id, entry.id, entry.label, entry.context_window),
         undefined,
         true,
       );

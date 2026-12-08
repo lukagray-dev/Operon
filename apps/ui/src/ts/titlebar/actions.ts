@@ -134,14 +134,14 @@ export function setupWindowDragging(): void {
     const target = event.target as HTMLElement | null;
     const isInteractive = Boolean(
       target?.closest("button") ||
-        target?.closest(".dropdown-menu") ||
-        target?.closest(".brand-container"),
+      target?.closest(".dropdown-menu") ||
+      target?.closest(".brand-container"),
     );
     const isDragZone = Boolean(
       target === titlebar ||
-        target === dragSpacer ||
-        target?.classList.contains("titlebar-left") ||
-        target?.classList.contains("titlebar-menus"),
+      target === dragSpacer ||
+      target?.classList.contains("titlebar-left") ||
+      target?.classList.contains("titlebar-menus"),
     );
 
     const action = classifyTitlebarPointerDown(

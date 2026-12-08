@@ -344,7 +344,8 @@ export function renderGeneralPanel(
   wsCard.appendChild(
     createSettingsRow({
       title: "Guest Default Directory",
-      description: "Optional sandbox directory used when external channel Guests run permitted tools",
+      description:
+        "Optional sandbox directory used when external channel Guests run permitted tools",
       control: createWorkspacePathControl({
         id: "input-gen-guest-workspace",
         value: app.workspace.guest_default_dir ?? "",
@@ -362,9 +363,8 @@ export function renderGeneralPanel(
   container.appendChild(wsCard);
 
   // ── Section 3: Browser & Form Autofill (`profile.autofill`) ────────────────
-  const { card: autofillCard, appendDivider: appendAutoDiv } = createSettingsCard(
-    "Browser & Form Autofill",
-  );
+  const { card: autofillCard, appendDivider: appendAutoDiv } =
+    createSettingsCard("Browser & Form Autofill");
 
   const autofillFields: Array<{
     title: string;
@@ -649,9 +649,8 @@ export function renderGeneralPanel(
   container.appendChild(sysCard);
 
   // ── Section 5: Session & Chat Defaults ─────────────────────────────────────
-  const { card: chatCard, appendDivider: appendChatDiv } = createSettingsCard(
-    "Session & Chat Defaults",
-  );
+  const { card: chatCard, appendDivider: appendChatDiv } =
+    createSettingsCard("Session & Chat Defaults");
 
   const behaviorSwitches: Array<{
     id: string;

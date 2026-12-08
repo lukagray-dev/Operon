@@ -35,9 +35,7 @@
   backdrop-filter: var(--glass-blur);
   border: var(--glass-border);
   border-radius: var(--radius-card);
-  box-shadow:
-    var(--glass-specular-top),
-    var(--glass-shadow);
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;

@@ -85,7 +85,10 @@ export function collectHighRiskPermissionWarnings(
   }
 
   const exposedTools: string[] = [];
-  const checkGroup = (group: ToolGroupPolicy | undefined, descriptors?: readonly ToolDescriptor[]) => {
+  const checkGroup = (
+    group: ToolGroupPolicy | undefined,
+    descriptors?: readonly ToolDescriptor[],
+  ) => {
     if (!group) return;
     if (descriptors) {
       for (const d of descriptors) {
@@ -113,9 +116,7 @@ export function collectHighRiskPermissionWarnings(
   }
 
   if (exposedTools.length > 0) {
-    warnings.push(
-      `High-risk tools set to Allow without confirmation: ${exposedTools.join(", ")}.`,
-    );
+    warnings.push(`High-risk tools set to Allow without confirmation: ${exposedTools.join(", ")}.`);
   }
 
   return warnings;
@@ -382,9 +383,8 @@ export function renderPermissionsPanel(
   container.appendChild(dirCard);
 
   // ── Tool Group Rules (`fs_tools`, `global_tools`, `browser_tools`, `mcp_tools`) ──
-  const { card: groupsCard, appendDivider: appendGroupsDiv } = createSettingsCard(
-    "Tool Execution Policies",
-  );
+  const { card: groupsCard, appendDivider: appendGroupsDiv } =
+    createSettingsCard("Tool Execution Policies");
 
   const renderGroupSection = (opts: {
     groupKey: string;

@@ -88,7 +88,9 @@
   flex-shrink: 0;
   background-color: var(--text-muted);
   transform: rotate(-90deg);
-  transition: transform 160ms var(--ease-spring), background-color 120ms ease;
+  transition:
+    transform 160ms var(--ease-spring),
+    background-color 120ms ease;
 }
 
 .work-group-header:hover .work-group-chevron {
@@ -306,7 +308,9 @@
   flex-shrink: 0;
   background-color: var(--text-muted);
   transform: rotate(-90deg);
-  transition: transform 150ms var(--ease-spring), background-color 120ms ease;
+  transition:
+    transform 150ms var(--ease-spring),
+    background-color 120ms ease;
 }
 
 .work-group-tool-header:hover .work-group-tool-chevron {

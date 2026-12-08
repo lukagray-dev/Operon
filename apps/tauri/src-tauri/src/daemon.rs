@@ -160,7 +160,11 @@ mod tests {
 
     #[test]
     fn daemon_process_handles_stdio_roundtrip_when_built() {
-        let bin_name = if cfg!(windows) { "operon.exe" } else { "operon" };
+        let bin_name = if cfg!(windows) {
+            "operon.exe"
+        } else {
+            "operon"
+        };
         let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("..")

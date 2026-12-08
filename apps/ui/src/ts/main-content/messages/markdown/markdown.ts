@@ -224,7 +224,7 @@ function enhanceCodeBlocks(container: HTMLElement, showLineNumbers: boolean): vo
     }
 
     const codeEl = pre.querySelector("code");
-    const rawCode = codeEl ? codeEl.textContent ?? "" : pre.textContent ?? "";
+    const rawCode = codeEl ? (codeEl.textContent ?? "") : (pre.textContent ?? "");
 
     let lang = "code";
     if (codeEl) {
@@ -319,7 +319,9 @@ function renderMathFormulas(container: HTMLElement): void {
     return;
   }
 
-  const inlineSpans = container.querySelectorAll<HTMLElement>("span.math.math-inline:not(.katex-rendered)");
+  const inlineSpans = container.querySelectorAll<HTMLElement>(
+    "span.math.math-inline:not(.katex-rendered)",
+  );
   for (const el of inlineSpans) {
     el.classList.add("katex-rendered");
     const tex = el.textContent?.trim() ?? "";
@@ -333,7 +335,9 @@ function renderMathFormulas(container: HTMLElement): void {
     }
   }
 
-  const displayBlocks = container.querySelectorAll<HTMLElement>(".math.math-display:not(.katex-rendered)");
+  const displayBlocks = container.querySelectorAll<HTMLElement>(
+    ".math.math-display:not(.katex-rendered)",
+  );
   for (const el of displayBlocks) {
     el.classList.add("katex-rendered");
     const tex = el.textContent?.trim() ?? "";
@@ -375,7 +379,9 @@ function wireCitationPills(
   container: HTMLElement,
   onCitationClick: (sourceIndex: number, anchorElement: HTMLElement) => void,
 ): void {
-  const pills = container.querySelectorAll<HTMLButtonElement>("button.citation-pill:not(.handled-citation)");
+  const pills = container.querySelectorAll<HTMLButtonElement>(
+    "button.citation-pill:not(.handled-citation)",
+  );
   for (const pill of pills) {
     pill.classList.add("handled-citation");
     pill.addEventListener("click", (event) => {

@@ -162,16 +162,19 @@ function renderSingleModOp(
   const rawPath = String(op.path ?? op.file ?? op.file_path ?? "file");
   const mode = typeof op.mode === "string" ? op.mode.toLowerCase() : "";
 
-  if (toolName.includes("write") && (mode === "create" || mode === "overwrite" || typeof op.content === "string")) {
+  if (
+    toolName.includes("write") &&
+    (mode === "create" || mode === "overwrite" || typeof op.content === "string")
+  ) {
     const text = typeof op.content === "string" ? op.content : "";
-    const diffResult =
-      mode === "append" ? computeAppendDiff(text) : computeWriteDiff(text);
+    const diffResult = mode === "append" ? computeAppendDiff(text) : computeWriteDiff(text);
     return createDiffViewerElement({
       filePath: rawPath,
       action: mode === "append" ? "APPEND" : "WRITE",
       diffResult,
       toolStatus: status,
-      resultMessage: status === "completed" ? rawResult.split("\n")[0] || "File written" : rawResult,
+      resultMessage:
+        status === "completed" ? rawResult.split("\n")[0] || "File written" : rawResult,
       rawCodeToCopy: text,
     });
   }
@@ -222,7 +225,10 @@ function renderSingleModOp(
 export function renderFileReadCard(item: WorkGroupToolItem): HTMLElement {
   const args = parseJsonSafe(item.tool_args);
   const pathsArr = Array.isArray(args.paths) ? (args.paths as string[]) : [];
-  const rawPath = String(pathsArr[0] ?? args.path ?? args.file ?? "file").replace(/#\d+-(?:\d+|EOF)$/i, "");
+  const rawPath = String(pathsArr[0] ?? args.path ?? args.file ?? "file").replace(
+    /#\d+-(?:\d+|EOF)$/i,
+    "",
+  );
   const lang = detectLanguageFromPath(rawPath);
 
   const rawContent = item.tool_result || "";
@@ -412,7 +418,8 @@ export function renderWebCard(item: WorkGroupToolItem): HTMLElement {
   pre.className = "tool-search-pre";
   const code = document.createElement("code");
   code.textContent =
-    item.tool_result || (item.tool_status === "running" ? "Fetching web content..." : "(no content)");
+    item.tool_result ||
+    (item.tool_status === "running" ? "Fetching web content..." : "(no content)");
   pre.appendChild(code);
   body.appendChild(pre);
   card.appendChild(body);

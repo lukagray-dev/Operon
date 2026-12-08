@@ -148,8 +148,7 @@ export function updateAssistantStreamText(
     fullText,
     {
       sourcesByIndex,
-      onCitationClick: (sourceIdx) =>
-        highlightOrPreviewCitation(row, sourceIdx, sourcesByIndex),
+      onCitationClick: (sourceIdx) => highlightOrPreviewCitation(row, sourceIdx, sourcesByIndex),
     },
     onFrameComplete,
   );
@@ -250,10 +249,7 @@ function attachFinalControls(
   callbacks: AssistantRenderCallbacks,
 ): void {
   if (!row.querySelector(".assistant-sources-strip")) {
-    const strip = createSourcesStripElement(
-      turn.citedSourceIndices,
-      callbacks.sourcesByIndex,
-    );
+    const strip = createSourcesStripElement(turn.citedSourceIndices, callbacks.sourcesByIndex);
     if (strip) {
       row.appendChild(strip);
     }

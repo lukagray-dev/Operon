@@ -18,12 +18,7 @@ export interface HostEnvironment {
   dataSettingsTab?: string;
 }
 
-const VALID_HOSTS: ReadonlySet<string> = new Set([
-  "mobile",
-  "desktop",
-  "vscode",
-  "chrome",
-]);
+const VALID_HOSTS: ReadonlySet<string> = new Set(["mobile", "desktop", "vscode", "chrome"]);
 
 const VALID_SETTINGS_TABS: ReadonlySet<string> = new Set([
   "general",
@@ -57,8 +52,7 @@ export function detectHost(env: HostEnvironment): HostKind {
 
   if (env.hasTauri) {
     const ua = (env.userAgent ?? "").toLowerCase();
-    const isMobileUa =
-      ua.includes("android") || ua.includes("iphone") || ua.includes("ipad");
+    const isMobileUa = ua.includes("android") || ua.includes("iphone") || ua.includes("ipad");
     return isMobileUa ? "mobile" : "desktop";
   }
 
@@ -105,9 +99,7 @@ export function detectInitialSettingsTab(env: HostEnvironment): SettingsTabId | 
 /** Reads the live browser globals into a plain `HostEnvironment` descriptor. */
 export function readBrowserEnvironment(): HostEnvironment {
   const win = globalThis as Record<string, unknown>;
-  const chromeObj = win.chrome as
-    | { runtime?: { id?: string } }
-    | undefined;
+  const chromeObj = win.chrome as { runtime?: { id?: string } } | undefined;
   const docEl = typeof document !== "undefined" ? document.documentElement : null;
 
   return {

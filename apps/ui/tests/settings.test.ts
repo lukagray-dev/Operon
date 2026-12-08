@@ -27,7 +27,10 @@ import {
   writeMemoryFileIpc,
 } from "../src/ts/settings/main-content/memory/ipc.js";
 import { normalizeMemoryTopicFilename } from "../src/ts/settings/main-content/memory/types.js";
-import { discoverProviderModelsIpc, listProvidersIpc } from "../src/ts/settings/main-content/models/ipc.js";
+import {
+  discoverProviderModelsIpc,
+  listProvidersIpc,
+} from "../src/ts/settings/main-content/models/ipc.js";
 import { collectHighRiskPermissionWarnings } from "../src/ts/settings/main-content/permissions/permissions.js";
 import {
   formatFriendlyToolName,
@@ -100,7 +103,9 @@ test("collectHighRiskPermissionWarnings detects Guest exposure and Allow on sens
     fs_tools: { mode: "custom", read_files: "allow", write_file: "ask", edit_file: "ask" },
     global_tools: { mode: "custom", web_search: "allow", run_command: "ask" },
     browser_tools: { mode: "custom", browser_tabs: "allow", browser_click: "ask" },
-    mcp_tools: { servers: { mcp_github: { mode: "custom", search_issues: "allow", delete_repo: "deny" } } },
+    mcp_tools: {
+      servers: { mcp_github: { mode: "custom", search_issues: "allow", delete_repo: "deny" } },
+    },
   };
   assert.equal(collectHighRiskPermissionWarnings(safeOwner, "owner").length, 0);
 
@@ -122,7 +127,10 @@ test("collectHighRiskPermissionWarnings detects Guest exposure and Allow on sens
   assert.equal(guestWarnings.length, 1);
   assert.match(guestWarnings[0], /External Guest tool execution is ENABLED/);
 
-  assert.equal(resolveEffectiveToolDecision({ mode: "ask_all", write_file: "allow" }, "write_file"), "ask");
+  assert.equal(
+    resolveEffectiveToolDecision({ mode: "ask_all", write_file: "allow" }, "write_file"),
+    "ask",
+  );
   assert.equal(groupModeToTriState("custom"), null);
   assert.equal(groupModeToTriState("deny_all"), "deny");
 

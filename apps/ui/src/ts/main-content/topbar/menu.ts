@@ -174,7 +174,10 @@ async function copySessionMarkdown(session: SessionSummary): Promise<void> {
   }
 }
 
-async function openWorkspaceTarget(target: OpenInTarget, workspaceDir: string | null): Promise<void> {
+async function openWorkspaceTarget(
+  target: OpenInTarget,
+  workspaceDir: string | null,
+): Promise<void> {
   if (!workspaceDir) {
     return;
   }
@@ -366,10 +369,7 @@ function openSubmenu(
 }
 
 /** Opens (or toggles closed) the Liquid Glass `•••` dropdown anchored to `anchorBtn`. */
-export function toggleTopbarMoreMenu(
-  anchorBtn: HTMLElement,
-  model: TopbarDisplayModel,
-): void {
+export function toggleTopbarMoreMenu(anchorBtn: HTMLElement, model: TopbarDisplayModel): void {
   const session = model.activeSession;
   if (!session) {
     dismissTopbarMenus();

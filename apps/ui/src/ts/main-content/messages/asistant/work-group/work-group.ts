@@ -83,7 +83,12 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
 
   if (n === "read_files" || n === "memory_read") {
     const paths = Array.isArray(args.paths) ? (args.paths as string[]) : [];
-    const first = paths[0] ? paths[0].split(/[/\\]/).pop()?.replace(/#\d+.*$/, "") : "";
+    const first = paths[0]
+      ? paths[0]
+          .split(/[/\\]/)
+          .pop()
+          ?.replace(/#\d+.*$/, "")
+      : "";
     if (paths.length > 1 && first) {
       return `Reading ${first} (+${paths.length - 1})`;
     }
@@ -91,7 +96,9 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
   }
 
   if (n === "edit_file" || n === "memory_edit") {
-    const ops = Array.isArray(args.operations) ? (args.operations as Array<Record<string, unknown>>) : [];
+    const ops = Array.isArray(args.operations)
+      ? (args.operations as Array<Record<string, unknown>>)
+      : [];
     const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? "");
     const base = rawPath ? rawPath.split(/[/\\]/).pop() : "";
     if (ops.length > 1 && base) {
@@ -101,7 +108,9 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
   }
 
   if (n === "write_file" || n === "memory_write") {
-    const ops = Array.isArray(args.operations) ? (args.operations as Array<Record<string, unknown>>) : [];
+    const ops = Array.isArray(args.operations)
+      ? (args.operations as Array<Record<string, unknown>>)
+      : [];
     const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? "");
     const base = rawPath ? rawPath.split(/[/\\]/).pop() : "";
     return base ? `Writing ${base}` : "Writing file";

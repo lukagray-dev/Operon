@@ -56,9 +56,10 @@ export function parseTooltipText(rawText: string): ParsedTooltipContent {
 
   const label = match[1].trim();
   const candidate = match[2].trim();
-  const looksLikeShortcut = /^(?:Ctrl|Alt|Shift|Cmd|Meta|Super|Esc|Escape|Tab|Enter|Space|F\d{1,2})(?:\+.+)?$/i.test(
-    candidate,
-  );
+  const looksLikeShortcut =
+    /^(?:Ctrl|Alt|Shift|Cmd|Meta|Super|Esc|Escape|Tab|Enter|Space|F\d{1,2})(?:\+.+)?$/i.test(
+      candidate,
+    );
 
   if (!label || !looksLikeShortcut) {
     return { label: trimmed, shortcut: null };

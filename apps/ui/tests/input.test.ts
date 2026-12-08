@@ -200,11 +200,7 @@ test("Research mode never shows Project + Branch across any frontend surface", (
     appState.setActiveWorkspaceDir("D:\\Operon");
     appState.setActiveMode("research");
 
-    const model = buildInputDisplayModel(
-      appState.getSnapshot(),
-      SAMPLE_SESSIONS,
-      makeLocalState(),
-    );
+    const model = buildInputDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS, makeLocalState());
     assert.equal(model.showProjectBranchBar, false);
     assert.equal(model.resolvedWorkspaceDir, null);
     assert.equal(model.placeholderText, "Ask anything to research...");
@@ -215,11 +211,7 @@ test("Research mode never shows Project + Branch across any frontend surface", (
     appState.resetForTests();
     appState.initHostDefaults(host);
     appState.setActiveWorkspaceDir("D:\\Operon");
-    const model = buildInputDisplayModel(
-      appState.getSnapshot(),
-      SAMPLE_SESSIONS,
-      makeLocalState(),
-    );
+    const model = buildInputDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS, makeLocalState());
     assert.equal(model.showProjectBranchBar, true);
     assert.equal(model.projectName, "Operon");
   }
@@ -368,13 +360,11 @@ test("Input IPC wrappers integrate with mockTransport for providers, branches, s
 
   const sessionEvents: SessionEventNotification[] = [];
   const storageEvents: StorageChangedNotification[] = [];
-  const unsubSession = client.onNotification<SessionEventNotification>(
-    "session.event",
-    (evt) => sessionEvents.push(evt),
+  const unsubSession = client.onNotification<SessionEventNotification>("session.event", (evt) =>
+    sessionEvents.push(evt),
   );
-  const unsubStorage = client.onNotification<StorageChangedNotification>(
-    "storage.changed",
-    (evt) => storageEvents.push(evt),
+  const unsubStorage = client.onNotification<StorageChangedNotification>("storage.changed", (evt) =>
+    storageEvents.push(evt),
   );
 
   try {
@@ -413,7 +403,9 @@ test("Input IPC wrappers integrate with mockTransport for providers, branches, s
     const updatedBundle = await getSessionContextIpc(created.id);
     assert.ok(updatedBundle.messages.length >= 2);
     assert.ok((updatedBundle.context?.last_input_tokens ?? 0) > 0);
-    assert.ok(sessionEvents.some((e) => e.session_id === created.id && e.event.type === "TextDelta"));
+    assert.ok(
+      sessionEvents.some((e) => e.session_id === created.id && e.event.type === "TextDelta"),
+    );
     assert.ok(sessionEvents.some((e) => e.session_id === created.id && e.event.type === "Done"));
     assert.ok(storageEvents.some((s) => s.scopes.includes("session")));
 
@@ -424,7 +416,9 @@ test("Input IPC wrappers integrate with mockTransport for providers, branches, s
     });
     await cancelSessionTurnIpc(created.id);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.ok(sessionEvents.some((e) => e.session_id === created.id && e.event.type === "Cancelled"));
+    assert.ok(
+      sessionEvents.some((e) => e.session_id === created.id && e.event.type === "Cancelled"),
+    );
   } finally {
     unsubSession();
     unsubStorage();

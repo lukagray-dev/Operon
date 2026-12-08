@@ -277,9 +277,7 @@ html[data-host="mobile"] .topbar-btn {
   backdrop-filter: var(--glass-blur);
   border: var(--glass-border);
   border-radius: var(--radius-badge);
-  box-shadow:
-    var(--glass-specular-top),
-    var(--glass-shadow);
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
   padding: 4px;
   display: flex;
   flex-direction: column;

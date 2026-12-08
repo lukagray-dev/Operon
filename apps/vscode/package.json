@@ -36,19 +36,23 @@
         {
           "type": "webview",
           "id": "operon.sidebar",
-          "name": "Operon"
+          "name": "Operon",
+          "icon": "media/operon-sidebar.svg"
         }
       ]
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "fmt": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "fmt:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test .test-dist/tests/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/vscode": "^1.90.0",
+    "prettier": "^3.10.2",
     "typescript": "^5.8.3"
   }
 }

@@ -19,13 +19,7 @@ const REPORT_BUG_URL = "https://github.com/lukagray-dev/Operon/issues";
 const FOLLOW_CREATOR_URL = "https://www.instagram.com/lukagray.official/";
 const REPOSITORY_URL = "https://github.com/lukagray-dev/Operon";
 
-const VALID_MENUS: ReadonlySet<string> = new Set([
-  "file",
-  "view",
-  "mode",
-  "window",
-  "help",
-]);
+const VALID_MENUS: ReadonlySet<string> = new Set(["file", "view", "mode", "window", "help"]);
 
 /** Pure helper returning the next active menu after clicking a trigger. */
 export function resolveMenuTriggerClick(

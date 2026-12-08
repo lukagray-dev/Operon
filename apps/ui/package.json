@@ -7,12 +7,15 @@
   "scripts": {
     "clean": "node scripts/build-assets.mjs --clean",
     "build": "tsc -p tsconfig.json && node scripts/build-assets.mjs",
+    "fmt": "prettier --write \"src/**/*.{ts,css,html,json}\" \"tests/**/*.ts\"",
+    "fmt:check": "prettier --check \"src/**/*.{ts,css,html,json}\" \"tests/**/*.ts\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node scripts/build-assets.mjs --test && node --test .test-dist/tests/*.test.js"
   },
   "devDependencies": {
     "@types/dompurify": "^3.0.5",
     "@types/node": "^22.10.0",
+    "prettier": "^3.10.2",
     "typescript": "^5.8.3"
   },
   "dependencies": {

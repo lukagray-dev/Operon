@@ -136,7 +136,10 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
   document.getElementById("btn-sidebar-library")?.classList.toggle("active", snapshot.libraryOpen);
   document
     .getElementById("btn-sidebar-connectors")
-    ?.classList.toggle("active", snapshot.settingsOpen && snapshot.activeSettingsTab === "channels");
+    ?.classList.toggle(
+      "active",
+      snapshot.settingsOpen && snapshot.activeSettingsTab === "channels",
+    );
 
   // Sync Google Sign-In/Up button vs Signed-In Profile footer.
   const authBtn = document.getElementById("btn-sidebar-auth");
@@ -597,14 +600,9 @@ function showSessionContextMenu(
   );
 
   menu.appendChild(
-    createContextMenuItem(
-      session.pinned ? "Unpin" : "Pin",
-      "icon-sidebar-pin",
-      false,
-      () => {
-        void pinSessionIpc(session.id, !session.pinned).then(() => refreshSidebarContent());
-      },
-    ),
+    createContextMenuItem(session.pinned ? "Unpin" : "Pin", "icon-sidebar-pin", false, () => {
+      void pinSessionIpc(session.id, !session.pinned).then(() => refreshSidebarContent());
+    }),
   );
 
   if (session.mode === "work" && session.channel === null) {

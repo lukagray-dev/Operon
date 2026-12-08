@@ -44,7 +44,15 @@ export function renderStandardChannelDetailView(opts: {
   onBack: () => void;
   onRerender: () => void;
 }): void {
-  const { container, channels, descriptor, host, extraRows, extraActionButtons = [], onBack } = opts;
+  const {
+    container,
+    channels,
+    descriptor,
+    host,
+    extraRows,
+    extraActionButtons = [],
+    onBack,
+  } = opts;
   const connector: ChannelConnectorConfig = channels[descriptor.id];
 
   // Top Back + Status bar

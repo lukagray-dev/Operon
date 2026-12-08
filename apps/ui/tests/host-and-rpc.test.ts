@@ -64,10 +64,7 @@ test("RpcClient rejects cleanly on JSON-RPC error payloads", async () => {
   };
 
   const client = new RpcClient(mockTransport);
-  await assert.rejects(
-    () => client.call("unknown.method"),
-    /RPC -32601: method not found/,
-  );
+  await assert.rejects(() => client.call("unknown.method"), /RPC -32601: method not found/);
 });
 
 test("initRpc and getRpc return the same singleton client instance", () => {

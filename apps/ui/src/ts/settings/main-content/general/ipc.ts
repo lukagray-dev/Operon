@@ -11,7 +11,9 @@ import {
 } from "../../ipc.js";
 import type { AppConfig, ProfileConfig } from "../../../shared/types.js";
 
-export function persistGeneralAppConfigIpc(app: AppConfig): Promise<{ ok: boolean; app: AppConfig }> {
+export function persistGeneralAppConfigIpc(
+  app: AppConfig,
+): Promise<{ ok: boolean; app: AppConfig }> {
   return saveAppConfigIpc(app);
 }
 

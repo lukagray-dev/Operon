@@ -1,0 +1,12 @@
+node_modules
+dist
+.test-dist
+out
+target
+gen
+.temp
+apps/chrome/ui
+apps/vscode/ui
+apps/ui/src/assets
+apps/ui/src/ts/main-content/empty-state/quote.json
+apps/ui/src/ts/main-content/messages/markdown/vendor

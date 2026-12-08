@@ -130,10 +130,7 @@ function setupButtons(): void {
 
   document.getElementById("btn-topbar-new-chat")?.addEventListener("click", () => {
     dismissTopbarMenus();
-    const target = resolveTopbarNewChatTarget(
-      appState.getSnapshot(),
-      sidebarState.getSessions(),
-    );
+    const target = resolveTopbarNewChatTarget(appState.getSnapshot(), sidebarState.getSessions());
     void createSessionIpc(target.mode, target.workspaceDir)
       .then(async (created) => {
         appState.setActiveMode(created.mode);

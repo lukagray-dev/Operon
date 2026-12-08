@@ -24,11 +24,7 @@ import {
   createToggleSwitch,
 } from "../../dom.js";
 import { settingsState } from "../../state.js";
-import {
-  discoverProviderModelsIpc,
-  listProvidersIpc,
-  persistModelsProfileIpc,
-} from "./ipc.js";
+import { discoverProviderModelsIpc, listProvidersIpc, persistModelsProfileIpc } from "./ipc.js";
 import { SUPPORTED_PROVIDERS, type ProviderMetadata } from "./types.js";
 
 let editingProviderId: string | null = null;
@@ -102,9 +98,7 @@ export function renderModelsPanel(
   }
 
   // ── Mode Default Selections (`profile.defaults`) ───────────────────────────
-  const { card: defaultsCard, appendDivider: appendDefDiv } = createSettingsCard(
-    "Mode Defaults",
-  );
+  const { card: defaultsCard, appendDivider: appendDefDiv } = createSettingsCard("Mode Defaults");
 
   const buildDefaultSelectorRow = (mode: "research" | "work", title: string, desc: string) => {
     const select = document.createElement("select");
@@ -208,8 +202,7 @@ export function renderModelsPanel(
       base_url: meta.defaultBaseUrl,
       enabled: false,
     };
-    const isConfigured =
-      entry.enabled && (!meta.requiresKey || entry.api_key.trim().length > 0);
+    const isConfigured = entry.enabled && (!meta.requiresKey || entry.api_key.trim().length > 0);
     const isResearchDefault = profile.defaults.research_provider === meta.id;
     const isWorkDefault = profile.defaults.work_provider === meta.id;
 
@@ -609,7 +602,10 @@ function syncAppStateDefaults(profile: ProfileConfig, providers: ProviderInfo[])
   const findModelInfo = (provId: string, modelId: string) =>
     providers.find((p) => p.id === provId)?.models.find((m) => m.id === modelId);
 
-  const resModel = findModelInfo(profile.defaults.research_provider, profile.defaults.research_model);
+  const resModel = findModelInfo(
+    profile.defaults.research_provider,
+    profile.defaults.research_model,
+  );
   appState.setSelectedModel("research", {
     provider: profile.defaults.research_provider,
     model: profile.defaults.research_model,

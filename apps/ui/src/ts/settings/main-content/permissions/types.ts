@@ -3,7 +3,11 @@
  * (`permissions/types.ts`).
  */
 
-import type { PermissionGroupMode, PermissionPolicyDecision, ToolGroupPolicy } from "../../../shared/types.js";
+import type {
+  PermissionGroupMode,
+  PermissionPolicyDecision,
+  ToolGroupPolicy,
+} from "../../../shared/types.js";
 
 export interface ToolDescriptor {
   key: string;
@@ -23,34 +27,120 @@ export function formatFriendlyToolName(rawName: string): string {
 }
 
 export const FS_TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
-  { key: "read_files", label: "Read Files", description: "Read UTF-8 text files within allowlisted directories" },
-  { key: "write_file", label: "Write File", description: "Create, overwrite, or append files", highRisk: true },
-  { key: "edit_file", label: "Edit File", description: "Apply surgical search-and-replace edits", highRisk: true },
-  { key: "grep_search", label: "Search File Contents", description: "Search file contents via regular expressions" },
-  { key: "glob_search", label: "Find Files by Pattern", description: "Locate files matching glob patterns" },
-  { key: "list_dir", label: "List Directory", description: "List directory entries and file sizes" },
-  { key: "view_media", label: "View Media", description: "Load images and videos into visual context" },
+  {
+    key: "read_files",
+    label: "Read Files",
+    description: "Read UTF-8 text files within allowlisted directories",
+  },
+  {
+    key: "write_file",
+    label: "Write File",
+    description: "Create, overwrite, or append files",
+    highRisk: true,
+  },
+  {
+    key: "edit_file",
+    label: "Edit File",
+    description: "Apply surgical search-and-replace edits",
+    highRisk: true,
+  },
+  {
+    key: "grep_search",
+    label: "Search File Contents",
+    description: "Search file contents via regular expressions",
+  },
+  {
+    key: "glob_search",
+    label: "Find Files by Pattern",
+    description: "Locate files matching glob patterns",
+  },
+  {
+    key: "list_dir",
+    label: "List Directory",
+    description: "List directory entries and file sizes",
+  },
+  {
+    key: "view_media",
+    label: "View Media",
+    description: "Load images and videos into visual context",
+  },
 ];
 
 export const GLOBAL_TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
   { key: "web_search", label: "Web Search", description: "Search the live web via DuckDuckGo" },
   { key: "web_fetch", label: "Fetch Webpage", description: "Fetch and extract webpage Markdown" },
-  { key: "run_command", label: "Run Shell Command", description: "Execute non-interactive shell commands on host OS", highRisk: true },
-  { key: "subagent", label: "Spawn Subagent", description: "Delegate subtasks to isolated child worker agents" },
-  { key: "memory_search", label: "Search Memory", description: "Search role-isolated Markdown memory" },
-  { key: "memory_read", label: "Read Memory", description: "Read SOUL.md, MEMORY.md, or topic files" },
-  { key: "memory_write", label: "Write Memory", description: "Create, overwrite, or append memory files" },
-  { key: "memory_edit", label: "Edit Memory", description: "Patch lines inside existing memory files" },
-  { key: "memory_list", label: "List Memory", description: "List files in the active role memory root" },
-  { key: "memory_delete", label: "Delete Memory", description: "Delete non-core topic memory files" },
+  {
+    key: "run_command",
+    label: "Run Shell Command",
+    description: "Execute non-interactive shell commands on host OS",
+    highRisk: true,
+  },
+  {
+    key: "subagent",
+    label: "Spawn Subagent",
+    description: "Delegate subtasks to isolated child worker agents",
+  },
+  {
+    key: "memory_search",
+    label: "Search Memory",
+    description: "Search role-isolated Markdown memory",
+  },
+  {
+    key: "memory_read",
+    label: "Read Memory",
+    description: "Read SOUL.md, MEMORY.md, or topic files",
+  },
+  {
+    key: "memory_write",
+    label: "Write Memory",
+    description: "Create, overwrite, or append memory files",
+  },
+  {
+    key: "memory_edit",
+    label: "Edit Memory",
+    description: "Patch lines inside existing memory files",
+  },
+  {
+    key: "memory_list",
+    label: "List Memory",
+    description: "List files in the active role memory root",
+  },
+  {
+    key: "memory_delete",
+    label: "Delete Memory",
+    description: "Delete non-core topic memory files",
+  },
 ];
 
 export const BROWSER_TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
-  { key: "browser_tabs", label: "Browser Tabs", description: "List, switch, open, and close browser tabs" },
-  { key: "browser_navigate", label: "Navigate Page", description: "Navigate browser tabs to HTTP(S) URLs", highRisk: true },
-  { key: "browser_snapshot", label: "Capture Page Snapshot", description: "Read page text and interactive accessibility tree refs" },
-  { key: "browser_click", label: "Click Element", description: "Click or toggle interactive page elements", highRisk: true },
-  { key: "browser_fill", label: "Fill Form Fields", description: "Batch-fill form inputs using profile autofill", highRisk: true },
+  {
+    key: "browser_tabs",
+    label: "Browser Tabs",
+    description: "List, switch, open, and close browser tabs",
+  },
+  {
+    key: "browser_navigate",
+    label: "Navigate Page",
+    description: "Navigate browser tabs to HTTP(S) URLs",
+    highRisk: true,
+  },
+  {
+    key: "browser_snapshot",
+    label: "Capture Page Snapshot",
+    description: "Read page text and interactive accessibility tree refs",
+  },
+  {
+    key: "browser_click",
+    label: "Click Element",
+    description: "Click or toggle interactive page elements",
+    highRisk: true,
+  },
+  {
+    key: "browser_fill",
+    label: "Fill Form Fields",
+    description: "Batch-fill form inputs using profile autofill",
+    highRisk: true,
+  },
   { key: "browser_scroll", label: "Scroll Page", description: "Scroll viewport or target element" },
 ];
 

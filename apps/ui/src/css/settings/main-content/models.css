@@ -139,16 +139,42 @@
 }
 
 /* Provider Brand SVGs */
-.icon-provider-google { background-image: url("../../../assets/icons/settings/provider-google.svg"); }
-.icon-provider-anthropic { background-image: url("../../../assets/icons/settings/provider-anthropic.svg"); }
-.icon-provider-openai { background-image: url("../../../assets/icons/settings/provider-openai.svg"); }
-.icon-provider-openrouter { background-image: url("../../../assets/icons/settings/provider-openrouter.svg"); }
-.icon-provider-groq { background-image: url("../../../assets/icons/settings/provider-groq.svg"); }
-.icon-provider-deepseek { background-image: url("../../../assets/icons/settings/provider-deepseek.svg"); }
-.icon-provider-mistral { background-image: url("../../../assets/icons/settings/provider-mistral.svg"); }
-.icon-provider-moonshot { background-image: url("../../../assets/icons/settings/provider-moonshot.svg"); }
-.icon-provider-qwen { background-image: url("../../../assets/icons/settings/provider-qwen.svg"); }
-.icon-provider-nvidia { background-image: url("../../../assets/icons/settings/provider-nvidia.svg"); }
-.icon-provider-huggingface { background-image: url("../../../assets/icons/settings/provider-huggingface.svg"); }
-.icon-provider-ollama { background-image: url("../../../assets/icons/settings/provider-ollama.svg"); }
-.icon-provider-custom { background-image: url("../../../assets/icons/settings/provider-custom.svg"); }
+.icon-provider-google {
+  background-image: url("../../../assets/icons/settings/provider-google.svg");
+}
+.icon-provider-anthropic {
+  background-image: url("../../../assets/icons/settings/provider-anthropic.svg");
+}
+.icon-provider-openai {
+  background-image: url("../../../assets/icons/settings/provider-openai.svg");
+}
+.icon-provider-openrouter {
+  background-image: url("../../../assets/icons/settings/provider-openrouter.svg");
+}
+.icon-provider-groq {
+  background-image: url("../../../assets/icons/settings/provider-groq.svg");
+}
+.icon-provider-deepseek {
+  background-image: url("../../../assets/icons/settings/provider-deepseek.svg");
+}
+.icon-provider-mistral {
+  background-image: url("../../../assets/icons/settings/provider-mistral.svg");
+}
+.icon-provider-moonshot {
+  background-image: url("../../../assets/icons/settings/provider-moonshot.svg");
+}
+.icon-provider-qwen {
+  background-image: url("../../../assets/icons/settings/provider-qwen.svg");
+}
+.icon-provider-nvidia {
+  background-image: url("../../../assets/icons/settings/provider-nvidia.svg");
+}
+.icon-provider-huggingface {
+  background-image: url("../../../assets/icons/settings/provider-huggingface.svg");
+}
+.icon-provider-ollama {
+  background-image: url("../../../assets/icons/settings/provider-ollama.svg");
+}
+.icon-provider-custom {
+  background-image: url("../../../assets/icons/settings/provider-custom.svg");
+}

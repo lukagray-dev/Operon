@@ -16,9 +16,7 @@
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: var(--glass-border);
-  box-shadow:
-    var(--glass-specular-top),
-    var(--glass-shadow);
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
   color: var(--text-primary);
   font-family: var(--ui-font);
   font-size: 11.5px;

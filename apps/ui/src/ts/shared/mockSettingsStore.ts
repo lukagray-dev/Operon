@@ -644,7 +644,9 @@ export class MockSettingsStore {
   public handleRpc(
     method: string,
     params: Record<string, unknown>,
-  ): { handled: true; result?: unknown; error?: { code: number; message: string } } | { handled: false } {
+  ):
+    | { handled: true; result?: unknown; error?: { code: number; message: string } }
+    | { handled: false } {
     switch (method) {
       case "settings.get":
         return { handled: true, result: this.getBundle() };
@@ -673,12 +675,17 @@ export class MockSettingsStore {
         this.profileConfig = structuredClone(nextProfile);
         // Keep top-level provider catalog & mode defaults synchronized with saved BYOK profile.
         for (const [providerId, cfg] of Object.entries(this.profileConfig.providers)) {
-          const isConfigured = Boolean(cfg.enabled && (cfg.api_key.trim().length > 0 || providerId === "ollama"));
+          const isConfigured = Boolean(
+            cfg.enabled && (cfg.api_key.trim().length > 0 || providerId === "ollama"),
+          );
           this.ctx.setProviderConfigured(providerId, isConfigured);
         }
         this.ctx.setProviderDefaults(this.profileConfig.defaults);
         this.ctx.emitStorageChanged(["~/.operon/config/profile.json"], ["config"]);
-        return { handled: true, result: { ok: true, profile_redacted: this.getBundle().profile_redacted } };
+        return {
+          handled: true,
+          result: { ok: true, profile_redacted: this.getBundle().profile_redacted },
+        };
       }
 
       case "settings.save_permissions": {
@@ -691,7 +698,10 @@ export class MockSettingsStore {
         }
         this.permissionsConfig = structuredClone(nextPerm);
         this.ctx.emitStorageChanged(["~/.operon/config/permissions.json"], ["config"]);
-        return { handled: true, result: { ok: true, permissions: structuredClone(this.permissionsConfig) } };
+        return {
+          handled: true,
+          result: { ok: true, permissions: structuredClone(this.permissionsConfig) },
+        };
       }
 
       case "settings.save_channels": {
@@ -704,7 +714,10 @@ export class MockSettingsStore {
         }
         this.channelsConfig = structuredClone(nextChannels);
         this.ctx.emitStorageChanged(["~/.operon/config/channels.json"], ["config"]);
-        return { handled: true, result: { ok: true, channels: structuredClone(this.channelsConfig) } };
+        return {
+          handled: true,
+          result: { ok: true, channels: structuredClone(this.channelsConfig) },
+        };
       }
 
       case "settings.save_mcp": {
@@ -750,7 +763,8 @@ export class MockSettingsStore {
             result: { provider_id: providerId, models: [] },
           };
         }
-        const discovered = DISCOVERY_CATALOG_BY_PROVIDER[providerId] ?? DISCOVERY_CATALOG_BY_PROVIDER.custom;
+        const discovered =
+          DISCOVERY_CATALOG_BY_PROVIDER[providerId] ?? DISCOVERY_CATALOG_BY_PROVIDER.custom;
         return {
           handled: true,
           result: {
@@ -816,7 +830,8 @@ export class MockSettingsStore {
         }
         const existing = this.memoryFiles[role].get(filename);
         const now = new Date().toISOString();
-        const isProtected = existing?.protected ?? (filename === "SOUL.md" || filename === "MEMORY.md");
+        const isProtected =
+          existing?.protected ?? (filename === "SOUL.md" || filename === "MEMORY.md");
         this.memoryFiles[role].set(filename, {
           content,
           updated_at: now,

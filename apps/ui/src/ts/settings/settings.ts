@@ -23,7 +23,10 @@ import { getSettingsBundleIpc, openSettingsHostTabIpc } from "./ipc.js";
 import { SETTINGS_CATEGORIES } from "./left-sidebar/categories.js";
 import { mountSettingsSidebar } from "./left-sidebar/sidebar.js";
 import { renderAboutPanel } from "./main-content/about/about.js";
-import { cleanupAppearanceOrbs, renderAppearancePanel } from "./main-content/appearance/appearance.js";
+import {
+  cleanupAppearanceOrbs,
+  renderAppearancePanel,
+} from "./main-content/appearance/appearance.js";
 import { renderChannelsPanel, resetChannelsSubView } from "./main-content/channels/channels.js";
 import { renderGeneralPanel } from "./main-content/general/general.js";
 import { refreshMemoryPanelData, renderMemoryPanel } from "./main-content/memory/memory.js";
@@ -253,7 +256,11 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
 
     if (justOpened) {
       // VS Code & Chrome sidebars delegate Settings to a full editor/browser tab.
-      if ((host === "vscode" || host === "chrome") && viewKind === "workspace" && !tabRoutingInFlight) {
+      if (
+        (host === "vscode" || host === "chrome") &&
+        viewKind === "workspace" &&
+        !tabRoutingInFlight
+      ) {
         tabRoutingInFlight = true;
         void openSettingsHostTabIpc(snap.activeSettingsTab)
           .then((res) => {

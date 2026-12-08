@@ -28,7 +28,7 @@ export function buildTopbarDisplayModel(
 ): TopbarDisplayModel {
   const activeSession =
     snapshot.activeSessionId !== null
-      ? sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null
+      ? (sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null)
       : null;
 
   const hasActiveSession = activeSession !== null;
@@ -89,7 +89,7 @@ export function resolveTopbarNewChatTarget(
 ): { mode: SessionMode; workspaceDir: string | null } {
   const activeSession =
     snapshot.activeSessionId !== null
-      ? sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null
+      ? (sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null)
       : null;
 
   if (activeSession) {

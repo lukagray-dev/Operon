@@ -161,8 +161,12 @@ mod tests {
         let router = RpcRouter::new();
         let input = r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}"#;
         let mut output = Vec::new();
-        run_stdio_loop(&router, Cursor::new(format!("{input}\n").as_bytes()), &mut output)
-            .expect("stdio loop succeeds");
+        run_stdio_loop(
+            &router,
+            Cursor::new(format!("{input}\n").as_bytes()),
+            &mut output,
+        )
+        .expect("stdio loop succeeds");
 
         let text = String::from_utf8(output).expect("utf8");
         assert_eq!(text.lines().count(), 1);
@@ -193,6 +197,9 @@ mod tests {
     #[test]
     fn chrome_extension_origin_arg_selects_native_messaging() {
         let args = vec!["chrome-extension://abcdefg/".to_string()];
-        assert_eq!(parse_args(&args).unwrap(), Some(FramingMode::NativeMessaging));
+        assert_eq!(
+            parse_args(&args).unwrap(),
+            Some(FramingMode::NativeMessaging)
+        );
     }
 }

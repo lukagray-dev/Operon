@@ -103,8 +103,18 @@
   color: var(--text-primary);
 }
 
-.icon-channel-whatsapp { background-image: url("../../../assets/icons/settings/connector-whatsapp.svg"); }
-.icon-channel-telegram { background-image: url("../../../assets/icons/settings/connector-telegram.svg"); }
-.icon-channel-discord { background-image: url("../../../assets/icons/settings/connector-discord.svg"); }
-.icon-channel-slack { background-image: url("../../../assets/icons/settings/connector-slack.svg"); }
-.icon-channel-feishu { background-image: url("../../../assets/icons/settings/connector-feishu.svg"); }
+.icon-channel-whatsapp {
+  background-image: url("../../../assets/icons/settings/connector-whatsapp.svg");
+}
+.icon-channel-telegram {
+  background-image: url("../../../assets/icons/settings/connector-telegram.svg");
+}
+.icon-channel-discord {
+  background-image: url("../../../assets/icons/settings/connector-discord.svg");
+}
+.icon-channel-slack {
+  background-image: url("../../../assets/icons/settings/connector-slack.svg");
+}
+.icon-channel-feishu {
+  background-image: url("../../../assets/icons/settings/connector-feishu.svg");
+}

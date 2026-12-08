@@ -97,7 +97,11 @@ function attachRpcBridge(
       return;
     }
 
-    let parsedRequest: { id?: number | string | null; method?: string; params?: Record<string, unknown> } = {};
+    let parsedRequest: {
+      id?: number | string | null;
+      method?: string;
+      params?: Record<string, unknown>;
+    } = {};
     try {
       parsedRequest = JSON.parse(msg.payload) as typeof parsedRequest;
     } catch {
@@ -106,7 +110,8 @@ function attachRpcBridge(
 
     // Intercept `shell.open_settings` in the extension host to launch an editor-area WebviewPanel tab.
     if (parsedRequest.method === "shell.open_settings") {
-      const tab = typeof parsedRequest.params?.tab === "string" ? parsedRequest.params.tab : undefined;
+      const tab =
+        typeof parsedRequest.params?.tab === "string" ? parsedRequest.params.tab : undefined;
       openOrRevealSettingsPanel(extensionPath, daemon, tab);
       await webview.postMessage({
         type: "operon.rpc.reply",
@@ -185,10 +190,7 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
       localResourceRoots: [vscode.Uri.file(uiRoot)],
     };
 
-    webviewView.webview.html = buildHtmlForWebview(
-      webviewView.webview,
-      this.extensionPath,
-    );
+    webviewView.webview.html = buildHtmlForWebview(webviewView.webview, this.extensionPath);
     attachRpcBridge(webviewView.webview, this.daemon, this.extensionPath);
   }
 }
@@ -198,10 +200,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const daemon = new DaemonClient(daemonBin);
   context.subscriptions.push(daemon);
 
-  const sidebarProvider = new OperonSidebarProvider(
-    context.extensionPath,
-    daemon,
-  );
+  const sidebarProvider = new OperonSidebarProvider(context.extensionPath, daemon);
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("operon.sidebar", sidebarProvider, {
@@ -223,10 +222,7 @@ export function activate(context: vscode.ExtensionContext): void {
         },
       );
 
-      panel.webview.html = buildHtmlForWebview(
-        panel.webview,
-        context.extensionPath,
-      );
+      panel.webview.html = buildHtmlForWebview(panel.webview, context.extensionPath);
       const bridgeSub = attachRpcBridge(panel.webview, daemon, context.extensionPath);
       panel.onDidDispose(() => bridgeSub.dispose());
     }),

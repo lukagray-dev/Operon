@@ -62,7 +62,9 @@ function cleanupActiveOrb(): void {
 }
 
 function getMessageRowElement(messageId: string): HTMLElement | null {
-  const rows = document.querySelectorAll<HTMLElement>(`#messages-list [data-message-id="${messageId}"]`);
+  const rows = document.querySelectorAll<HTMLElement>(
+    `#messages-list [data-message-id="${messageId}"]`,
+  );
   return rows.length > 0 ? rows[rows.length - 1] : null;
 }
 
@@ -73,8 +75,7 @@ function setupScrollTracking(): void {
   viewport.addEventListener(
     "scroll",
     () => {
-      const distanceFromBottom =
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+      const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
       userIsScrolledUp = distanceFromBottom > 36;
     },
     { passive: true },
@@ -371,7 +372,9 @@ export function initMessages(_host: HostKind): void {
       Date.now() - lastPromptDispatchTime > 150
     ) {
       // Ensure the user's just-submitted prompt is reflected cleanly if triggered via input.ts.
-      const existingInput = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+      const existingInput = document.getElementById(
+        "prompt-textarea",
+      ) as HTMLTextAreaElement | null;
       const pendingText = existingInput?.dataset.lastSubmittedText ?? "";
       if (pendingText) {
         delete existingInput!.dataset.lastSubmittedText;

@@ -16,7 +16,8 @@
 
 @font-face {
   font-family: "Operon JetBrains Mono";
-  src: url("../../assets/fonts/JetBrains_Mono/JetBrainsMono-VariableFont_wght.ttf") format("truetype");
+  src: url("../../assets/fonts/JetBrains_Mono/JetBrainsMono-VariableFont_wght.ttf")
+    format("truetype");
   font-weight: 100 800;
   font-style: normal;
   font-display: swap;
@@ -24,7 +25,8 @@
 
 @font-face {
   font-family: "Operon JetBrains Mono";
-  src: url("../../assets/fonts/JetBrains_Mono/JetBrainsMono-Italic-VariableFont_wght.ttf") format("truetype");
+  src: url("../../assets/fonts/JetBrains_Mono/JetBrainsMono-Italic-VariableFont_wght.ttf")
+    format("truetype");
   font-weight: 100 800;
   font-style: italic;
   font-display: swap;
@@ -51,7 +53,8 @@
 
 @font-face {
   font-family: "Operon Literata";
-  src: url("../../assets/fonts/Literata/Literata-Italic-VariableFont_opsz,wght.ttf") format("truetype");
+  src: url("../../assets/fonts/Literata/Literata-Italic-VariableFont_opsz,wght.ttf")
+    format("truetype");
   font-weight: 200 900;
   font-style: italic;
   font-display: swap;
@@ -75,7 +78,8 @@
 
 @font-face {
   font-family: "Operon Merriweather";
-  src: url("../../assets/fonts/Merriweather/Merriweather-VariableFont_opsz,wdth,wght.ttf") format("truetype");
+  src: url("../../assets/fonts/Merriweather/Merriweather-VariableFont_opsz,wdth,wght.ttf")
+    format("truetype");
   font-weight: 300 900;
   font-style: normal;
   font-display: swap;
@@ -83,7 +87,8 @@
 
 @font-face {
   font-family: "Operon Merriweather";
-  src: url("../../assets/fonts/Merriweather/Merriweather-Italic-VariableFont_opsz,wdth,wght.ttf") format("truetype");
+  src: url("../../assets/fonts/Merriweather/Merriweather-Italic-VariableFont_opsz,wdth,wght.ttf")
+    format("truetype");
   font-weight: 300 900;
   font-style: italic;
   font-display: swap;
@@ -102,7 +107,8 @@
 
 @font-face {
   font-family: "Operon OpenSans";
-  src: url("../../assets/fonts/OpenSans/OpenSans-Italic-VariableFont_wdth,wght.ttf") format("truetype");
+  src: url("../../assets/fonts/OpenSans/OpenSans-Italic-VariableFont_wdth,wght.ttf")
+    format("truetype");
   font-weight: 300 800;
   font-style: italic;
   font-display: swap;

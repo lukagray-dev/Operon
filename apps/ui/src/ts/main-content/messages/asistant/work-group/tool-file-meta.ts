@@ -347,7 +347,9 @@ export function buildToolHeaderPresentation(
   }
 
   if (n === "edit_file" || n === "memory_edit") {
-    const ops = Array.isArray(args.operations) ? (args.operations as Array<Record<string, unknown>>) : [];
+    const ops = Array.isArray(args.operations)
+      ? (args.operations as Array<Record<string, unknown>>)
+      : [];
     const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? args.file_path ?? "");
     const base = rawPath.split(/[/\\]/).pop() || "";
     const verb = isRunning ? "Editing" : "Edited";
@@ -366,7 +368,9 @@ export function buildToolHeaderPresentation(
   }
 
   if (n === "write_file" || n === "memory_write") {
-    const ops = Array.isArray(args.operations) ? (args.operations as Array<Record<string, unknown>>) : [];
+    const ops = Array.isArray(args.operations)
+      ? (args.operations as Array<Record<string, unknown>>)
+      : [];
     const firstOp = ops[0] ?? args;
     const rawPath = String(firstOp.path ?? firstOp.file ?? args.path ?? args.file_path ?? "");
     const base = rawPath.split(/[/\\]/).pop() || "";

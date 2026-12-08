@@ -242,7 +242,9 @@ function renderMemoryView(container: HTMLElement): void {
     if (visible.length === 0) {
       const emptyRow = document.createElement("div");
       emptyRow.className = "mem-empty-hint";
-      emptyRow.textContent = q ? `No files matching "${memState.searchQuery}".` : "No memory files.";
+      emptyRow.textContent = q
+        ? `No files matching "${memState.searchQuery}".`
+        : "No memory files.";
       fileListCol.appendChild(emptyRow);
       return;
     }
@@ -409,8 +411,7 @@ function renderMemoryView(container: HTMLElement): void {
     saveBtn.type = "button";
     saveBtn.className = "settings-btn-primary";
     saveBtn.textContent = memState.saving ? "Saving..." : "Save";
-    saveBtn.disabled =
-      memState.saving || memState.draftContent === memState.loadedContent;
+    saveBtn.disabled = memState.saving || memState.draftContent === memState.loadedContent;
 
     if (memState.viewMode === "preview") {
       const previewBox = document.createElement("div");
@@ -439,8 +440,7 @@ function renderMemoryView(container: HTMLElement): void {
 
       textarea.addEventListener("input", () => {
         memState.draftContent = textarea.value;
-        saveBtn.disabled =
-          memState.saving || memState.draftContent === memState.loadedContent;
+        saveBtn.disabled = memState.saving || memState.draftContent === memState.loadedContent;
       });
       editorCol.appendChild(textarea);
     }

@@ -29,10 +29,7 @@ import {
   startWindowDraggingIpc,
   toggleMaximizeWindowIpc,
 } from "../src/ts/titlebar/ipc.js";
-import {
-  resolveMenuTriggerClick,
-  resolveMenuTriggerHover,
-} from "../src/ts/titlebar/menu.js";
+import { resolveMenuTriggerClick, resolveMenuTriggerHover } from "../src/ts/titlebar/menu.js";
 import { initTitlebar } from "../src/ts/titlebar/titlebar.js";
 
 test("RpcClient.onNotification filters by method, ignores non-notifications, and cleans up", () => {

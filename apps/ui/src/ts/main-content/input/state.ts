@@ -115,9 +115,7 @@ export function shouldShowProjectBranchBar(
     return false;
   }
 
-  const workspaceDir = activeSession
-    ? activeSession.workspace_dir
-    : snapshot.activeWorkspaceDir;
+  const workspaceDir = activeSession ? activeSession.workspace_dir : snapshot.activeWorkspaceDir;
 
   return Boolean(workspaceDir && workspaceDir.trim().length > 0);
 }
@@ -163,7 +161,7 @@ export function buildInputDisplayModel(
 ): InputDisplayModel {
   const activeSession =
     snapshot.activeSessionId !== null
-      ? sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null
+      ? (sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null)
       : null;
 
   const resolvedWorkspaceDir =
@@ -181,16 +179,13 @@ export function buildInputDisplayModel(
 
   const selectedModel = snapshot.selectedModelByMode[snapshot.activeMode];
   const effectiveLimit =
-    local.contextWindowLimit > 0
-      ? local.contextWindowLimit
-      : selectedModel.contextWindowLimit;
+    local.contextWindowLimit > 0 ? local.contextWindowLimit : selectedModel.contextWindowLimit;
 
   const isStreaming =
     snapshot.activeStreamingSessionId !== null &&
     snapshot.activeStreamingSessionId === snapshot.activeSessionId;
 
-  const hasDraftContent =
-    local.draftText.trim().length > 0 || local.attachments.length > 0;
+  const hasDraftContent = local.draftText.trim().length > 0 || local.attachments.length > 0;
 
   return {
     hostKind: snapshot.hostKind,
@@ -219,9 +214,7 @@ export function buildInputDisplayModel(
     modelLabel: selectedModel.modelLabel,
     reasoningEffort: selectedModel.reasoning,
     reasoningLabel:
-      selectedModel.reasoning === "off"
-        ? ""
-        : formatReasoningLabel(selectedModel.reasoning),
+      selectedModel.reasoning === "off" ? "" : formatReasoningLabel(selectedModel.reasoning),
     showReasoningLabel: selectedModel.reasoning !== "off",
     isVoiceListening: local.isVoiceListening,
     isStreaming,
@@ -246,8 +239,7 @@ export function computeInputPopoverCoordinates(
   margin: number = VIEWPORT_MARGIN_PX,
   gap: number = POPOVER_GAP_PX,
 ): FloatingPopoverCoords {
-  const preferredLeft =
-    align === "end" ? anchorRect.right - popoverSize.width : anchorRect.left;
+  const preferredLeft = align === "end" ? anchorRect.right - popoverSize.width : anchorRect.left;
   const maxLeft = Math.max(margin, viewportSize.width - popoverSize.width - margin);
   const left = Math.round(Math.max(margin, Math.min(maxLeft, preferredLeft)));
 

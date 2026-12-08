@@ -21,10 +21,7 @@ interface QueuedRequest {
  * 3. Monorepo Cargo target directories (Extension Development Host convenience)
  * 4. System `PATH` fallback
  */
-export function resolveDaemonBinary(
-  extensionRoot: string,
-  explicitPath?: string,
-): string {
+export function resolveDaemonBinary(extensionRoot: string, explicitPath?: string): string {
   if (explicitPath && existsSync(explicitPath)) {
     return explicitPath;
   }

@@ -119,11 +119,7 @@ test("shouldShowEmptyState & buildEmptyStateDisplayModel hide quote once message
   // Idle (no session opened): visible across all modes and surfaces.
   for (const host of ["desktop", "mobile", "vscode", "chrome"] as const) {
     appState.initHostDefaults(host);
-    const model = buildEmptyStateDisplayModel(
-      appState.getSnapshot(),
-      SAMPLE_SESSIONS,
-      chosen,
-    );
+    const model = buildEmptyStateDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS, chosen);
     assert.equal(model.visible, true);
     assert.equal(model.quote.id, chosen.id);
   }

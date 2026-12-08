@@ -102,8 +102,7 @@ function backtrackMyersPath(
     const v = trace[step];
     const k = x - y;
 
-    const prevK =
-      k === -step || (k !== step && v[k - 1 + max] < v[k + 1 + max]) ? k + 1 : k - 1;
+    const prevK = k === -step || (k !== step && v[k - 1 + max] < v[k + 1 + max]) ? k + 1 : k - 1;
     const prevX = v[prevK + max];
     const prevY = prevX - prevK;
 

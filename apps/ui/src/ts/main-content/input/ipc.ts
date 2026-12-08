@@ -53,9 +53,7 @@ export async function checkoutWorkspaceBranchIpc(
 }
 
 /** Dispatches a user prompt (and optional attachments) to the active session. */
-export async function sendSessionMessageIpc(
-  params: SessionSendParams,
-): Promise<SessionSendResult> {
+export async function sendSessionMessageIpc(params: SessionSendParams): Promise<SessionSendResult> {
   return getRpc().call<SessionSendResult>(
     "session.send",
     params as unknown as Record<string, unknown>,

@@ -42,7 +42,10 @@ fn validate_external_https_url(raw_url: &str) -> Result<String, String> {
     let has_unsafe_char = trimmed.chars().any(|ch| {
         ch.is_control()
             || ch.is_whitespace()
-            || matches!(ch, '"' | '\'' | '`' | '&' | '|' | ';' | '<' | '>' | '^' | '%')
+            || matches!(
+                ch,
+                '"' | '\'' | '`' | '&' | '|' | ';' | '<' | '>' | '^' | '%'
+            )
     });
     if has_unsafe_char {
         return Err("URL contains disallowed characters".to_string());
@@ -229,7 +232,11 @@ $dialog.Dispose()
         }
 
         let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        Ok(if selected.is_empty() { None } else { Some(selected) })
+        Ok(if selected.is_empty() {
+            None
+        } else {
+            Some(selected)
+        })
     }
 
     #[cfg(target_os = "macos")]
@@ -261,23 +268,26 @@ end try
         }
 
         let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        Ok(if selected.is_empty() { None } else { Some(selected) })
+        Ok(if selected.is_empty() {
+            None
+        } else {
+            Some(selected)
+        })
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         if let Ok(output) = std::process::Command::new("zenity")
-            .args([
-                "--file-selection",
-                "--directory",
-                "--title",
-                trimmed_title,
-            ])
+            .args(["--file-selection", "--directory", "--title", trimmed_title])
             .output()
         {
             if output.status.success() {
                 let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                return Ok(if selected.is_empty() { None } else { Some(selected) });
+                return Ok(if selected.is_empty() {
+                    None
+                } else {
+                    Some(selected)
+                });
             }
             if output.status.code() == Some(1) {
                 return Ok(None);
@@ -290,7 +300,11 @@ end try
         {
             if output.status.success() {
                 let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                return Ok(if selected.is_empty() { None } else { Some(selected) });
+                return Ok(if selected.is_empty() {
+                    None
+                } else {
+                    Some(selected)
+                });
             }
             if output.status.code() == Some(1) {
                 return Ok(None);
@@ -404,14 +418,12 @@ pub fn run() {
     let builder = builder.manage(RpcRouter::new());
 
     #[cfg(not(mobile))]
-    let builder = builder
-        .manage(DaemonBridge::new())
-        .setup(|app| {
-            if let Some(main_window) = app.get_webview_window("main") {
-                apply_window_dwm_styling(&main_window);
-            }
-            Ok(())
-        });
+    let builder = builder.manage(DaemonBridge::new()).setup(|app| {
+        if let Some(main_window) = app.get_webview_window("main") {
+            apply_window_dwm_styling(&main_window);
+        }
+        Ok(())
+    });
 
     builder
         .invoke_handler(tauri::generate_handler![rpc_call])

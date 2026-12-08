@@ -100,7 +100,9 @@
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
 .diff-copy-btn:hover {

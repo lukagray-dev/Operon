@@ -180,7 +180,9 @@ html[data-host="mobile"] .settings-mobile-detail-title {
   white-space: nowrap;
 }
 
-html[data-host="mobile"] .settings-modal-shell[data-mobile-view="categories"] .settings-content-area {
+html[data-host="mobile"]
+  .settings-modal-shell[data-mobile-view="categories"]
+  .settings-content-area {
   display: none;
 }
 
