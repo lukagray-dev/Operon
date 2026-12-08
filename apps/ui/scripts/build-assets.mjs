@@ -1,9 +1,10 @@
 /**
  * Build helper for the shared static UI (`apps/ui/`).
  *
- * Copies `src/index.html`, `src/css/`, and `src/assets/` into `dist/` so
- * `apps/ui/dist/` is a self-contained static bundle consumed by Tauri, VS Code,
- * and Chrome without any Vite/Webpack dev servers.
+ * Copies `src/index.html`, `src/css/`, `src/assets/`, and browser-ready
+ * vendor bundles (`marked`, `dompurify`, `github-markdown-css`) into `dist/`
+ * so `apps/ui/dist/` is a self-contained static bundle consumed by Tauri,
+ * VS Code, and Chrome without Vite/Webpack dev servers.
  */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,7 @@ const uiRoot = resolve(__dirname, "..");
 const srcDir = resolve(uiRoot, "src");
 const distDir = resolve(uiRoot, "dist");
 const testDistDir = resolve(uiRoot, ".test-dist");
+const nodeModulesDir = resolve(uiRoot, "node_modules");
 
 const isCleanOnly = process.argv.includes("--clean");
 const isTestAssetsOnly = process.argv.includes("--test");
@@ -49,8 +51,42 @@ function syncEmptyStateQuoteModule(targetJsRoot) {
   );
 }
 
+/**
+ * Copies single-file ESM vendor modules (`marked.esm.js` and `purify.es.mjs`)
+ * into the compiled JS output directory so both browsers (strict CSP) and Node
+ * tests resolve relative `./vendor/...` imports identically without a bundler.
+ */
+function syncMarkdownVendorModules(targetJsRoot) {
+  const targetVendorDir = resolve(targetJsRoot, "main-content", "messages", "markdown", "vendor");
+  mkdirSync(targetVendorDir, { recursive: true });
+
+  const markedEsm = resolve(nodeModulesDir, "marked", "lib", "marked.esm.js");
+  if (existsSync(markedEsm)) {
+    cpSync(markedEsm, resolve(targetVendorDir, "marked.esm.js"));
+  }
+
+  const purifyEsm = resolve(nodeModulesDir, "dompurify", "dist", "purify.es.mjs");
+  if (existsSync(purifyEsm)) {
+    cpSync(purifyEsm, resolve(targetVendorDir, "purify.es.mjs"));
+  }
+}
+
+/**
+ * Copies third-party CSS assets (`github-markdown-dark.css`) into `dist/assets/vendor/markdown/`.
+ */
+function syncVendorCssAssets(targetAssetsRoot) {
+  const githubDarkCss = resolve(nodeModulesDir, "github-markdown-css", "github-markdown-dark.css");
+  if (existsSync(githubDarkCss)) {
+    const targetDir = resolve(targetAssetsRoot, "vendor", "markdown");
+    mkdirSync(targetDir, { recursive: true });
+    cpSync(githubDarkCss, resolve(targetDir, "github-markdown-dark.css"));
+  }
+}
+
 if (isTestAssetsOnly) {
-  syncEmptyStateQuoteModule(resolve(testDistDir, "src", "ts"));
+  const testTsRoot = resolve(testDistDir, "src", "ts");
+  syncEmptyStateQuoteModule(testTsRoot);
+  syncMarkdownVendorModules(testTsRoot);
   process.exit(0);
 }
 
@@ -64,12 +100,14 @@ if (existsSync(resolve(srcDir, "css"))) {
   cpSync(resolve(srcDir, "css"), resolve(distDir, "css"), { recursive: true });
 }
 
-// Copy UI-specific SVG/image assets
+// Copy UI-specific SVG/image assets & vendor bundles (highlight, katex, xterm)
 if (existsSync(resolve(srcDir, "assets"))) {
   cpSync(resolve(srcDir, "assets"), resolve(distDir, "assets"), { recursive: true });
 }
+syncVendorCssAssets(resolve(distDir, "assets"));
 
-// Sync JSON-backed runtime data modules into `dist/js/`
+// Sync JSON-backed runtime data & zero-bundler ESM vendor modules into `dist/js/`
 syncEmptyStateQuoteModule(resolve(distDir, "js"));
+syncMarkdownVendorModules(resolve(distDir, "js"));
 
 console.log("[operon-ui] Assembled static bundle in apps/ui/dist/");

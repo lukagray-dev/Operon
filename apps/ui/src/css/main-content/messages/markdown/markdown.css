@@ -1,0 +1,289 @@
+/* ============================================================================
+ * Operon Markdown Typography, Code Cards, Tables, KaTeX & Citation Pills
+ * Strict Monochrome + Bundled Fonts (`docs/UI-PREFERANCES.md`)
+ * ============================================================================ */
+
+.markdown-body {
+  background-color: transparent !important;
+  color: var(--text-primary);
+  font-size: 14.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.assistant-message-body.markdown-body {
+  font-family: var(--assistant-font) !important;
+  font-size: 15px;
+  line-height: 1.68;
+}
+
+.user-message-bubble .markdown-body,
+.user-message-bubble.markdown-body {
+  font-family: var(--ui-font) !important;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.markdown-body code,
+.markdown-body tt,
+.markdown-body kbd,
+.markdown-body pre,
+.markdown-body pre code,
+.markdown-body pre tt,
+.markdown-body samp,
+.markdown-body pre code.hljs {
+  font-family: var(--mono-font) !important;
+}
+
+.markdown-body > *:first-child {
+  margin-top: 0 !important;
+}
+
+.markdown-body > *:last-child {
+  margin-bottom: 0 !important;
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4 {
+  color: var(--text-primary);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+.markdown-body a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
+  text-underline-offset: 3px;
+}
+
+.markdown-body a:hover {
+  text-decoration-color: var(--text-primary);
+}
+
+.markdown-body blockquote {
+  color: var(--text-secondary);
+  border-left: 2px solid rgba(255, 255, 255, 0.28);
+  padding: 2px 0 2px 12px;
+}
+
+/* Monochrome Inline Code */
+.markdown-body code:not(pre code) {
+  font-size: 0.87em;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary) !important;
+  white-space: break-spaces;
+}
+
+/* Code Block Wrapper Card */
+.code-block-wrapper {
+  position: relative;
+  margin: 12px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background-color: var(--bg-surface-1);
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 12px;
+  background-color: var(--bg-surface-2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.code-block-lang {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: lowercase;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+}
+
+.code-block-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.code-block-copy-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+}
+
+.code-block-copy-btn.copied {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.code-block-copy-icon {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  display: inline-block;
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/copy.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/copy.svg");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.code-block-copy-btn.copied .code-block-copy-icon {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/check.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/check.svg");
+}
+
+.code-block-body {
+  display: flex;
+  position: relative;
+  overflow-x: auto;
+}
+
+.code-line-numbers {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px 12px 12px;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  font-family: var(--mono-font) !important;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  min-width: 34px;
+}
+
+.code-block-wrapper pre {
+  flex: 1;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  padding: 12px 14px !important;
+  overflow-x: auto;
+}
+
+.code-block-wrapper pre code {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  background-color: transparent !important;
+  padding: 0 !important;
+  border: none !important;
+  white-space: pre;
+}
+
+/* Monochrome Responsive Tables */
+.markdown-table-scroll {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 12px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: var(--bg-surface-1);
+}
+
+.markdown-body table.markdown-table {
+  display: table !important;
+  width: auto !important;
+  min-width: 100%;
+  margin: 0 !important;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.markdown-body table.markdown-table th {
+  background-color: var(--bg-surface-2) !important;
+  color: var(--text-primary);
+  font-weight: 600;
+  border: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.markdown-body table.markdown-table td {
+  background-color: transparent !important;
+  color: var(--text-secondary);
+  border: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  padding: 8px 12px;
+}
+
+.markdown-body table.markdown-table tr:last-child td {
+  border-bottom: none !important;
+}
+
+/* KaTeX Math Containers (no card background or border) */
+.markdown-body .math.math-display {
+  margin: 12px 0;
+  padding: 4px 0;
+  overflow-x: auto;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0;
+}
+
+.markdown-body .math.math-display .katex-display {
+  margin: 0;
+}
+
+/* Inline Research Citation Pills `[[n]]` (Monochrome Pill) */
+.citation-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  margin: 0 2px;
+  vertical-align: middle;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 130ms ease,
+    color 130ms ease,
+    border-color 130ms ease;
+}
+
+.citation-pill:hover {
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  border-color: var(--accent-mono-bg);
+}

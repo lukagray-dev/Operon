@@ -1,0 +1,249 @@
+/* ============================================================================
+ * Assistant Message Row, Sources Strip & Action Bar
+ * Strict Monochrome + Liquid Glass (`docs/UI-PREFERANCES.md`)
+ * ============================================================================ */
+
+.assistant-message-row {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 8px;
+  position: relative;
+}
+
+.assistant-message-body {
+  font-family: var(--assistant-font);
+  font-size: 15px;
+  line-height: 1.68;
+  color: var(--text-primary);
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Research Grounded Sources Strip */
+.assistant-sources-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.sources-strip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.icon-sources-globe {
+  width: 13px;
+  height: 13px;
+  background-color: var(--text-secondary);
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/globe.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/globe.svg");
+}
+
+.icon-sources-external {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  background-color: var(--text-muted);
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/shared/external-link.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/shared/external-link.svg");
+}
+
+.sources-strip-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.source-card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 160ms var(--ease-spring);
+}
+
+.source-card-chip:hover,
+.source-card-chip.is-highlighted {
+  background: var(--bg-hover);
+  border-color: rgba(255, 255, 255, 0.34);
+  transform: translateY(-1px);
+}
+
+.source-card-index {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.source-card-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.source-card-title {
+  font-family: var(--ui-font);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-card-domain {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Controls Container (Separator + Action Bar) */
+.assistant-controls-container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 6px;
+  margin-top: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.assistant-message-row:hover .assistant-controls-container,
+.assistant-message-row:focus-within .assistant-controls-container,
+.assistant-controls-container.has-active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.assistant-separator-line {
+  width: 100%;
+  height: 1px;
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.assistant-action-bar {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.assistant-brand-logo {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  margin-right: 2px;
+  display: block;
+}
+
+.assistant-action-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background-color 140ms ease;
+}
+
+.assistant-action-btn:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.assistant-action-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-secondary);
+  transition: background-color 140ms ease, transform 140ms var(--ease-spring);
+}
+
+.assistant-action-btn:hover .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.assistant-action-btn.active .ui-icon {
+  background-color: var(--text-primary);
+  transform: scale(1.15);
+}
+
+.assistant-time-text {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+.icon-asst-copy {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/copy.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/copy.svg");
+}
+
+.icon-asst-check {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/check.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/check.svg");
+}
+
+.icon-asst-like {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/like.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/like.svg");
+}
+
+.icon-asst-dislike {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/dislike.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/dislike.svg");
+}
+
+.icon-asst-fork {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/fork.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/fork.svg");
+}
+
+html[data-host="mobile"] .assistant-controls-container {
+  opacity: 1;
+  pointer-events: auto;
+}

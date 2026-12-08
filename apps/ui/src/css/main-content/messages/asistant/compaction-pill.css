@@ -1,0 +1,122 @@
+/* ============================================================================
+ * Context Compaction Divider Pill & Expandable Summary Card
+ * Strict Monochrome + Liquid Glass (`docs/UI-PREFERANCES.md`)
+ * ============================================================================ */
+
+.compaction-pill-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin: 4px 0;
+}
+
+.compaction-pill-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: var(--glass-specular-top);
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.compaction-pill-header:hover,
+.compaction-pill-container.expanded .compaction-pill-header {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--text-primary);
+}
+
+.icon-compaction-pill {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/compaction.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/compaction.svg");
+}
+
+.compaction-pill-text {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.compaction-saved-badge {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.icon-compaction-chevron {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  transform: rotate(0deg);
+  transition: transform 180ms var(--ease-spring);
+  -webkit-mask-image: url("../../../../assets/icons/left-sidebar/chevron-down.svg");
+  mask-image: url("../../../../assets/icons/left-sidebar/chevron-down.svg");
+}
+
+.icon-compaction-chevron.expanded {
+  transform: rotate(180deg);
+}
+
+.compaction-pill-body {
+  width: 100%;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    max-height 240ms var(--ease-spring),
+    opacity 180ms ease,
+    margin-top 180ms ease;
+}
+
+.compaction-pill-body.expanded {
+  max-height: 600px;
+  opacity: 1;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.compaction-summary-card {
+  background: var(--glass-bg-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.compaction-summary-header {
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.compaction-summary-content {
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}

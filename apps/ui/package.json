@@ -11,7 +11,13 @@
     "test": "tsc -p tsconfig.test.json && node scripts/build-assets.mjs --test && node --test .test-dist/tests/*.test.js"
   },
   "devDependencies": {
+    "@types/dompurify": "^3.0.5",
     "@types/node": "^22.10.0",
     "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "github-markdown-css": "^5.9.0",
+    "marked": "^18.4.0"
   }
 }

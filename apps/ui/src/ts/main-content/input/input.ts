@@ -16,6 +16,7 @@ import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
 import { sidebarState } from "../../left-sidebar/state.js";
 import { getRpc } from "../../shared/rpc.js";
 import { appState } from "../../shared/state.js";
+import { notifyUserPromptSubmitted } from "../messages/messages.js";
 import type {
   HostKind,
   ReasoningEffort,
@@ -398,6 +399,10 @@ async function submitPrompt(): Promise<void> {
     return;
   }
 
+  if (model.activeSession?.channel !== null && model.activeSession !== undefined) {
+    return;
+  }
+
   dismissInputPopovers();
 
   let sessionId = appState.getActiveSessionId();
@@ -416,6 +421,7 @@ async function submitPrompt(): Promise<void> {
   localState.isVoiceListening = false;
   renderAttachments();
 
+  notifyUserPromptSubmitted(sessionId, text, attachments);
   appState.setActiveStreamingSessionId(sessionId);
   renderInputPanel();
 

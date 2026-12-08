@@ -140,20 +140,80 @@ export interface SystemInfoResult {
   capabilities: SystemCapabilities;
 }
 
+/** Tool permission decision recorded on `tool_use` blocks (`docs/PERMISSION-and-TOOLS.md`). */
+export type PermissionPolicyDecision = "allow" | "ask" | "deny";
+
+/** Approval response decisions dispatched by `approval.respond` (`docs/RPC-AND-TRANSPORTS.md`). */
+export type ApprovalDecision = "allow" | "deny" | "allow_once" | "allow_and_add";
+
+/** Permission audit record persisted inside `tool_use` blocks. */
+export interface PermissionRecord {
+  decision: PermissionPolicyDecision;
+  scope?: string;
+}
+
 /** Canonical message content blocks stored inside `<session-id>.json` (`docs/SYSTEM-PROMPT-AND-SESSIONS.md`). */
 export type ContentBlock =
   | { type: "text"; text: string }
-  | { type: "thinking"; text: string }
-  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; tool_use_id: string; name: string; content: string; is_error: boolean }
+  | { type: "thinking"; text: string; provider_meta?: Record<string, unknown> }
+  | {
+      type: "tool_use";
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+      permission?: PermissionRecord | null;
+      subagent_session_id?: string | null;
+    }
+  | {
+      type: "tool_result";
+      tool_use_id: string;
+      name: string;
+      content: string;
+      is_error: boolean;
+      duration_ms?: number;
+      assigned_source_indices?: number[];
+    }
   | { type: "media_ref"; media_id: string; mime_type: string; filename: string; size_bytes: number };
+
+/** Antigravity-style thinking/tool work-span timer persisted on assistant messages. */
+export interface WorkSpan {
+  id: string;
+  started_at: string;
+  ended_at: string;
+  duration_ms: number;
+  before_content_index: number;
+}
+
+/** Token usage metadata stored per assistant turn. */
+export interface MessageUsage {
+  input_tokens: number;
+  output_tokens: number;
+}
+
+/** Per-message rating value stored on `role: "assistant"` turns. */
+export type MessageFeedbackValue = "like" | "dislike" | null;
+
+/** Metadata attached to `kind: "compaction"` system checkpoints. */
+export interface CompactionRecord {
+  tokens_before: number;
+  tokens_after: number;
+  summary?: string;
+}
 
 /** Single persisted conversation turn inside `<session-id>.json`. */
 export interface SessionMessage {
   id: string;
-  role: "system" | "user" | "assistant";
-  kind: "message" | "turn_timestamp" | "compaction";
+  role: "system" | "user" | "assistant" | "tool";
+  kind: "message" | "turn_timestamp" | "compaction" | "tool_result";
   timestamp: string;
+  provider?: string;
+  model?: string;
+  feedback?: MessageFeedbackValue;
+  feedback_updated_at?: string | null;
+  usage?: MessageUsage;
+  work_spans?: WorkSpan[];
+  cited_source_indices?: number[];
+  compaction?: CompactionRecord;
   content: ContentBlock[];
 }
 
@@ -162,7 +222,10 @@ export interface SourceEntry {
   index: number;
   title: string;
   url: string;
+  domain?: string;
   snippet?: string;
+  favicon_url?: string;
+  fetched_full_text?: boolean;
 }
 
 /** Session-scoped task entry tracked by `todo_create` / `todo_update`. */
@@ -170,6 +233,13 @@ export interface TodoItem {
   id: string;
   content: string;
   status: "pending" | "in_progress" | "completed";
+}
+
+/** Lineage metadata recorded on forked sessions (`session.fork`). */
+export interface ForkedFromMetadata {
+  session_id: string;
+  message_id: string;
+  forked_at: string;
 }
 
 /** Context window consumption & sliding-compaction state (`docs/SYSTEM-PROMPT-AND-SESSIONS.md`). */
@@ -180,7 +250,7 @@ export interface SessionContextState {
   active_from_message_index: number;
 }
 
-/** Full session bundle returned by `session.get`. */
+/** Full session bundle returned by `session.get` (also used for `sub_<ULID>.json` traces). */
 export interface SessionBundle {
   version: 1;
   id: string;
@@ -189,6 +259,8 @@ export interface SessionBundle {
   role: SessionRole;
   host: HostKind | null;
   channel: string | null;
+  parent_session_id?: string | null;
+  forked_from?: ForkedFromMetadata | null;
   workspace_dir: string | null;
   provider?: string;
   model?: string;
@@ -203,6 +275,13 @@ export interface SessionBundle {
 /** Result returned by `session.get`. */
 export interface SessionGetResult {
   session: SessionBundle;
+}
+
+/** Result returned by `session.feedback`. */
+export interface SessionFeedbackResult {
+  ok: boolean;
+  feedback: MessageFeedbackValue;
+  feedback_updated_at: string | null;
 }
 
 /** Supported desktop applications for the Topbar `Open in >` submenu. */
@@ -290,8 +369,79 @@ export interface SessionSendResult {
 export type SessionEventPayload =
   | { type: "WorkSpanTick"; span_id: string; duration_ms: number }
   | { type: "ThinkingDelta"; text: string }
+  | { type: "ToolCallStart"; call_id: string; name: string }
+  | { type: "ToolCallArgsReady"; call_id: string; name: string; args_json: string }
+  | { type: "ToolCallProgress"; call_id: string; message: string }
+  | {
+      type: "ToolCallResult";
+      call_id: string;
+      name: string;
+      is_error: boolean;
+      content: string;
+      duration_ms?: number;
+      assigned_source_indices?: number[];
+    }
   | { type: "TextDelta"; text: string }
-  | { type: "WorkSpanClosed"; span_id: string; duration_ms: number }
+  | {
+      type: "WorkSpanClosed";
+      span_id: string;
+      duration_ms: number;
+      before_content_index?: number;
+    }
+  | {
+      type: "AskQuestion";
+      request_id: string;
+      question: string;
+      options: string[];
+      subagent_session_id?: string | null;
+    }
+  | {
+      type: "ApprovalRequired";
+      request_id: string;
+      tool: string;
+      path?: string | null;
+      reason: string;
+      args_json: string;
+    }
+  | {
+      type: "OutOfBoundsDirPrompt";
+      request_id: string;
+      tool: string;
+      path: string;
+      reason: string;
+      args_json: string;
+    }
+  | {
+      type: "SubagentSpawned";
+      call_id: string;
+      subagent_session_id: string;
+      title: string;
+    }
+  | {
+      type: "SubagentProgress";
+      subagent_session_id: string;
+      message: string;
+    }
+  | {
+      type: "SubagentCompleted";
+      call_id: string;
+      subagent_session_id: string;
+      summary: string;
+    }
+  | {
+      type: "SubagentFailed";
+      call_id: string;
+      subagent_session_id: string;
+      error: string;
+    }
+  | { type: "CompactionStarted"; tokens_before: number }
+  | {
+      type: "CompactionOccurred";
+      tokens_before: number;
+      tokens_after: number;
+      active_from_message_index: number;
+      summary: string;
+    }
   | { type: "TokenUsageUpdated"; input_tokens: number; output_tokens: number; context_window_limit: number }
   | { type: "TurnComplete" }
   | { type: "Done" }

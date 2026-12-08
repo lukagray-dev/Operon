@@ -20,7 +20,11 @@ import {
   toggleTopbarMoreMenu,
   writeClipboardText,
 } from "./menu.js";
-import { buildSessionDeeplink, buildTopbarDisplayModel } from "./state.js";
+import {
+  buildSessionDeeplink,
+  buildTopbarDisplayModel,
+  resolveTopbarNewChatTarget,
+} from "./state.js";
 import type { TopbarDisplayModel } from "./types.js";
 
 let currentModel: TopbarDisplayModel | null = null;
@@ -126,10 +130,13 @@ function setupButtons(): void {
 
   document.getElementById("btn-topbar-new-chat")?.addEventListener("click", () => {
     dismissTopbarMenus();
-    const mode = appState.getActiveMode();
-    const workspace = mode === "research" ? null : appState.getActiveWorkspaceDir();
-    void createSessionIpc(mode, workspace)
+    const target = resolveTopbarNewChatTarget(
+      appState.getSnapshot(),
+      sidebarState.getSessions(),
+    );
+    void createSessionIpc(target.mode, target.workspaceDir)
       .then(async (created) => {
+        appState.setActiveMode(created.mode);
         appState.selectSession(created.id, created.workspace_dir);
         await refreshSidebarContent();
       })

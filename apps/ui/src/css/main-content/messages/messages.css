@@ -1,0 +1,48 @@
+/* ============================================================================
+ * Main Content Messages List Container
+ * Aligned with `#main-messages-area` across Desktop, Mobile, VS Code & Chrome
+ * ============================================================================ */
+
+.messages-container {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  padding: 16px 8px 20px 8px;
+  min-height: 100%;
+}
+
+.messages-container[hidden] {
+  display: none;
+}
+
+.user-message-row,
+.assistant-message-row {
+  contain: layout style;
+}
+
+.channel-readonly-banner {
+  align-self: center;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  border: var(--glass-border);
+  box-shadow: var(--glass-specular-top);
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.messages-bottom-spacer {
+  width: 100%;
+  height: 24px;
+  min-height: 24px;
+  flex-shrink: 0;
+}
+
+html[data-host="mobile"] .messages-container,
+html[data-host="chrome"] .messages-container {
+  gap: 16px;
+  padding: 12px 4px 16px 4px;
+}

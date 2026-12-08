@@ -6,7 +6,7 @@
  */
 
 import type { AppStateSnapshot } from "../../shared/state.js";
-import type { SessionBundle, SessionSummary } from "../../shared/types.js";
+import type { SessionBundle, SessionMode, SessionSummary } from "../../shared/types.js";
 import type { FloatingMenuCoords, TopbarDisplayModel } from "./types.js";
 
 const VIEWPORT_MARGIN_PX = 8;
@@ -74,6 +74,37 @@ export function buildTopbarDisplayModel(
       activeSession !== null &&
       activeSession.mode === "work" &&
       activeSession.channel === null,
+  };
+}
+
+/**
+ * Resolves mode & project workspace for the main content Topbar "New Chat" button
+ * (VS Code, Chrome, Mobile): mirrors the currently opened session so a project
+ * session spawns another chat under that exact project, while a non-project or
+ * research session spawns a non-project chat.
+ */
+export function resolveTopbarNewChatTarget(
+  snapshot: AppStateSnapshot,
+  sessions: SessionSummary[],
+): { mode: SessionMode; workspaceDir: string | null } {
+  const activeSession =
+    snapshot.activeSessionId !== null
+      ? sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null
+      : null;
+
+  if (activeSession) {
+    if (activeSession.mode === "research") {
+      return { mode: "research", workspaceDir: null };
+    }
+    return {
+      mode: "work",
+      workspaceDir: activeSession.workspace_dir || null,
+    };
+  }
+
+  return {
+    mode: snapshot.activeMode,
+    workspaceDir: snapshot.activeMode === "research" ? null : snapshot.activeWorkspaceDir,
   };
 }
 

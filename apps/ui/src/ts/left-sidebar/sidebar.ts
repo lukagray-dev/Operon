@@ -192,10 +192,12 @@ function setupModeDropdown(): void {
 }
 
 function setupTopActions(): void {
-  const handleNewConversation = async () => {
-    const mode = appState.getActiveMode();
-    const workspace = mode === "research" ? null : appState.getActiveWorkspaceDir();
-    const created = await createSessionIpc(mode, workspace);
+  // Top-level "New Conversation" ALWAYS creates a non-project chat (`workspace = null`).
+  // Users create project-scoped chats from the project card's `+` button below.
+  const handleNewConversation = async (forcedMode?: "work" | "research") => {
+    const mode = forcedMode ?? appState.getActiveMode();
+    appState.setActiveMode(mode);
+    const created = await createSessionIpc(mode, null);
     appState.selectSession(created.id, created.workspace_dir);
     if (appState.getHostKind() !== "desktop") {
       appState.setSidebarOpen(false);
@@ -211,7 +213,7 @@ function setupTopActions(): void {
 
   document.getElementById("btn-add-general-chat")?.addEventListener("click", (event) => {
     event.stopPropagation();
-    void handleNewConversation().catch((err) => {
+    void handleNewConversation("work").catch((err) => {
       console.warn("[LeftSidebar] Quick new conversation failed:", err);
     });
   });
@@ -748,10 +750,18 @@ function renderProjectsSection(projects: SidebarProjectGroup[], mode: SessionMod
 
     newChatBtn.addEventListener("click", (event) => {
       event.stopPropagation();
-      void createSessionIpc("work", project.workspace).then(async (created) => {
-        appState.selectSession(created.id, created.workspace_dir);
-        await refreshSidebarContent();
-      });
+      void createSessionIpc("work", project.workspace)
+        .then(async (created) => {
+          appState.setActiveMode("work");
+          appState.selectSession(created.id, created.workspace_dir);
+          if (appState.getHostKind() !== "desktop") {
+            appState.setSidebarOpen(false);
+          }
+          await refreshSidebarContent();
+        })
+        .catch((err) => {
+          console.warn("[LeftSidebar] Project new conversation failed:", err);
+        });
     });
 
     actions.appendChild(newChatBtn);

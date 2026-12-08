@@ -1,0 +1,174 @@
+/* ============================================================================
+ * Interactive Clarification Prompt Card (`ask_question`)
+ * Strict Monochrome + Liquid Glass (`docs/UI-PREFERANCES.md`)
+ * ============================================================================ */
+
+.ask-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--glass-specular-top), 0 8px 24px rgba(0, 0, 0, 0.45);
+  border-radius: 16px;
+  margin: 6px 0;
+  overflow: hidden;
+  font-family: var(--ui-font);
+}
+
+.ask-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.icon-ask-card {
+  width: 15px;
+  height: 15px;
+  background-color: var(--text-primary);
+  -webkit-mask-image: url("../../../../assets/icons/main-content/input/ask-question.svg");
+  mask-image: url("../../../../assets/icons/main-content/input/ask-question.svg");
+}
+
+.ask-card-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.ask-card-body {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.ask-card-question {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.ask-card-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.btn-ask-option {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: var(--radius-badge);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: var(--ui-font);
+  text-align: left;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    transform 150ms var(--ease-spring);
+}
+
+.btn-ask-option:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.25);
+  transform: translateX(2px);
+}
+
+.btn-ask-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ask-card-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+}
+
+.input-ask-custom {
+  flex: 1;
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-badge);
+  padding: 7px 10px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-family: var(--ui-font);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.input-ask-custom::placeholder {
+  color: var(--text-muted);
+}
+
+.input-ask-custom:focus {
+  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.btn-ask-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--ui-font);
+  cursor: pointer;
+  background: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  border: 1px solid var(--accent-mono-bg);
+  transition: opacity 140ms ease;
+}
+
+.btn-ask-submit:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.btn-ask-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ask-card-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.ask-card-status strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.icon-ask-check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background-color: var(--text-primary);
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/assistant/circle-check.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/assistant/circle-check.svg");
+}

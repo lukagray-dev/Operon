@@ -1,0 +1,488 @@
+/**
+ * Cross-Surface Main Content Messages Controller
+ * (`apps/ui/src/ts/main-content/messages/messages.ts`).
+ *
+ * Coordinates `#messages-list` inside `#main-messages-area` across Desktop,
+ * Mobile, VS Code, and Chrome:
+ * - Hydrates full `SessionBundle` transcripts via `session.get`.
+ * - Routes live `session.event` notifications to `messagesState` and updates
+ *   `WorkGroup`, Markdown `Text`, `AskQuestion`, `Compaction`, and `Approval` DOM
+ *   elements in-place with 60fps `requestAnimationFrame` batching.
+ * - Handles `Copy`, inline prompt `Edit` (`session.rollback` + `session.send`),
+ *   `Like`/`Dislike` (`session.feedback`), and `Fork` (`session.fork`).
+ */
+
+import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
+import { showConfirmDialog } from "../../shared/dialog.js";
+import { getRpc } from "../../shared/rpc.js";
+import { appState } from "../../shared/state.js";
+import type {
+  HostKind,
+  SessionEventNotification,
+  StorageChangedNotification,
+} from "../../shared/types.js";
+import {
+  clearApprovalForSession,
+  handleApprovalPromptEvent,
+  renderPendingApprovalForSession,
+} from "../permission/permission.js";
+import {
+  createAssistantMessageElement,
+  finalizeAssistantMessageRow,
+  insertAssistantAskCard,
+  updateAssistantStreamText,
+  updateAssistantWorkGroup,
+  type AssistantRenderCallbacks,
+} from "./asistant/assistant.js";
+import { renderCompactionElement, syncCompactionElement } from "./asistant/compaction-pill.js";
+import type { ThinkingOrbRenderer } from "./asistant/thinking-orbs/orb-renderer.js";
+import { liveMarkdownRenderer } from "./markdown/markdown.js";
+import {
+  forkSessionAtMessageIpc,
+  loadSessionBundleIpc,
+  resendPromptIpc,
+  respondToAskIpc,
+  rollbackSessionIpc,
+  setMessageFeedbackIpc,
+} from "./shared/ipc.js";
+import { messagesState } from "./shared/state.js";
+import type { UiAssistantTurn, UiConversationItem } from "./shared/types.js";
+import { createUserMessageElement } from "./user/user.js";
+
+let activeOrbRenderer: ThinkingOrbRenderer | null = null;
+let userIsScrolledUp = false;
+let currentLoadedSessionId: string | null = null;
+let lastPromptDispatchTime = 0;
+
+function cleanupActiveOrb(): void {
+  if (activeOrbRenderer) {
+    activeOrbRenderer.destroy();
+    activeOrbRenderer = null;
+  }
+}
+
+function getMessageRowElement(messageId: string): HTMLElement | null {
+  const rows = document.querySelectorAll<HTMLElement>(`#messages-list [data-message-id="${messageId}"]`);
+  return rows.length > 0 ? rows[rows.length - 1] : null;
+}
+
+function setupScrollTracking(): void {
+  const viewport = document.getElementById("main-messages-area");
+  if (!viewport) return;
+
+  viewport.addEventListener(
+    "scroll",
+    () => {
+      const distanceFromBottom =
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+      userIsScrolledUp = distanceFromBottom > 36;
+    },
+    { passive: true },
+  );
+
+  viewport.addEventListener(
+    "mouseenter",
+    (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".tool-detail-body")) {
+        userIsScrolledUp = true;
+      }
+    },
+    true,
+  );
+}
+
+/** Scrolls `#main-messages-area` smoothly to bottom unless user scrolled up. */
+export function smartAutoScroll(force = false): void {
+  const viewport = document.getElementById("main-messages-area");
+  if (!viewport) return;
+
+  if (force) {
+    userIsScrolledUp = false;
+    viewport.scrollTop = viewport.scrollHeight;
+    return;
+  }
+
+  if (userIsScrolledUp || viewport.querySelector(".tool-detail-body:hover")) {
+    return;
+  }
+
+  const nearBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 80;
+  if (nearBottom) {
+    viewport.scrollTop = viewport.scrollHeight;
+  }
+}
+
+function buildAssistantCallbacks(isStreaming: boolean): AssistantRenderCallbacks {
+  const sourcesByIndex = messagesState.getSourceMap();
+  return {
+    sourcesByIndex,
+    isStreaming,
+    getActiveOrb: () => activeOrbRenderer,
+    setActiveOrb: (nextOrb) => {
+      if (activeOrbRenderer && activeOrbRenderer !== nextOrb) {
+        activeOrbRenderer.destroy();
+      }
+      activeOrbRenderer = nextOrb;
+    },
+    onToggleWorkGroup: (turnId, blockIdx) => {
+      messagesState.toggleWorkGroupExpanded(turnId, blockIdx);
+    },
+    onToggleWorkGroupItem: (turnId, blockIdx, itemIdx) => {
+      messagesState.toggleWorkGroupItemExpanded(turnId, blockIdx, itemIdx);
+    },
+    onAnswerAsk: async (requestId, answer) => {
+      const sessionId = appState.getActiveSessionId();
+      if (!sessionId) return;
+      await respondToAskIpc(sessionId, requestId, answer);
+      messagesState.resolveAskQuestion(requestId, answer);
+    },
+    onFeedback: async (turn, nextFeedback) => {
+      const sessionId = appState.getActiveSessionId();
+      if (!sessionId) return;
+      messagesState.setTurnFeedback(turn.id, nextFeedback);
+      try {
+        await setMessageFeedbackIpc(sessionId, turn.actionMessageId, nextFeedback);
+      } catch (err) {
+        console.warn("[Messages] Failed to save feedback:", err);
+      }
+    },
+    onFork: async (turn) => {
+      const sessionId = appState.getActiveSessionId();
+      if (!sessionId) return;
+      const confirmed = await showConfirmDialog({
+        title: "Fork Conversation",
+        message: "Branch this conversation from this response into a new sibling session?",
+        confirmText: "Fork",
+        cancelText: "Cancel",
+        icon: "info",
+      });
+      if (!confirmed) return;
+
+      try {
+        const forked = await forkSessionAtMessageIpc(sessionId, turn.actionMessageId);
+        await refreshSidebarContent();
+        appState.setActiveMode(forked.mode);
+        appState.selectSession(forked.id, forked.workspace_dir);
+      } catch (err) {
+        console.warn("[Messages] Fork failed:", err);
+      }
+    },
+  };
+}
+
+function renderItemElement(item: UiConversationItem): HTMLElement {
+  if (item.kind === "user") {
+    return createUserMessageElement(item, {
+      isReadOnly: messagesState.getIsReadOnly(),
+      onEditSubmit: async (messageId, updatedText) => {
+        const sessionId = appState.getActiveSessionId();
+        if (!sessionId) return;
+        const bundle = await rollbackSessionIpc(sessionId, messageId, false);
+        messagesState.loadBundle(bundle);
+        const model = appState.getSelectedModel(bundle.mode);
+        lastPromptDispatchTime = Date.now();
+        messagesState.startOptimisticTurn(sessionId, updatedText);
+        appState.setActiveStreamingSessionId(sessionId);
+        await resendPromptIpc({
+          session_id: sessionId,
+          text: updatedText,
+          provider: model.provider,
+          model: model.model,
+          reasoning_effort: model.reasoning,
+          auto_approve: appState.getAutoApprove(),
+        });
+        await refreshSidebarContent();
+      },
+    });
+  }
+
+  if (item.kind === "compaction") {
+    const el = renderCompactionElement(item.data, () => {
+      const next = messagesState.toggleCompactionExpanded(item.id);
+      if (next) {
+        syncCompactionElement(el, next);
+      }
+    });
+    el.setAttribute("data-message-id", item.id);
+    return el;
+  }
+
+  const isStreaming = messagesState.getStreamingTurnId() === item.id;
+  return createAssistantMessageElement(item, buildAssistantCallbacks(isStreaming));
+}
+
+function renderAllMessages(): void {
+  const listEl = document.getElementById("messages-list");
+  if (!listEl) return;
+
+  cleanupActiveOrb();
+  liveMarkdownRenderer.clearAll();
+  listEl.replaceChildren();
+
+  const items = messagesState.getItems();
+  if (items.length === 0) {
+    listEl.hidden = true;
+    return;
+  }
+
+  listEl.hidden = false;
+
+  if (messagesState.getIsReadOnly()) {
+    const banner = document.createElement("div");
+    banner.className = "channel-readonly-banner";
+    banner.textContent = "Channel session (read-only transcript synced from external connector)";
+    listEl.appendChild(banner);
+  }
+
+  for (const item of items) {
+    listEl.appendChild(renderItemElement(item));
+  }
+
+  const spacer = document.createElement("div");
+  spacer.className = "messages-bottom-spacer";
+  listEl.appendChild(spacer);
+
+  smartAutoScroll(true);
+}
+
+function syncIncrementalMessages(): void {
+  const listEl = document.getElementById("messages-list");
+  if (!listEl) return;
+
+  const items = messagesState.getItems();
+  if (items.length === 0) {
+    listEl.hidden = true;
+    listEl.replaceChildren();
+    return;
+  }
+
+  listEl.hidden = false;
+  const existingRows = listEl.querySelectorAll<HTMLElement>("[data-message-id]");
+  if (existingRows.length === 0 || existingRows.length > items.length) {
+    renderAllMessages();
+    return;
+  }
+
+  if (existingRows.length < items.length) {
+    listEl.querySelector(".messages-bottom-spacer")?.remove();
+    for (let i = existingRows.length; i < items.length; i += 1) {
+      listEl.appendChild(renderItemElement(items[i]));
+    }
+    const spacer = document.createElement("div");
+    spacer.className = "messages-bottom-spacer";
+    listEl.appendChild(spacer);
+    smartAutoScroll();
+  }
+}
+
+/** Loads and hydrates `sessionId` from `session.get`. */
+export async function refreshSessionMessages(sessionId: string): Promise<void> {
+  messagesState.setIsLoading(true);
+  cleanupActiveOrb();
+  try {
+    const bundle = await loadSessionBundleIpc(sessionId);
+    if (appState.getActiveSessionId() !== sessionId) {
+      return;
+    }
+    messagesState.loadBundle(bundle);
+    renderPendingApprovalForSession(sessionId);
+  } catch (err) {
+    console.warn("[Messages] Failed to load session bundle:", err);
+  } finally {
+    messagesState.setIsLoading(false);
+  }
+}
+
+/** Initializes the cross-surface Messages controller inside `#main-messages-area`. */
+export function initMessages(_host: HostKind): void {
+  setupScrollTracking();
+
+  messagesState.onFullReset(() => {
+    renderAllMessages();
+  });
+
+  messagesState.subscribe(() => {
+    syncIncrementalMessages();
+  });
+
+  messagesState.onStreamText((turnId, blockIdx, fullBlockText) => {
+    const row = getMessageRowElement(turnId);
+    if (!row) {
+      syncIncrementalMessages();
+      return;
+    }
+    updateAssistantStreamText(row, blockIdx, fullBlockText, messagesState.getSourceMap(), () => {
+      smartAutoScroll();
+    });
+  });
+
+  messagesState.onStreamWorkGroup((turnId, blockIdx) => {
+    const row = getMessageRowElement(turnId);
+    const turn = messagesState.getAssistantTurnById(turnId);
+    if (!row || !turn) {
+      syncIncrementalMessages();
+      return;
+    }
+    updateAssistantWorkGroup(row, turnId, blockIdx, turn, buildAssistantCallbacks(true));
+    smartAutoScroll();
+  });
+
+  messagesState.onStreamAsk((turnId, blockIdx, askData) => {
+    cleanupActiveOrb();
+    const row = getMessageRowElement(turnId);
+    if (!row) {
+      syncIncrementalMessages();
+      return;
+    }
+    insertAssistantAskCard(row, blockIdx, askData, async (requestId, answer) => {
+      const sessionId = appState.getActiveSessionId();
+      if (!sessionId) return;
+      await respondToAskIpc(sessionId, requestId, answer);
+      messagesState.resolveAskQuestion(requestId, answer);
+    });
+    smartAutoScroll(true);
+  });
+
+  messagesState.onStreamCompaction(() => {
+    syncIncrementalMessages();
+    smartAutoScroll(true);
+  });
+
+  messagesState.onStreamFinished((turnId) => {
+    cleanupActiveOrb();
+    const row = getMessageRowElement(turnId);
+    const turn = messagesState.getAssistantTurnById(turnId);
+    if (row && turn) {
+      finalizeAssistantMessageRow(row, turn, buildAssistantCallbacks(false));
+      smartAutoScroll();
+    }
+  });
+
+  // React to active session selection changes.
+  appState.subscribe((snapshot) => {
+    const nextSessionId = snapshot.activeSessionId;
+
+    // Detect when input.ts starts streaming on an existing session without optimistic insert.
+    if (
+      snapshot.activeStreamingSessionId &&
+      snapshot.activeStreamingSessionId === nextSessionId &&
+      messagesState.getStreamingTurnId() === null &&
+      Date.now() - lastPromptDispatchTime > 150
+    ) {
+      // Ensure the user's just-submitted prompt is reflected cleanly if triggered via input.ts.
+      const existingInput = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+      const pendingText = existingInput?.dataset.lastSubmittedText ?? "";
+      if (pendingText) {
+        delete existingInput!.dataset.lastSubmittedText;
+        messagesState.startOptimisticTurn(nextSessionId, pendingText);
+      }
+    }
+
+    if (nextSessionId === currentLoadedSessionId) {
+      renderPendingApprovalForSession(nextSessionId);
+      return;
+    }
+
+    currentLoadedSessionId = nextSessionId;
+    liveMarkdownRenderer.clearAll();
+    cleanupActiveOrb();
+
+    if (!nextSessionId) {
+      messagesState.clear();
+      renderPendingApprovalForSession(null);
+      return;
+    }
+
+    void refreshSessionMessages(nextSessionId);
+  });
+
+  // Listen to streaming `session.event` notifications.
+  const rpc = getRpc();
+  rpc.onNotification<SessionEventNotification>("session.event", (payload) => {
+    const { session_id, event } = payload;
+
+    if (event.type === "ApprovalRequired") {
+      handleApprovalPromptEvent(
+        session_id,
+        "tool_approval",
+        event.request_id,
+        event.tool,
+        event.path ?? null,
+        event.reason,
+        event.args_json,
+      );
+      return;
+    }
+
+    if (event.type === "OutOfBoundsDirPrompt") {
+      handleApprovalPromptEvent(
+        session_id,
+        "oob_directory",
+        event.request_id,
+        event.tool,
+        event.path,
+        event.reason,
+        event.args_json,
+      );
+      return;
+    }
+
+    if (event.type === "Done" || event.type === "Cancelled" || event.type === "Error") {
+      clearApprovalForSession(session_id);
+    }
+
+    if (appState.getActiveSessionId() === session_id) {
+      messagesState.applySessionEvent(session_id, event);
+    }
+  });
+
+  // Hot-reload session transcript when background changes arrive while idle.
+  rpc.onNotification<StorageChangedNotification>("storage.changed", (payload) => {
+    if (!payload.scopes.includes("session")) {
+      return;
+    }
+    const activeId = appState.getActiveSessionId();
+    if (!activeId) return;
+    if (
+      appState.getActiveStreamingSessionId() === activeId ||
+      messagesState.getStreamingTurnId() !== null
+    ) {
+      return;
+    }
+    void refreshSessionMessages(activeId);
+  });
+
+  // Hydrate initial session if one was pre-selected on boot.
+  const initialId = appState.getActiveSessionId();
+  if (initialId) {
+    currentLoadedSessionId = initialId;
+    void refreshSessionMessages(initialId);
+  }
+}
+
+/**
+ * Helper invoked by Input Panel right before sending so the user message renders
+ * in Markdown immediately at submit time (not inside the input textarea).
+ */
+export function notifyUserPromptSubmitted(
+  sessionId: string,
+  text: string,
+  attachments: Array<{ filename: string; mime_type: string; size_bytes: number }> = [],
+): void {
+  lastPromptDispatchTime = Date.now();
+  currentLoadedSessionId = sessionId;
+  messagesState.startOptimisticTurn(
+    sessionId,
+    text,
+    attachments.map((att, idx) => ({
+      media_id: `med_opt_${idx}`,
+      mime_type: att.mime_type,
+      filename: att.filename,
+      size_bytes: att.size_bytes,
+    })),
+  );
+  smartAutoScroll(true);
+}
+
+export type { UiAssistantTurn };

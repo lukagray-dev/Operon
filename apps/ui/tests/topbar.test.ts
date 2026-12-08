@@ -23,6 +23,7 @@ import {
   computeDropdownCoordinates,
   computeSubmenuCoordinates,
   formatSessionAsMarkdown,
+  resolveTopbarNewChatTarget,
 } from "../src/ts/main-content/topbar/state.js";
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
@@ -313,11 +314,37 @@ test("Topbar IPC wrappers integrate cleanly with RpcClient and mockTransport", a
     assert.equal(archived.archived, true);
 
     const listed = await client.call<{ sessions: SessionSummary[] }>("session.list");
-    assert.equal(
-      listed.sessions.some((s) => s.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0"),
-      false,
-    );
+    assert.equal(listed.sessions.some((s) => s.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0"), false);
   } finally {
     resetRpcForTests(null);
   }
+});
+
+test("resolveTopbarNewChatTarget mirrors currently active project or non-project session", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("vscode");
+
+  // Active project Work session -> creates next chat under that exact project.
+  appState.selectSession("wrk_01", "D:\\Operon");
+  assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
+    mode: "work",
+    workspaceDir: "D:\\Operon",
+  });
+
+  // Active non-project Channel / general Work session -> creates non-project Work chat even if workspace state lagged.
+  appState.setActiveSessionId("chn_01");
+  appState.setActiveWorkspaceDir("D:\\Operon");
+  assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
+    mode: "work",
+    workspaceDir: null,
+  });
+
+  // Active Research session -> creates non-project Research chat.
+  appState.selectSession("res_01", null);
+  assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
+    mode: "research",
+    workspaceDir: null,
+  });
+
+  appState.resetForTests();
 });

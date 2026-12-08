@@ -1,0 +1,240 @@
+/* ============================================================================
+ * Unified Diff Viewer Card
+ * Strictly Monochrome chrome; ONLY `+` added lines and `-` removed lines use color.
+ * ============================================================================ */
+
+.diff-viewer-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+}
+
+.diff-viewer-card.status-failed {
+  border-color: var(--danger-border);
+}
+
+.diff-viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 10px;
+  background-color: var(--bg-surface-1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 8px;
+}
+
+.diff-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tool-card-file-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  object-fit: contain;
+  display: block;
+}
+
+.diff-path-label {
+  display: flex;
+  align-items: baseline;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-dir-prefix {
+  color: var(--text-muted);
+}
+
+.diff-base-name {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.diff-stats-text-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono-font);
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.stat-add-text {
+  color: #3fb950;
+}
+
+.stat-del-text {
+  color: #f85149;
+}
+
+.diff-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.diff-copy-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.diff-copy-btn:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: var(--text-primary);
+}
+
+.diff-copy-btn .ui-icon {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+}
+
+.icon-diff-copy {
+  -webkit-mask-image: url("../../../../../assets/icons/main-content/messages/assistant/copy.svg");
+  mask-image: url("../../../../../assets/icons/main-content/messages/assistant/copy.svg");
+}
+
+.icon-diff-check {
+  -webkit-mask-image: url("../../../../../assets/icons/main-content/messages/assistant/check.svg");
+  mask-image: url("../../../../../assets/icons/main-content/messages/assistant/check.svg");
+}
+
+.diff-viewer-body {
+  max-height: 300px;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+  background-color: var(--bg-canvas);
+}
+
+.diff-hunk-box {
+  display: flex;
+  flex-direction: column;
+  min-width: max-content;
+}
+
+.diff-line-row {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  width: 100%;
+  min-width: max-content;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  line-height: 20px;
+  white-space: pre;
+}
+
+.diff-line-ctx {
+  background-color: var(--bg-canvas);
+}
+
+/* ONLY `+` added lines and `-` removed lines use color */
+.diff-line-add {
+  background-color: rgba(46, 160, 67, 0.16);
+}
+
+.diff-line-del {
+  background-color: rgba(248, 81, 73, 0.16);
+}
+
+.diff-line-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  background-color: inherit;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.diff-line-ctx .diff-line-gutter {
+  background-color: var(--bg-canvas);
+}
+
+.diff-line-add .diff-line-gutter {
+  background-color: #0b2011;
+}
+
+.diff-line-del .diff-line-gutter {
+  background-color: #240d0e;
+}
+
+.diff-gutter-num {
+  width: 32px;
+  text-align: right;
+  padding-right: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.diff-marker {
+  width: 16px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.diff-line-add .diff-marker {
+  color: #3fb950;
+}
+
+.diff-line-del .diff-marker {
+  color: #f85149;
+}
+
+.diff-code-text {
+  flex: 1;
+  padding: 0 12px 0 8px;
+  color: var(--text-primary);
+}
+
+.diff-empty-notice {
+  padding: 12px;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.diff-viewer-footer,
+.diff-failure-box {
+  padding: 7px 10px;
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-1);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.diff-viewer-footer.failed,
+.diff-failure-box {
+  color: var(--text-primary);
+  background-color: var(--danger-glass);
+  border-top-color: var(--danger-border);
+}

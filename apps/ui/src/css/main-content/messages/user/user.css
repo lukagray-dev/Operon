@@ -1,0 +1,203 @@
+/* ============================================================================
+ * User Message Bubble, Attachments & Inline Edit Controls
+ * Strict Monochrome + Liquid Glass (`docs/UI-PREFERANCES.md`)
+ * ============================================================================ */
+
+.user-message-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+}
+
+.user-message-bubble {
+  max-width: 78%;
+  background: var(--bg-surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: var(--glass-specular-top), 0 6px 20px rgba(0, 0, 0, 0.35);
+  border-radius: 18px 18px 4px 18px;
+  padding: 10px 14px;
+  font-family: var(--ui-font);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.user-attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.user-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: var(--radius-badge);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+}
+
+.user-attachment-chip .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: var(--text-secondary);
+}
+
+.user-attachment-size {
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.icon-user-attachment {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/user/paperclip.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/user/paperclip.svg");
+}
+
+.user-message-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity 130ms ease;
+}
+
+.user-message-row:hover .user-message-actions,
+.user-message-row:focus-within .user-message-actions {
+  opacity: 1;
+}
+
+.user-action-btn {
+  height: 24px;
+  width: 24px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.user-action-btn:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: var(--text-primary);
+}
+
+.user-action-btn .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: currentColor;
+}
+
+.icon-msg-copy {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/user/copy.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/user/copy.svg");
+}
+
+.icon-msg-check {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/user/check.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/user/check.svg");
+}
+
+.icon-msg-edit {
+  -webkit-mask-image: url("../../../../assets/icons/main-content/messages/user/edit.svg");
+  mask-image: url("../../../../assets/icons/main-content/messages/user/edit.svg");
+}
+
+/* Inline User Edit Box */
+.user-edit-container {
+  width: 100%;
+  max-width: 78%;
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 18px 18px 4px 18px;
+  padding: 10px 12px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
+}
+
+.user-edit-textarea {
+  width: 100%;
+  min-height: 38px;
+  max-height: 300px;
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.user-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.user-edit-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.btn-user-edit-cancel {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-secondary);
+}
+
+.btn-user-edit-cancel:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.btn-user-edit-save {
+  background: var(--accent-mono-bg);
+  border: 1px solid var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  font-weight: 600;
+}
+
+.btn-user-edit-save:hover {
+  opacity: 0.88;
+}
+
+html[data-host="mobile"] .user-message-bubble,
+html[data-host="mobile"] .user-edit-container,
+html[data-host="chrome"] .user-message-bubble,
+html[data-host="chrome"] .user-edit-container {
+  max-width: 90%;
+}
+
+html[data-host="mobile"] .user-message-actions {
+  opacity: 1;
+}

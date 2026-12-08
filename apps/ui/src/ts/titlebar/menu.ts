@@ -148,10 +148,8 @@ function bindMenuAction(elementId: string, handler: () => void | Promise<void>):
 
 function setupFileMenuActions(): void {
   bindMenuAction("menu-item-new-chat", async () => {
-    const session = await createNewSessionIpc(
-      appState.getActiveMode(),
-      appState.getActiveWorkspaceDir(),
-    );
+    // Top-level File -> New Conversation always creates a non-project chat (`workspaceDir: null`).
+    const session = await createNewSessionIpc(appState.getActiveMode(), null);
     appState.selectSession(session.id, session.workspace_dir);
   });
 
