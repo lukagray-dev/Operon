@@ -26,3 +26,13 @@ operon-rs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+ulid.workspace = true
+
+# Desktop / non-mobile daemon dependencies (`operon` CLI stdio/stderr logging)
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tokio = { workspace = true, features = ["io-std"] }
+tracing-subscriber.workspace = true

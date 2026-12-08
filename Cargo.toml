@@ -33,8 +33,33 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 
-# Async runtime for the headless JSON-RPC daemon (`operon`) and Tauri commands
-tokio = { version = "1.44", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync"] }
+# Async runtime, HTTP (rustls) & WebSocket networking
+tokio = { version = "1.44", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "gzip", "brotli", "deflate", "charset", "http2"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+
+# Structured diagnostics
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Identifiers, timestamps, paths, hashing, URLs & encoding
+ulid = { version = "1.1", features = ["serde"] }
+chrono = { version = "0.4", features = ["clock", "serde"] }
+dirs = "7.0"
+sha2 = "0.11"
+uuid = { version = "1.16", features = ["v4", "serde"] }
+url = { version = "2.5", features = ["serde"] }
+base64 = "0.23"
+
+# Filesystem search, pattern matching & debounced config watching
+regex = "1.11"
+globset = "0.4"
+ignore = "0.4"
+notify = "8.0"
+
+# Desktop-only OS keychain (gated out of Android/iOS builds)
+keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service"] }
 
 # Tauri v2 desktop + mobile shell crates
 tauri = { version = "2.5", features = [] }
