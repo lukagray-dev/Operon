@@ -21,28 +21,31 @@ pub mod remote;
 pub mod transport;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock as StdRwLock};
 
 use operon_rs::config::{ConfigStore, OperonPaths, OperonWatcher, bootstrap_operon_dir};
+use operon_rs::error::{OperonError, Result as EngineResult};
 use operon_rs::events::{SessionCommand, StorageChangedEvent};
 use operon_rs::providers::{ModelCatalogEntry, ProviderHttpClient};
-use operon_rs::error::{OperonError, Result as EngineResult};
+use operon_rs::session::SessionStore;
 use serde_json::Value;
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
 
 use crate::protocol::{
     ERR_INVALID_REQUEST, ERR_PARSE, InboundRpcEnvelope, RpcError, RpcResponse, rpc_id_key,
 };
+use crate::transport::RpcSink;
 
 /// Map of pending reverse-RPC calls (`rev_<ULID>`) awaiting host replies.
 pub type PendingReverseCalls = Arc<Mutex<HashMap<String, oneshot::Sender<Result<Value, RpcError>>>>>;
 
 /// Shared per-instance state backing [`RpcRouter`] with zero process-global session statics.
-#[derive(Debug)]
 pub struct BridgeState {
     /// Atomic persistence store over `~/.operon/`.
     pub config: ConfigStore,
-    /// Shared HTTP client wrapper inside `operon-rs` for provider discovery/metadata.
+    /// Atomic session bundle store over `~/.operon/sessions/` & `index.json`.
+    pub session_store: SessionStore,
+    /// Shared HTTP client wrapper inside `operon-rs` for provider discovery/metadata & SSE.
     pub provider_http: ProviderHttpClient,
     /// Per-session inbound command channels keyed by `session_id`.
     pub active_sessions: Arc<RwLock<HashMap<String, mpsc::Sender<SessionCommand>>>>,
@@ -50,19 +53,47 @@ pub struct BridgeState {
     pub pending_reverse_calls: PendingReverseCalls,
     /// In-memory cache of live discovered models per provider ID.
     pub discovered_models_cache: Arc<RwLock<HashMap<String, Vec<ModelCatalogEntry>>>>,
+    /// Attached outbound notification sink (`LineSink`, `NativeMessagingSink`, or `CallbackSink`).
+    pub rpc_sink: Arc<StdRwLock<Option<Arc<dyn RpcSink>>>>,
+}
+
+impl std::fmt::Debug for BridgeState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BridgeState")
+            .field("config", &self.config)
+            .field("session_store", &self.session_store)
+            .finish_non_exhaustive()
+    }
 }
 
 impl BridgeState {
     /// Bootstraps `~/.operon/` (or mobile app-private dir) idempotently and initializes `BridgeState`.
     pub fn init(paths: OperonPaths) -> EngineResult<Arc<Self>> {
         bootstrap_operon_dir(&paths)?;
+        let config = ConfigStore::new(paths);
+        let session_store = SessionStore::new(config.clone());
         Ok(Arc::new(Self {
-            config: ConfigStore::new(paths),
+            config,
+            session_store,
             provider_http: ProviderHttpClient::new(),
             active_sessions: Arc::new(RwLock::new(HashMap::new())),
             pending_reverse_calls: Arc::new(Mutex::new(HashMap::new())),
             discovered_models_cache: Arc::new(RwLock::new(HashMap::new())),
+            rpc_sink: Arc::new(StdRwLock::new(None)),
         }))
+    }
+
+    /// Registers the active outbound [`RpcSink`] used by streaming `session.event` pumps.
+    pub fn set_sink(&self, sink: Arc<dyn RpcSink>) {
+        if let Ok(mut guard) = self.rpc_sink.write() {
+            *guard = Some(sink);
+        }
+    }
+
+    /// Returns a cloned handle to the attached [`RpcSink`], if registered.
+    #[must_use]
+    pub fn sink(&self) -> Option<Arc<dyn RpcSink>> {
+        self.rpc_sink.read().ok().and_then(|g| g.clone())
     }
 
     /// Starts the 150ms debounced filesystem watcher over `paths` and returns the
@@ -105,12 +136,19 @@ impl RpcRouter {
         Self::with_paths(OperonPaths::from_root(root))
     }
 
+    /// Registers an outbound [`RpcSink`] on the shared [`BridgeState`] so active
+    /// `session.send` turns can push `session.event` notifications asynchronously.
+    pub fn set_sink(&self, sink: Arc<dyn crate::transport::RpcSink>) {
+        self.state.set_sink(sink);
+    }
+
     /// Starts the debounced `~/.operon/` filesystem watcher over `BridgeState` and pumps
     /// `storage.changed` notifications into `sink`, returning the watcher handle.
     pub fn start_storage_pump(
         &self,
         sink: Arc<dyn crate::transport::RpcSink>,
     ) -> EngineResult<(OperonWatcher, tokio::task::JoinHandle<()>)> {
+        self.state.set_sink(Arc::clone(&sink));
         let (watcher, rx) = self.state.start_watcher()?;
         let handle = crate::host::event_pump::spawn_storage_event_pump(rx, sink);
         Ok((watcher, handle))
@@ -302,5 +340,219 @@ mod tests {
         assert!(prov_list.iter().all(|p| {
             p["configured"] == false && p["models"].as_array().unwrap().is_empty()
         }));
+    }
+
+    #[tokio::test]
+    async fn router_drives_session_create_send_stream_feedback_fork_rollback_and_delete() {
+        use crate::transport::LineSink;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let tmp = TempRoot::new("session-e2e");
+        let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).expect("router");
+        let (writer, mut reader) = tokio::io::duplex(64 * 1024);
+        let sink: Arc<dyn RpcSink> = Arc::new(LineSink::new(writer));
+        router.set_sink(sink);
+
+        // Start a mock OpenAI-compatible HTTP/SSE server (`GET /models/*` -> 404 fallback, `POST /chat/completions` -> SSE).
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0_u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req_head = String::from_utf8_lossy(&buf[..n]);
+                    if req_head.starts_with("GET ") {
+                        let _ = sock
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                            .await;
+                        return;
+                    }
+                    let body = concat!(
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"Bridge reply\"}}]}\n\n",
+                        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":250,\"completion_tokens\":8}}\n\n",
+                        "data: [DONE]\n\n"
+                    );
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        // Configure OpenAI provider in profile.json via settings.save_profile.
+        let settings: Value = serde_json::from_str(
+            &router
+                .handle_json_str(r#"{"jsonrpc":"2.0","id":1,"method":"settings.get","params":{}}"#)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let mut profile = settings["result"]["profile_redacted"].clone();
+        profile["providers"]["openai"]["api_key"] = serde_json::json!("sk-bridge-test");
+        profile["providers"]["openai"]["base_url"] =
+            serde_json::json!(format!("http://{addr}/v1"));
+        profile["providers"]["openai"]["enabled"] = serde_json::json!(true);
+        profile["defaults"]["work_provider"] = serde_json::json!("openai");
+        profile["defaults"]["work_model"] = serde_json::json!("gpt-4o");
+
+        let save_req = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "settings.save_profile",
+            "params": { "profile": profile }
+        });
+        let _ = router.handle_json_str(&save_req.to_string()).await.unwrap();
+
+        // Create session.
+        let create_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    r#"{"jsonrpc":"2.0","id":3,"method":"session.create","params":{"mode":"work","host":"vscode"}}"#,
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let session_id = create_resp["result"]["session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(session_id.starts_with("wrk_"));
+
+        // Send turn & verify `{ accepted: true }`.
+        let send_req = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "session.send",
+            "params": {
+                "session_id": session_id,
+                "text": "Hello bridge",
+                "provider": "openai",
+                "model": "gpt-4o"
+            }
+        });
+        let send_resp: Value = serde_json::from_str(
+            &router.handle_json_str(&send_req.to_string()).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(send_resp["result"]["accepted"], true);
+
+        // Read streamed `session.event` frames until `Done`.
+        let mut stream_buf = Vec::new();
+        let mut tmp_chunk = [0_u8; 4096];
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            assert!(!remaining.is_zero(), "timed out waiting for Done notification");
+            let n = tokio::time::timeout(remaining, reader.read(&mut tmp_chunk))
+                .await
+                .unwrap()
+                .unwrap();
+            if n == 0 {
+                break;
+            }
+            stream_buf.extend_from_slice(&tmp_chunk[..n]);
+            let s = String::from_utf8_lossy(&stream_buf);
+            if s.contains(r#""type":"Done""#) {
+                break;
+            }
+        }
+        let streamed_text = String::from_utf8(stream_buf).unwrap();
+        assert!(streamed_text.contains(r#""method":"session.event""#));
+        assert!(streamed_text.contains(r#""Bridge reply""#));
+
+        // Load bundle via `session.get`, test `session.feedback`, `session.fork`, `session.rollback`, `session.delete`.
+        let get_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "session.get",
+                        "params": { "session_id": session_id }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let msgs = get_resp["result"]["session"]["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 3);
+        let asst_id = msgs[2]["id"].as_str().unwrap();
+
+        let fb_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 6,
+                        "method": "session.feedback",
+                        "params": { "session_id": session_id, "message_id": asst_id, "feedback": "like" }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(fb_resp["result"]["feedback"], "like");
+
+        let fork_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "session.fork",
+                        "params": { "session_id": session_id, "message_id": asst_id }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let forked_id = fork_resp["result"]["session"]["id"].as_str().unwrap();
+        assert!(fork_resp["result"]["session"]["title"].as_str().unwrap().ends_with("(Fork)"));
+
+        let rb_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 8,
+                        "method": "session.rollback",
+                        "params": { "session_id": session_id, "message_id": msgs[1]["id"].as_str().unwrap(), "inclusive": false }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rb_resp["result"]["session"]["messages"].as_array().unwrap().len(), 0);
+
+        let del_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 9,
+                        "method": "session.delete",
+                        "params": { "session_id": forked_id }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(del_resp["result"]["ok"], true);
     }
 }

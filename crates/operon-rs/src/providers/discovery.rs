@@ -50,6 +50,12 @@ impl ProviderHttpClient {
         Self(client)
     }
 
+    /// Returns a reference to the underlying pooled `reqwest::Client`.
+    #[must_use]
+    pub fn client(&self) -> &reqwest::Client {
+        &self.0
+    }
+
     /// Discovers live models for `creds` via `discover_models`.
     pub async fn discover_models(&self, creds: &ApiCredentials) -> Result<Vec<ModelCatalogEntry>> {
         discover_models(&self.0, creds).await

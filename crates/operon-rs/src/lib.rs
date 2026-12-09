@@ -35,11 +35,19 @@ pub mod prelude {
         BootstrapReport, ConfigStore, OperonPaths, OperonWatcher, PathLockRegistry, SettingsBundle,
         bootstrap_operon_dir,
     };
+    pub use crate::context::types::{
+        MessageFeedbackValue, ReasoningEffort, SessionBundle,
+    };
     pub use crate::error::{OperonError, Result};
     pub use crate::events::{SessionCommand, SessionEvent, StorageChangedEvent, StorageScope};
     pub use crate::providers::{
         ApiCredentials, AuthStyle, ModelCatalogEntry, ModelConfig, ModelSpec, Provider,
         ProviderCapabilities, ProviderHttpClient, SUPPORTED_PROVIDERS, SecretString, WireFamily,
+    };
+    pub use crate::session::{
+        CreateSessionRequest, FeedbackUpdateResult, SessionRunner, SessionStore, TurnAttachment,
+        TurnRequest, WorkspaceBranchesResult, WorkspaceCheckoutResult, fork_session,
+        rollback_session, set_message_feedback,
     };
     pub use crate::tools::memory::{
         MemoryFileContent, MemoryFileEntry, delete_memory_file, list_memory_files,

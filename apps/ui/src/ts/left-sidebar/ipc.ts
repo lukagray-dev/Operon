@@ -7,6 +7,7 @@
  */
 
 import { getRpc } from "../shared/rpc.js";
+import { appState } from "../shared/state.js";
 import type {
   AuthStatusResult,
   RpcOkResult,
@@ -41,6 +42,7 @@ export async function createSessionIpc(
   const params: Record<string, unknown> = {
     mode,
     workspace_dir: mode === "research" ? null : workspaceDir,
+    host: appState.getHostKind(),
   };
   if (title && title.trim()) {
     params.title = title.trim();

@@ -12,6 +12,7 @@
  */
 
 import { getRpc } from "../shared/rpc.js";
+import { appState } from "../shared/state.js";
 import type {
   RpcOkResult,
   SessionCreateResult,
@@ -65,6 +66,7 @@ export async function createNewSessionIpc(
   const result = await getRpc().call<SessionCreateResult>("session.create", {
     mode,
     workspace_dir: mode === "research" ? null : workspaceDir,
+    host: appState.getHostKind(),
   });
   return result.session;
 }

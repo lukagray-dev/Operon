@@ -58,6 +58,9 @@ globset = "0.4"
 ignore = "0.4"
 notify = "8.0"
 
+# Pure-Rust BPE tokenizer fallback (used only when provider omits usage or for delta checks)
+bpe-openai = "0.3"
+
 # Desktop-only OS keychain (gated out of Android/iOS builds)
 keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service"] }
 

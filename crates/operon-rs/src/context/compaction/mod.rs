@@ -5,3 +5,6 @@
 
 pub mod engine;
 pub mod prompt;
+
+pub use engine::{CompactionPlan, apply_compaction_checkpoint, prepare_compaction};
+pub use prompt::COMPACTION_INSTRUCTIONS;

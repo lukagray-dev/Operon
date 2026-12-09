@@ -86,6 +86,7 @@ export interface SessionCreateParams {
   mode?: SessionMode;
   workspace_dir?: string | null;
   title?: string;
+  host?: HostKind;
 }
 
 /** Result returned by `session.create`, `session.rename`, `session.pin`, `session.fork`, etc. */

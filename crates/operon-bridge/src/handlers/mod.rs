@@ -63,6 +63,10 @@ pub async fn dispatch_method(
 
         m if m.starts_with("provider.") => provider::handle(state, m, params).await,
 
+        m if m.starts_with("session.") || m.starts_with("workspace.") => {
+            session::handle(state, m, params).await
+        }
+
         _ => Err(RpcError::new(
             ERR_METHOD_NOT_FOUND,
             format!("method not found: {method}"),

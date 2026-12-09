@@ -567,6 +567,7 @@ pub fn run() {
                 .emit("operon:rpc", frame.to_string())
                 .map_err(|e| e.to_string())
         }));
+        router.set_sink(Arc::clone(&sink));
 
         if let Ok((watcher, _pump)) = router.start_storage_pump(sink) {
             app.manage(watcher);

@@ -175,6 +175,7 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
         FramingMode::StdioLines => Arc::new(LineSink::new(stdout)),
         FramingMode::NativeMessaging => Arc::new(NativeMessagingSink::new(stdout)),
     };
+    router.set_sink(Arc::clone(&sink));
 
     // Start the debounced `~/.operon/` watcher so edits from sibling surfaces push immediately.
     let (_watcher_guard, pump_handle) = match router.state().start_watcher() {

@@ -1,14 +1,412 @@
-//! Session lifecycle and turn-execution RPC handlers (`session.*`).
+//! Session lifecycle, turn execution, and Git workspace RPC handlers (`session.*`, `workspace.*`).
 //!
 //! What this file does:
 //! - Handles `session.list`, `session.get`, `session.create`, `session.send`,
 //!   `session.cancel`, `session.rollback`, `session.fork`, `session.feedback`,
 //!   `session.move`, `session.rename`, `session.pin`, `session.archive`,
 //!   `session.delete`, `workspace.branches`, and `workspace.checkout`.
-//! - Stores each active session's `mpsc::Sender<SessionCommand>` in `BridgeState`
-//!   (keyed by `session_id`, zero global statics) so multiple sessions, subagents,
-//!   and background jobs never collide.
+//! - Stores each active session's `mpsc::Sender<SessionCommand>` in `BridgeState.active_sessions`
+//!   (keyed by `session_id`, zero global statics) so multiple concurrent sessions never collide.
 //!
 //! How it connects:
-//! - Calls `operon_rs::session::{runner, store}` and connects `host::event_pump`
-//!   to stream turn progress back through `transport::RpcSink`.
+//! - Delegates all domain & storage logic to `operon_rs::session::{SessionStore, SessionRunner}`
+//!   and pumps streaming `SessionEvent`s through `host::event_pump::spawn_session_event_pump`.
+
+use operon_rs::config::schema::{HostKind, SessionMode};
+use operon_rs::context::types::{MessageFeedbackValue, ReasoningEffort};
+use operon_rs::events::{SessionCommand, SessionEvent};
+use operon_rs::session::workspace::{checkout_branch, list_branches};
+use operon_rs::session::{
+    CreateSessionRequest, SessionRunner, TurnAttachment, TurnRequest, fork_session,
+    rollback_session, set_message_feedback,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::BridgeState;
+use crate::host::event_pump::{emit_session_event, spawn_session_event_pump};
+use crate::protocol::{ERR_INVALID_PARAMS, ERR_METHOD_NOT_FOUND, RpcError};
+
+#[derive(Debug, Default, Deserialize)]
+struct SessionListParams {
+    #[serde(default)]
+    mode: Option<SessionMode>,
+    #[serde(default)]
+    archived: Option<bool>,
+    #[serde(default)]
+    query: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionIdParams {
+    session_id: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SessionCreateParams {
+    #[serde(default)]
+    mode: Option<SessionMode>,
+    #[serde(default)]
+    workspace_dir: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    host: Option<HostKind>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionSendParams {
+    session_id: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    attachments: Vec<TurnAttachment>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    reasoning_effort: Option<ReasoningEffort>,
+    #[serde(default)]
+    auto_approve: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionRollbackParams {
+    session_id: String,
+    message_id: String,
+    #[serde(default)]
+    inclusive: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionForkParams {
+    session_id: String,
+    #[serde(default)]
+    message_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionFeedbackParams {
+    session_id: String,
+    message_id: String,
+    feedback: Option<MessageFeedbackValue>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionMoveParams {
+    session_id: String,
+    #[serde(default)]
+    workspace_dir: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionRenameParams {
+    session_id: String,
+    title: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionPinParams {
+    session_id: String,
+    pinned: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionArchiveParams {
+    session_id: String,
+    archived: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkspaceBranchesParams {
+    workspace_dir: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkspaceCheckoutParams {
+    workspace_dir: String,
+    branch: String,
+}
+
+/// Dispatches `session.*` and `workspace.*` JSON-RPC methods against `operon-rs`.
+pub async fn handle(
+    state: &BridgeState,
+    method: &str,
+    params: Value,
+) -> Result<Value, RpcError> {
+    match method {
+        "session.list" => handle_list(state, params).await,
+        "session.get" => handle_get(state, params).await,
+        "session.create" => handle_create(state, params).await,
+        "session.send" => handle_send(state, params).await,
+        "session.cancel" => handle_cancel(state, params).await,
+        "session.rollback" => handle_rollback(state, params).await,
+        "session.fork" => handle_fork(state, params).await,
+        "session.feedback" => handle_feedback(state, params).await,
+        "session.move" => handle_move(state, params).await,
+        "session.rename" => handle_rename(state, params).await,
+        "session.pin" => handle_pin(state, params).await,
+        "session.archive" => handle_archive(state, params).await,
+        "session.delete" => handle_delete(state, params).await,
+        "workspace.branches" => handle_workspace_branches(state, params).await,
+        "workspace.checkout" => handle_workspace_checkout(state, params).await,
+        _ => Err(RpcError::new(
+            ERR_METHOD_NOT_FOUND,
+            format!("method not found: {method}"),
+        )),
+    }
+}
+
+async fn handle_list(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionListParams = parse_params("session.list", params)?;
+    let sessions = state
+        .session_store
+        .list_sessions(req.mode, req.archived.unwrap_or(false), req.query.as_deref())
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "sessions": sessions }))
+}
+
+async fn handle_get(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionIdParams = parse_params("session.get", params)?;
+    let bundle = state
+        .session_store
+        .load_bundle(&req.session_id)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": bundle }))
+}
+
+async fn handle_create(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionCreateParams = parse_params("session.create", params)?;
+    let mode = req.mode.unwrap_or(SessionMode::Work);
+    let default_host = if cfg!(any(target_os = "android", target_os = "ios")) {
+        HostKind::Mobile
+    } else {
+        HostKind::Desktop
+    };
+    let summary = state
+        .session_store
+        .create_session(CreateSessionRequest {
+            mode,
+            host: Some(req.host.unwrap_or(default_host)),
+            workspace_dir: req.workspace_dir,
+            title: req.title,
+            connector_id: None,
+        })
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": summary }))
+}
+
+async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionSendParams = parse_params("session.send", params)?;
+    let session_id = req.session_id.trim().to_string();
+    if session_id.is_empty() {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "session.send requires a non-empty session_id",
+        ));
+    }
+    if req.text.trim().is_empty() && req.attachments.is_empty() {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "session.send requires non-empty text or attachments",
+        ));
+    }
+
+    // Verify the session bundle exists before returning `{ accepted: true }`.
+    state
+        .session_store
+        .load_bundle(&session_id)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+
+    // Cooperatively cancel any pre-existing active turn on this same session.
+    if let Some(prev_tx) = state.active_sessions.write().await.remove(&session_id) {
+        let _ = prev_tx.send(SessionCommand::Cancel).await;
+    }
+
+    let runner = SessionRunner::new(state.session_store.clone(), state.provider_http.clone());
+    let (mut ev_rx, cmd_tx, runner_handle) = runner.spawn_turn(TurnRequest {
+        session_id: session_id.clone(),
+        text: req.text,
+        attachments: req.attachments,
+        provider: req.provider,
+        model: req.model,
+        reasoning_effort: req.reasoning_effort,
+        auto_approve: req.auto_approve,
+    });
+
+    {
+        let mut active = state.active_sessions.write().await;
+        active.insert(session_id.clone(), cmd_tx.clone());
+    }
+
+    let sink_opt = state.sink();
+    let pump_handle = if let Some(sink) = sink_opt {
+        Some(spawn_session_event_pump(session_id.clone(), ev_rx, sink))
+    } else {
+        // Drain events cleanly when invoked from sink-less unit tests.
+        Some(tokio::spawn(async move {
+            while ev_rx.recv().await.is_some() {}
+        }))
+    };
+
+    let active_map = state.active_sessions.clone();
+    tokio::spawn(async move {
+        let _ = runner_handle.await;
+        if let Some(pump) = pump_handle {
+            let _ = pump.await;
+        }
+        let mut guard = active_map.write().await;
+        if let Some(current) = guard.get(&session_id)
+            && current.same_channel(&cmd_tx)
+        {
+            guard.remove(&session_id);
+        }
+    });
+
+    Ok(json!({ "accepted": true }))
+}
+
+async fn handle_cancel(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionIdParams = parse_params("session.cancel", params)?;
+    let session_id = req.session_id.trim();
+    if session_id.is_empty() {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "session.cancel requires a non-empty session_id",
+        ));
+    }
+
+    let maybe_tx = state.active_sessions.read().await.get(session_id).cloned();
+    if let Some(tx) = maybe_tx {
+        let _ = tx.send(SessionCommand::Cancel).await;
+    } else if let Some(sink) = state.sink() {
+        // Ensure UI state transitions cleanly if the turn already wound down.
+        let _ = emit_session_event(sink.as_ref(), session_id, &SessionEvent::Cancelled).await;
+        let _ = emit_session_event(sink.as_ref(), session_id, &SessionEvent::Done).await;
+    }
+
+    Ok(json!({ "ok": true }))
+}
+
+async fn handle_rollback(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionRollbackParams = parse_params("session.rollback", params)?;
+    if let Some(tx) = state.active_sessions.write().await.remove(req.session_id.trim()) {
+        let _ = tx.send(SessionCommand::Cancel).await;
+    }
+    let bundle = rollback_session(
+        &state.session_store,
+        &req.session_id,
+        &req.message_id,
+        req.inclusive,
+    )
+    .await
+    .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": bundle }))
+}
+
+async fn handle_fork(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionForkParams = parse_params("session.fork", params)?;
+    let summary = fork_session(&state.session_store, &req.session_id, req.message_id.as_deref())
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": summary }))
+}
+
+async fn handle_feedback(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionFeedbackParams = parse_params("session.feedback", params)?;
+    let res = set_message_feedback(
+        &state.session_store,
+        &req.session_id,
+        &req.message_id,
+        req.feedback,
+    )
+    .await
+    .map_err(|e| RpcError::from_operon(&e))?;
+    serde_json::to_value(res)
+        .map_err(|e| RpcError::new(-32603, format!("failed to serialize feedback result: {e}")))
+}
+
+async fn handle_move(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionMoveParams = parse_params("session.move", params)?;
+    let summary = state
+        .session_store
+        .move_session(&req.session_id, req.workspace_dir)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": summary }))
+}
+
+async fn handle_rename(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionRenameParams = parse_params("session.rename", params)?;
+    let summary = state
+        .session_store
+        .rename_session(&req.session_id, &req.title)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": summary }))
+}
+
+async fn handle_pin(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionPinParams = parse_params("session.pin", params)?;
+    let summary = state
+        .session_store
+        .pin_session(&req.session_id, req.pinned)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": summary }))
+}
+
+async fn handle_archive(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionArchiveParams = parse_params("session.archive", params)?;
+    let summary = state
+        .session_store
+        .archive_session(&req.session_id, req.archived)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "session": summary }))
+}
+
+async fn handle_delete(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionIdParams = parse_params("session.delete", params)?;
+    if let Some(tx) = state.active_sessions.write().await.remove(req.session_id.trim()) {
+        let _ = tx.send(SessionCommand::Cancel).await;
+    }
+    state
+        .session_store
+        .delete_session(&req.session_id)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "ok": true }))
+}
+
+async fn handle_workspace_branches(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: WorkspaceBranchesParams = parse_params("workspace.branches", params)?;
+    let res = list_branches(state.config.paths(), &req.workspace_dir)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    serde_json::to_value(res)
+        .map_err(|e| RpcError::new(-32603, format!("failed to serialize branches result: {e}")))
+}
+
+async fn handle_workspace_checkout(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: WorkspaceCheckoutParams = parse_params("workspace.checkout", params)?;
+    let res = checkout_branch(state.config.paths(), &req.workspace_dir, &req.branch)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    serde_json::to_value(res)
+        .map_err(|e| RpcError::new(-32603, format!("failed to serialize checkout result: {e}")))
+}
+
+fn parse_params<T: for<'de> Deserialize<'de>>(method: &str, params: Value) -> Result<T, RpcError> {
+    serde_json::from_value(params).map_err(|err| {
+        RpcError::new(
+            ERR_INVALID_PARAMS,
+            format!("invalid params for {method}: {err}"),
+        )
+    })
+}
