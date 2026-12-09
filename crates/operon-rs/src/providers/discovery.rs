@@ -26,6 +26,46 @@ use super::model::{
 };
 use super::provider::{Provider, WireFamily};
 
+/// Reusable HTTP client wrapper for provider `/models` discovery and metadata resolution.
+///
+/// Keeps `reqwest` encapsulated inside `operon-rs` so `operon-bridge` holds zero
+/// direct HTTP client dependencies.
+#[derive(Debug, Clone)]
+pub struct ProviderHttpClient(reqwest::Client);
+
+impl Default for ProviderHttpClient {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProviderHttpClient {
+    /// Creates a pooled rustls HTTP client configured with a standard timeout.
+    #[must_use]
+    pub fn new() -> Self {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        Self(client)
+    }
+
+    /// Discovers live models for `creds` via `discover_models`.
+    pub async fn discover_models(&self, creds: &ApiCredentials) -> Result<Vec<ModelCatalogEntry>> {
+        discover_models(&self.0, creds).await
+    }
+
+    /// Fetches live metadata for a single selected `model_id` (falling back to
+    /// `data/models.json` only for missing fields).
+    pub async fn fetch_model_metadata(
+        &self,
+        creds: &ApiCredentials,
+        model_id: &str,
+    ) -> Result<ModelConfig> {
+        fetch_model_metadata(&self.0, creds, model_id).await
+    }
+}
+
 /// Partial metadata extracted directly from a live provider JSON object.
 /// Any `None` field triggers fallback to `data/models.json` (`providers::catalog`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

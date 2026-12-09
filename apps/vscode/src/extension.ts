@@ -2,12 +2,16 @@
  * VS Code extension entry point for Operon.
  *
  * Registers the Activity Bar Webview sidebar (`operon.sidebar`) and the
- * `operon.open` panel command, serving the shared `apps/ui/` static bundle and
- * forwarding JSON-RPC 2.0 messages to the local `operon` Rust daemon.
+ * `operon.open` panel command, serving the shared `apps/ui/` static bundle,
+ * forwarding JSON-RPC 2.0 requests to `operon --stdio`, pumping unsolicited
+ * notifications (`storage.changed`, `session.event`), and handling VS Code
+ * host shell capabilities (`shell.{open_settings,open_external,open_in,pick_directory}`).
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, resolve } from "node:path";
 import * as vscode from "vscode";
 import { DaemonClient, resolveDaemonBinary } from "./daemonClient";
 import { renderWebviewHtml, type RenderWebviewHtmlOptions } from "./webviewHtml";
@@ -46,6 +50,68 @@ function buildHtmlForWebview(
     },
     options,
   );
+}
+
+function validateHttpsExternalUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith("https://") || trimmed.length <= "https://".length) {
+    throw new Error("only https:// URLs are permitted");
+  }
+  const hasUnsafe = /[\s"'`&|;<>^%]/.test(trimmed);
+  if (hasUnsafe) {
+    throw new Error("URL contains disallowed characters");
+  }
+  return trimmed;
+}
+
+function expandTildePath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (trimmed === "~") {
+    return homedir();
+  }
+  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    return resolve(homedir(), trimmed.slice(2));
+  }
+  return trimmed;
+}
+
+async function handleShellOpenIn(target: string, rawPath: string): Promise<void> {
+  const resolvedPath = expandTildePath(rawPath);
+  if (!resolvedPath || !existsSync(resolvedPath)) {
+    throw new Error(`path does not exist: ${resolvedPath}`);
+  }
+
+  switch (target) {
+    case "vscode": {
+      await vscode.commands.executeCommand(
+        "vscode.openFolder",
+        vscode.Uri.file(resolvedPath),
+        { forceNewWindow: true },
+      );
+      return;
+    }
+    case "explorer": {
+      await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(resolvedPath));
+      return;
+    }
+    case "terminal": {
+      const cwd = statSync(resolvedPath).isFile() ? dirname(resolvedPath) : resolvedPath;
+      const term = vscode.window.createTerminal({ name: "Operon", cwd });
+      term.show();
+      return;
+    }
+    case "antigravity": {
+      const child = spawn("antigravity", [resolvedPath], {
+        detached: true,
+        stdio: "ignore",
+        shell: process.platform === "win32",
+      });
+      child.unref();
+      return;
+    }
+    default:
+      throw new Error(`unsupported open_in target: ${target}`);
+  }
 }
 
 let activeSettingsPanel: vscode.WebviewPanel | undefined;
@@ -91,7 +157,14 @@ function attachRpcBridge(
   daemon: DaemonClient,
   extensionPath: string,
 ): vscode.Disposable {
-  return webview.onDidReceiveMessage(async (message: unknown) => {
+  const unsubNotif = daemon.onNotification((rawNotification) => {
+    void webview.postMessage({
+      type: "operon.rpc.notification",
+      payload: rawNotification,
+    });
+  });
+
+  const msgSub = webview.onDidReceiveMessage(async (message: unknown) => {
     const msg = message as { type?: string; payload?: string } | undefined;
     if (!msg || msg.type !== "operon.rpc" || typeof msg.payload !== "string") {
       return;
@@ -108,19 +181,34 @@ function attachRpcBridge(
       // Forward malformed JSON to daemon so canonical -32700 error handling runs.
     }
 
-    // Intercept `shell.open_settings` in the extension host to launch an editor-area WebviewPanel tab.
-    if (parsedRequest.method === "shell.open_settings") {
-      const tab =
-        typeof parsedRequest.params?.tab === "string" ? parsedRequest.params.tab : undefined;
-      openOrRevealSettingsPanel(extensionPath, daemon, tab);
+    const replyOk = async (result: unknown) => {
       await webview.postMessage({
         type: "operon.rpc.reply",
         payload: JSON.stringify({
           jsonrpc: "2.0",
           id: parsedRequest.id ?? null,
-          result: { opened_in_tab: true },
+          result,
         }),
       });
+    };
+
+    const replyErr = async (code: number, errMsg: string) => {
+      await webview.postMessage({
+        type: "operon.rpc.reply",
+        payload: JSON.stringify({
+          jsonrpc: "2.0",
+          id: parsedRequest.id ?? null,
+          error: { code, message: errMsg },
+        }),
+      });
+    };
+
+    // Intercept `shell.open_settings` in the extension host to launch an editor-area WebviewPanel tab.
+    if (parsedRequest.method === "shell.open_settings") {
+      const tab =
+        typeof parsedRequest.params?.tab === "string" ? parsedRequest.params.tab : undefined;
+      openOrRevealSettingsPanel(extensionPath, daemon, tab);
+      await replyOk({ opened_in_tab: true });
       return;
     }
 
@@ -146,17 +234,37 @@ function attachRpcBridge(
         title,
         ...(defaultUri ? { defaultUri } : {}),
       });
-      await webview.postMessage({
-        type: "operon.rpc.reply",
-        payload: JSON.stringify({
-          jsonrpc: "2.0",
-          id: parsedRequest.id ?? null,
-          result: {
-            supported: true,
-            path: picked?.[0]?.fsPath ?? null,
-          },
-        }),
+      await replyOk({
+        supported: true,
+        path: picked?.[0]?.fsPath ?? null,
       });
+      return;
+    }
+
+    if (parsedRequest.method === "shell.open_external") {
+      try {
+        const url = validateHttpsExternalUrl(
+          typeof parsedRequest.params?.url === "string" ? parsedRequest.params.url : "",
+        );
+        await vscode.env.openExternal(vscode.Uri.parse(url));
+        await replyOk({ ok: true });
+      } catch (err) {
+        await replyErr(-32602, err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
+    if (parsedRequest.method === "shell.open_in") {
+      try {
+        const target =
+          typeof parsedRequest.params?.target === "string" ? parsedRequest.params.target : "";
+        const targetPath =
+          typeof parsedRequest.params?.path === "string" ? parsedRequest.params.path : "";
+        await handleShellOpenIn(target, targetPath);
+        await replyOk({ ok: true });
+      } catch (err) {
+        await replyErr(-32602, err instanceof Error ? err.message : String(err));
+      }
       return;
     }
 
@@ -164,17 +272,14 @@ function attachRpcBridge(
       const reply = await daemon.sendRaw(msg.payload);
       await webview.postMessage({ type: "operon.rpc.reply", payload: reply });
     } catch (err) {
-      const errorReply = JSON.stringify({
-        jsonrpc: "2.0",
-        id: parsedRequest.id ?? null,
-        error: {
-          code: -32603,
-          message: err instanceof Error ? err.message : "Daemon communication failed",
-        },
-      });
-      await webview.postMessage({ type: "operon.rpc.reply", payload: errorReply });
+      await replyErr(
+        -32603,
+        err instanceof Error ? err.message : "Daemon communication failed",
+      );
     }
   });
+
+  return vscode.Disposable.from(msgSub, new vscode.Disposable(unsubNotif));
 }
 
 class OperonSidebarProvider implements vscode.WebviewViewProvider {
@@ -191,7 +296,8 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
     };
 
     webviewView.webview.html = buildHtmlForWebview(webviewView.webview, this.extensionPath);
-    attachRpcBridge(webviewView.webview, this.daemon, this.extensionPath);
+    const bridgeSub = attachRpcBridge(webviewView.webview, this.daemon, this.extensionPath);
+    webviewView.onDidDispose(() => bridgeSub.dispose());
   }
 }
 

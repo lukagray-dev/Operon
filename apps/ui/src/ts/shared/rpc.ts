@@ -157,6 +157,22 @@ interface VsCodeApi {
 
 interface ChromeRuntime {
   sendMessage(message: unknown): Promise<{ ok: boolean; payload?: string; error?: string }>;
+  onMessage?: {
+    addListener(
+      listener: (
+        message: { type?: string; payload?: string },
+        sender: unknown,
+        sendResponse: unknown,
+      ) => void,
+    ): void;
+    removeListener(
+      listener: (
+        message: { type?: string; payload?: string },
+        sender: unknown,
+        sendResponse: unknown,
+      ) => void,
+    ): void;
+  };
 }
 
 /**
@@ -287,7 +303,7 @@ function createVsCodeTransport(vscode: VsCodeApi): RawRpcTransport {
   };
 }
 
-/** Creates a Chrome MV3 bridge sending RPC payloads through the service worker. */
+/** Creates a Chrome MV3 bridge sending RPC payloads through the persistent service worker port. */
 function createChromeTransport(runtime: ChromeRuntime): RawRpcTransport {
   return {
     label: "Chrome Side Panel -> Native Messaging",
@@ -297,6 +313,24 @@ function createChromeTransport(runtime: ChromeRuntime): RawRpcTransport {
         throw new Error(reply?.error ?? "Chrome Native Messaging bridge failed");
       }
       return reply.payload;
+    },
+    onNotification(handler: (rawNotification: string) => void): () => void {
+      if (!runtime.onMessage) {
+        return () => {};
+      }
+      const listener = (message: { type?: string; payload?: string }) => {
+        if (
+          message &&
+          message.type === "operon.rpc.notification" &&
+          typeof message.payload === "string"
+        ) {
+          handler(message.payload);
+        }
+      };
+      runtime.onMessage.addListener(listener);
+      return () => {
+        runtime.onMessage?.removeListener(listener);
+      };
     },
   };
 }

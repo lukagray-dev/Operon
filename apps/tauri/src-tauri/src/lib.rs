@@ -1,32 +1,43 @@
 //! Tauri v2 application library shared across Desktop and Mobile targets.
 //!
 //! Exposes a single Tauri IPC command (`rpc_call`) to the shared static UI:
-//! - On **Mobile** (`#[cfg(mobile)]`), routes directly through embedded `operon_bridge::RpcRouter`.
-//! - On **Desktop** (`#[cfg(not(mobile))]`), intercepts Desktop window chrome RPCs
-//!   (`window.*`, `shell.open_external`) on the native `WebviewWindow` / `AppHandle`
-//!   and forwards all engine RPCs to the `operon` daemon over stdio.
+//! - On **Mobile** (`#[cfg(mobile)]`), routes directly through embedded `operon_bridge::RpcRouter`
+//!   backed by Tauri's `app_data_dir()` and emits unsolicited notifications via `operon:rpc`.
+//! - On **Desktop** (`#[cfg(not(mobile))]`), intercepts Desktop window chrome and OS shell RPCs
+//!   (`window.*`, `shell.open_external`, `shell.open_in`, `shell.pick_directory`) on the native
+//!   `WebviewWindow` / `AppHandle` and forwards all engine RPCs asynchronously to `operon --stdio`.
 
 #[cfg(not(mobile))]
 mod daemon;
 
 #[cfg(mobile)]
+use std::sync::Arc;
+#[cfg(mobile)]
 use operon_bridge::RpcRouter;
 #[cfg(mobile)]
-use tauri::State;
+use operon_bridge::transport::CallbackSink;
+#[cfg(mobile)]
+use tauri::{Emitter, Manager, State};
 
+#[cfg(not(mobile))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(not(mobile))]
 use daemon::DaemonBridge;
 #[cfg(not(mobile))]
 use serde_json::{Value, json};
 #[cfg(not(mobile))]
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-/// Mobile IPC command: invokes the embedded `RpcRouter` directly in-process.
+#[cfg(not(mobile))]
+static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(1);
+
+/// Mobile IPC command: invokes the embedded async `RpcRouter` directly in-process.
 #[cfg(mobile)]
 #[tauri::command]
-fn rpc_call(router: State<'_, RpcRouter>, payload: String) -> Result<String, String> {
+async fn rpc_call(router: State<'_, RpcRouter>, payload: String) -> Result<String, String> {
     router
         .handle_json_str(&payload)
+        .await
         .ok_or_else(|| "notification produced no JSON-RPC response".to_string())
 }
 
@@ -81,6 +92,97 @@ fn open_external_browser(url: &str) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Expands leading `~` for Desktop `shell.open_in` paths cleanly without external crates.
+#[cfg(not(mobile))]
+fn resolve_local_open_path(raw_path: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err("path must not be empty".to_string());
+    }
+
+    let expanded = if trimmed == "~" || trimmed.starts_with("~/") || trimmed.starts_with("~\\") {
+        let home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| "cannot resolve user home directory".to_string())?;
+        if trimmed == "~" {
+            home
+        } else {
+            let rest = &trimmed[2..];
+            home.join(rest)
+        }
+    } else {
+        std::path::PathBuf::from(trimmed)
+    };
+
+    if !expanded.exists() {
+        return Err(format!("path does not exist: {}", expanded.display()));
+    }
+    Ok(expanded)
+}
+
+#[cfg(not(mobile))]
+fn open_in_external_app(target: &str, raw_path: &str) -> Result<(), String> {
+    let path = resolve_local_open_path(raw_path)?;
+    let path_str = path.to_string_lossy().to_string();
+
+    match target {
+        "vscode" => {
+            #[cfg(target_os = "windows")]
+            let res = std::process::Command::new("cmd")
+                .args(["/C", "code", &path_str])
+                .spawn();
+            #[cfg(not(target_os = "windows"))]
+            let res = std::process::Command::new("code").arg(&path).spawn();
+            res.map(|_| ()).map_err(|e| format!("failed to launch VS Code: {e}"))
+        }
+        "antigravity" => {
+            #[cfg(target_os = "windows")]
+            let res = std::process::Command::new("cmd")
+                .args(["/C", "antigravity", &path_str])
+                .spawn();
+            #[cfg(not(target_os = "windows"))]
+            let res = std::process::Command::new("antigravity").arg(&path).spawn();
+            res.map(|_| ())
+                .map_err(|e| format!("failed to launch Antigravity: {e}"))
+        }
+        "explorer" => {
+            #[cfg(target_os = "windows")]
+            let res = std::process::Command::new("explorer.exe").arg(&path).spawn();
+            #[cfg(target_os = "macos")]
+            let res = std::process::Command::new("open").arg(&path).spawn();
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            let res = std::process::Command::new("xdg-open").arg(&path).spawn();
+            res.map(|_| ())
+                .map_err(|e| format!("failed to open file manager: {e}"))
+        }
+        "terminal" => {
+            let cwd = if path.is_file() {
+                path.parent().unwrap_or(&path).to_path_buf()
+            } else {
+                path
+            };
+            #[cfg(target_os = "windows")]
+            let res = std::process::Command::new("cmd")
+                .args(["/C", "start", "cmd.exe"])
+                .current_dir(&cwd)
+                .spawn();
+            #[cfg(target_os = "macos")]
+            let res = std::process::Command::new("open")
+                .args(["-a", "Terminal"])
+                .arg(&cwd)
+                .spawn();
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+            let res = std::process::Command::new("x-terminal-emulator")
+                .current_dir(&cwd)
+                .spawn();
+            res.map(|_| ())
+                .map_err(|e| format!("failed to open terminal: {e}"))
+        }
+        other => Err(format!("unsupported open_in target: '{other}'")),
+    }
 }
 
 #[cfg(not(mobile))]
@@ -152,6 +254,25 @@ fn try_handle_desktop_shell_rpc(
             Err(err) => rpc_err(id, -32603, err.to_string()),
         }),
 
+        "window.new" => {
+            let seq = WINDOW_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let label = format!("main-{seq}");
+            let created = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
+                .title("Operon")
+                .inner_size(980.0, 720.0)
+                .min_inner_size(420.0, 520.0)
+                .decorations(false)
+                .shadow(false)
+                .build();
+            Some(match created {
+                Ok(win) => {
+                    apply_window_dwm_styling(&win);
+                    rpc_ok(id, json!({ "ok": true }))
+                }
+                Err(err) => rpc_err(id, -32603, err.to_string()),
+            })
+        }
+
         "window.exit" => {
             app.exit(0);
             Some(rpc_ok(id, json!({ "ok": true })))
@@ -168,6 +289,23 @@ fn try_handle_desktop_shell_rpc(
                     Ok(()) => rpc_ok(id, json!({ "ok": true })),
                     Err(err) => rpc_err(id, -32603, err),
                 },
+                Err(err) => rpc_err(id, -32602, err),
+            })
+        }
+
+        "shell.open_in" => {
+            let target = parsed
+                .get("params")
+                .and_then(|p| p.get("target"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let path = parsed
+                .get("params")
+                .and_then(|p| p.get("path"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Some(match open_in_external_app(target, path) {
+                Ok(()) => rpc_ok(id, json!({ "ok": true })),
                 Err(err) => rpc_err(id, -32602, err),
             })
         }
@@ -316,7 +454,7 @@ end try
 }
 
 /// Desktop IPC command: intercepts `window.*` / `shell.*` on the active
-/// Tauri window and forwards all other JSON-RPC payloads to the `operon` child daemon.
+/// Tauri window and forwards all other JSON-RPC payloads asynchronously to `DaemonBridge`.
 #[cfg(not(mobile))]
 #[tauri::command]
 async fn rpc_call(
@@ -358,7 +496,7 @@ async fn rpc_call(
     if let Some(reply) = try_handle_desktop_shell_rpc(&window, &app, &payload) {
         return Ok(reply);
     }
-    bridge.call(&payload)
+    bridge.call(&payload).await
 }
 
 /// Forces sharp rectangular corners and removes the Windows 11 outline border on Desktop.
@@ -415,10 +553,33 @@ pub fn run() {
     let builder = tauri::Builder::default();
 
     #[cfg(mobile)]
-    let builder = builder.manage(RpcRouter::new());
+    let builder = builder.setup(|app| {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("failed to resolve mobile app_data_dir: {e}"))?;
+        let router = RpcRouter::with_data_dir(data_dir)
+            .map_err(|e| format!("failed to initialize mobile engine state: {e}"))?;
+
+        let handle = app.handle().clone();
+        let sink = Arc::new(CallbackSink::new(move |frame: &str| {
+            handle
+                .emit("operon:rpc", frame.to_string())
+                .map_err(|e| e.to_string())
+        }));
+
+        if let Ok((watcher, _pump)) = router.start_storage_pump(sink) {
+            app.manage(watcher);
+        }
+        app.manage(router);
+        Ok(())
+    });
 
     #[cfg(not(mobile))]
     let builder = builder.manage(DaemonBridge::new()).setup(|app| {
+        let bridge = app.state::<DaemonBridge>();
+        bridge.set_app_handle(app.handle().clone());
+
         if let Some(main_window) = app.get_webview_window("main") {
             apply_window_dwm_styling(&main_window);
         }

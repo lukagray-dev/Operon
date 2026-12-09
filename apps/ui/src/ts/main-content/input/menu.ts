@@ -382,15 +382,13 @@ function buildModelPopover(
 
   let renderedCount = 0;
   for (const provider of providers) {
-    if (provider.models.length === 0) {
+    if (!provider.configured || provider.models.length === 0) {
       continue;
     }
 
     const groupHeader = document.createElement("div");
     groupHeader.className = "input-popover-group-label";
-    groupHeader.textContent = provider.configured
-      ? provider.label
-      : `${provider.label} (Not configured)`;
+    groupHeader.textContent = provider.label;
     listWrap.appendChild(groupHeader);
 
     for (const entry of provider.models) {
@@ -404,9 +402,6 @@ function buildModelPopover(
         undefined,
         true,
       );
-      if (!provider.configured) {
-        row.disabled = true;
-      }
       listWrap.appendChild(row);
     }
   }

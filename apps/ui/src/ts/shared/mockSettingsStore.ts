@@ -690,6 +690,32 @@ export class MockSettingsStore {
         };
       }
 
+      case "provider.model_metadata": {
+        const providerId = typeof params.provider_id === "string" ? params.provider_id.trim() : "";
+        const modelId = typeof params.model_id === "string" ? params.model_id.trim() : "";
+        if (!providerId || !modelId) {
+          return {
+            handled: true,
+            error: { code: -32602, message: "provider.model_metadata requires provider_id and model_id" },
+          };
+        }
+        const candidates =
+          DISCOVERY_CATALOG_BY_PROVIDER[providerId] ?? DISCOVERY_CATALOG_BY_PROVIDER.custom;
+        const match = candidates.find((m) => m.id === modelId) ?? candidates[0];
+        return {
+          handled: true,
+          result: {
+            provider_id: providerId,
+            model_id: modelId,
+            context_window: match?.context_window ?? 128_000,
+            max_output_tokens: 8192,
+            supports_vision: match?.supports_vision ?? false,
+            supports_video: false,
+            supports_reasoning: match?.supports_reasoning ?? false,
+          },
+        };
+      }
+
       case "settings.memory_list": {
         const files: MemoryFileEntry[] = [];
         for (const [filename, rec] of this.memoryFiles.entries()) {

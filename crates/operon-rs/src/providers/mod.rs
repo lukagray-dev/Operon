@@ -19,6 +19,8 @@ pub mod provider;
 pub use capabilities::ProviderCapabilities;
 pub use catalog::{default_entries_for_provider, infer_supports_reasoning, lookup_model_spec};
 pub use credentials::{ApiCredentials, AuthStyle, SecretString};
-pub use discovery::{discover_models, fetch_model_metadata, resolve_model_config};
+pub use discovery::{
+    ProviderHttpClient, discover_models, fetch_model_metadata, resolve_model_config,
+};
 pub use model::{ModelCatalogEntry, ModelConfig, ModelSpec};
 pub use provider::{Provider, SUPPORTED_PROVIDERS, WireFamily};

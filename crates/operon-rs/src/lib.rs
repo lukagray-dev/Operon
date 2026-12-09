@@ -39,6 +39,10 @@ pub mod prelude {
     pub use crate::events::{SessionCommand, SessionEvent, StorageChangedEvent, StorageScope};
     pub use crate::providers::{
         ApiCredentials, AuthStyle, ModelCatalogEntry, ModelConfig, ModelSpec, Provider,
-        ProviderCapabilities, SUPPORTED_PROVIDERS, SecretString, WireFamily,
+        ProviderCapabilities, ProviderHttpClient, SUPPORTED_PROVIDERS, SecretString, WireFamily,
+    };
+    pub use crate::tools::memory::{
+        MemoryFileContent, MemoryFileEntry, delete_memory_file, list_memory_files,
+        read_memory_file, write_memory_file,
     };
 }

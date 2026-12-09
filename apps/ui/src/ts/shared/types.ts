@@ -330,6 +330,17 @@ export interface ProviderListResult {
   defaults: ProviderListDefaults;
 }
 
+/** Result returned by `provider.model_metadata`. */
+export interface ProviderModelMetadataResult {
+  provider_id: string;
+  model_id: string;
+  context_window: number;
+  max_output_tokens: number;
+  supports_vision: boolean;
+  supports_video: boolean;
+  supports_reasoning: boolean;
+}
+
 /** Result returned by `workspace.branches`. */
 export interface WorkspaceBranchesResult {
   workspace_dir: string;

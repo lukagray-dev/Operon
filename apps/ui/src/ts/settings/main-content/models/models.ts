@@ -24,13 +24,19 @@ import {
   createToggleSwitch,
 } from "../../dom.js";
 import { settingsState } from "../../state.js";
-import { discoverProviderModelsIpc, listProvidersIpc, persistModelsProfileIpc } from "./ipc.js";
+import {
+  discoverProviderModelsIpc,
+  fetchModelMetadataIpc,
+  listProvidersIpc,
+  persistModelsProfileIpc,
+} from "./ipc.js";
 import { SUPPORTED_PROVIDERS, type ProviderMetadata } from "./types.js";
 
 let editingProviderId: string | null = null;
 let discoveredModelsCache: ModelCatalogEntry[] = [];
 let discoveryInFlight = false;
 let modelFilterQuery = "";
+let autoDiscoverTimer: ReturnType<typeof setTimeout> | null = null;
 
 function formatContextWindow(tokens: number): string {
   if (tokens >= 1000000) {
@@ -55,6 +61,10 @@ function getProviderMeta(providerId: string): ProviderMetadata {
 export function resetModelsSubView(): void {
   editingProviderId = null;
   modelFilterQuery = "";
+  if (autoDiscoverTimer) {
+    clearTimeout(autoDiscoverTimer);
+    autoDiscoverTimer = null;
+  }
 }
 
 /** Renders the Models & Providers panel into `container`. */
@@ -380,6 +390,7 @@ function renderProviderSetupView(
     ariaLabel: "API Key",
     onInput: (val) => {
       entry.api_key = val.trim();
+      scheduleAutoDiscovery();
     },
   });
   card.appendChild(
@@ -483,6 +494,7 @@ function renderProviderSetupView(
         profile.defaults.research_provider = providerId;
         profile.defaults.research_model = m.id;
         renderModelEntries();
+        void refreshSelectedModelMetadata("research", m);
       });
 
       const setWorkBtn = document.createElement("button");
@@ -505,6 +517,7 @@ function renderProviderSetupView(
         profile.defaults.work_provider = providerId;
         profile.defaults.work_model = m.id;
         renderModelEntries();
+        void refreshSelectedModelMetadata("work", m);
       });
 
       badges.appendChild(setResBtn);
@@ -566,6 +579,52 @@ function renderProviderSetupView(
       renderModelEntries();
     }
   };
+
+  function scheduleAutoDiscovery(): void {
+    if (autoDiscoverTimer) {
+      clearTimeout(autoDiscoverTimer);
+      autoDiscoverTimer = null;
+    }
+    const rawKey = entry.api_key.trim();
+    if (meta.requiresKey && (rawKey.length < 4 || rawKey.includes("••••"))) {
+      return;
+    }
+    autoDiscoverTimer = setTimeout(() => {
+      autoDiscoverTimer = null;
+      if (editingProviderId === providerId) {
+        void runDiscovery();
+      }
+    }, 400);
+  }
+
+  async function refreshSelectedModelMetadata(
+    mode: "research" | "work",
+    modelEntry: ModelCatalogEntry,
+  ): Promise<void> {
+    try {
+      const metaRes = await fetchModelMetadataIpc(
+        providerId,
+        modelEntry.id,
+        entry.base_url,
+        entry.api_key,
+      );
+      modelEntry.context_window = metaRes.context_window;
+      modelEntry.supports_vision = metaRes.supports_vision;
+      modelEntry.supports_reasoning = metaRes.supports_reasoning;
+      appState.setSelectedModel(mode, {
+        provider: providerId,
+        model: modelEntry.id,
+        modelLabel: modelEntry.label,
+        reasoning: appState.getSelectedModel(mode).reasoning,
+        contextWindowLimit: metaRes.context_window,
+      });
+      if (editingProviderId === providerId) {
+        renderModelEntries();
+      }
+    } catch (err) {
+      console.warn("[ModelsSettings] provider.model_metadata failed:", err);
+    }
+  }
 
   discoverBtn.addEventListener("click", () => {
     void runDiscovery();

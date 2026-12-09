@@ -1,25 +1,40 @@
-//! Desktop child-process bridge to the headless `operon` JSON-RPC 2.0 daemon.
+//! Desktop child-process bridge to the headless async `operon` JSON-RPC 2.0 daemon.
 //!
-//! Spawns `operon --stdio` lazily on first RPC call and communicates over
-//! newline-delimited JSON on `stdin`/`stdout` with zero open local ports.
+//! Spawns `operon --stdio` lazily on first RPC call and multiplexes requests and
+//! unsolicited notifications (`storage.changed`, `session.event`) over `stdin`/`stdout`:
+//! - Concurrent calls are correlated by JSON-RPC `id` via `oneshot` channels.
+//! - Unsolicited notifications without an `id` are emitted immediately to Tauri WebViews
+//!   via `AppHandle::emit("operon:rpc", line)`.
 
+use std::collections::HashMap;
 use std::env;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Mutex;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
-/// Holds the active `operon` child process pipes protected by a mutex so
-/// concurrent Tauri command invocations serialize cleanly line-by-line.
+use operon_bridge::protocol::rpc_id_key;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
+
+/// Maximum time to wait for a single daemon RPC reply before timing out.
+const DAEMON_CALL_TIMEOUT: Duration = Duration::from_secs(120);
+
+type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<String>>>>;
+
+/// Holds the active `operon` child process pipes and its dedicated stdout reader thread.
 pub struct DaemonProcess {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
+    child: Arc<Mutex<Child>>,
+    stdin: Mutex<ChildStdin>,
+    pending: PendingMap,
+    alive: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl DaemonProcess {
-    /// Spawns `operon --stdio` from the resolved executable path.
-    pub fn spawn(binary_path: &Path) -> Result<Self, String> {
+    /// Spawns `operon --stdio` and starts the background stdout reader thread.
+    pub fn spawn(binary_path: &Path, app_handle: Option<AppHandle>) -> Result<Self, String> {
         let mut child = Command::new(binary_path)
             .arg("--stdio")
             .stdin(Stdio::piped())
@@ -42,48 +57,140 @@ impl DaemonProcess {
             .take()
             .ok_or_else(|| "missing stdout pipe on operon daemon".to_string())?;
 
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
+
+        let pending_reader = Arc::clone(&pending);
+        let alive_reader = Arc::clone(&alive);
+
+        std::thread::Builder::new()
+            .name("operon-daemon-stdout".to_string())
+            .spawn(move || {
+                let mut reader = BufReader::new(stdout);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            let trimmed = line.trim();
+                            if trimmed.is_empty() {
+                                continue;
+                            }
+                            route_daemon_line(trimmed, &pending_reader, app_handle.as_ref());
+                        }
+                        Err(_) => break,
+                    }
+                }
+
+                alive_reader.store(false, std::sync::atomic::Ordering::SeqCst);
+                if let Ok(mut guard) = pending_reader.lock() {
+                    guard.clear();
+                }
+            })
+            .map_err(|err| format!("failed to spawn daemon stdout reader thread: {err}"))?;
+
         Ok(Self {
-            child,
-            stdin,
-            stdout: BufReader::new(stdout),
+            child: Arc::new(Mutex::new(child)),
+            stdin: Mutex::new(stdin),
+            pending,
+            alive,
         })
     }
 
-    /// Sends one raw JSON-RPC 2.0 line and reads back the single-line response.
-    pub fn send_line(&mut self, payload: &str) -> Result<String, String> {
-        // Strip embedded newlines to preserve line-delimited JSON-RPC framing.
+    fn is_alive(&self) -> bool {
+        self.alive.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Writes a compact JSON-RPC line to daemon stdin and awaits its correlated reply if `id` is present.
+    pub async fn send_line(
+        &self,
+        payload: &str,
+        id_key: Option<String>,
+    ) -> Result<String, String> {
+        let rx = if let Some(ref key) = id_key {
+            let (tx, rx) = oneshot::channel();
+            let mut guard = self
+                .pending
+                .lock()
+                .map_err(|_| "pending RPC map lock poisoned".to_string())?;
+            guard.insert(key.clone(), tx);
+            Some(rx)
+        } else {
+            None
+        };
+
         let compact = payload.replace(['\r', '\n'], "");
-        self.stdin
-            .write_all(compact.as_bytes())
-            .and_then(|()| self.stdin.write_all(b"\n"))
-            .and_then(|()| self.stdin.flush())
-            .map_err(|err| format!("failed writing to operon daemon stdin: {err}"))?;
-
-        let mut reply = String::new();
-        let read = self
-            .stdout
-            .read_line(&mut reply)
-            .map_err(|err| format!("failed reading from operon daemon stdout: {err}"))?;
-
-        if read == 0 {
-            return Err("operon daemon closed stdout unexpectedly".to_string());
+        {
+            let mut stdin_guard = self
+                .stdin
+                .lock()
+                .map_err(|_| "daemon stdin lock poisoned".to_string())?;
+            if let Err(err) = stdin_guard
+                .write_all(compact.as_bytes())
+                .and_then(|()| stdin_guard.write_all(b"\n"))
+                .and_then(|()| stdin_guard.flush())
+            {
+                if let Some(ref key) = id_key
+                    && let Ok(mut guard) = self.pending.lock()
+                {
+                    guard.remove(key);
+                }
+                return Err(format!("failed writing to operon daemon stdin: {err}"));
+            }
         }
 
-        Ok(reply.trim_end_matches(['\r', '\n']).to_string())
+        let Some(receiver) = rx else {
+            return Ok(String::new());
+        };
+
+        match tokio::time::timeout(DAEMON_CALL_TIMEOUT, receiver).await {
+            Ok(Ok(reply)) => Ok(reply),
+            Ok(Err(_)) => Err("operon daemon closed stdout before replying".to_string()),
+            Err(_) => {
+                if let Some(ref key) = id_key
+                    && let Ok(mut guard) = self.pending.lock()
+                {
+                    guard.remove(key);
+                }
+                Err("operon daemon RPC timed out".to_string())
+            }
+        }
     }
 }
 
 impl Drop for DaemonProcess {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Ok(mut child) = self.child.lock() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
-/// Managed Tauri state wrapping an optional `DaemonProcess`.
+fn route_daemon_line(line: &str, pending: &PendingMap, app_handle: Option<&AppHandle>) {
+    if let Ok(parsed) = serde_json::from_str::<Value>(line)
+        && let Some(id_val) = parsed.get("id")
+        && let Some(key) = rpc_id_key(id_val)
+    {
+        let sender = pending.lock().ok().and_then(|mut map| map.remove(&key));
+        if let Some(tx) = sender {
+            let _ = tx.send(line.to_string());
+            return;
+        }
+    }
+
+    // Unsolicited notifications (`storage.changed`, `session.event`) carry no `id`.
+    if let Some(app) = app_handle {
+        let _ = app.emit("operon:rpc", line.to_string());
+    }
+}
+
+/// Managed Tauri state wrapping the lazily-started [`DaemonProcess`].
 #[derive(Default)]
 pub struct DaemonBridge {
-    process: Mutex<Option<DaemonProcess>>,
+    process: AsyncMutex<Option<Arc<DaemonProcess>>>,
+    app_handle: OnceLock<AppHandle>,
 }
 
 impl DaemonBridge {
@@ -91,6 +198,11 @@ impl DaemonBridge {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Registers the Tauri [`AppHandle`] so unsolicited notifications forward to WebViews.
+    pub fn set_app_handle(&self, app: AppHandle) {
+        let _ = self.app_handle.set(app);
     }
 
     /// Locates the `operon` binary next to the current executable or on `PATH`.
@@ -114,30 +226,41 @@ impl DaemonBridge {
         PathBuf::from(bin_name)
     }
 
-    /// Sends a raw JSON-RPC 2.0 request to the daemon, spawning or restarting it if needed.
-    pub fn call(&self, payload: &str) -> Result<String, String> {
-        let mut guard = self
-            .process
-            .lock()
-            .map_err(|_| "daemon bridge lock poisoned".to_string())?;
-
-        if guard.is_none() {
-            let bin = Self::locate_binary();
-            *guard = Some(DaemonProcess::spawn(&bin)?);
+    async fn get_or_spawn(&self) -> Result<Arc<DaemonProcess>, String> {
+        let mut guard = self.process.lock().await;
+        if let Some(proc_arc) = guard.as_ref()
+            && proc_arc.is_alive()
+        {
+            return Ok(Arc::clone(proc_arc));
         }
 
-        let proc_ref = guard.as_mut().expect("daemon initialized above");
-        match proc_ref.send_line(payload) {
+        let bin = Self::locate_binary();
+        let app_handle = self.app_handle.get().cloned();
+        let spawned = Arc::new(DaemonProcess::spawn(&bin, app_handle)?);
+        *guard = Some(Arc::clone(&spawned));
+        Ok(spawned)
+    }
+
+    /// Sends a raw JSON-RPC 2.0 request to the daemon, correlating the reply by `id`.
+    pub async fn call(&self, payload: &str) -> Result<String, String> {
+        let id_key = serde_json::from_str::<Value>(payload)
+            .ok()
+            .and_then(|v| v.get("id").and_then(rpc_id_key));
+
+        let proc_arc = self.get_or_spawn().await?;
+        match proc_arc.send_line(payload, id_key.clone()).await {
             Ok(reply) => Ok(reply),
             Err(first_err) => {
-                // Drop dead child and retry once before surfacing failure.
-                *guard = None;
-                let bin = Self::locate_binary();
-                let mut restarted = DaemonProcess::spawn(&bin)
+                // If the daemon exited, drop it and retry once cleanly.
+                {
+                    let mut guard = self.process.lock().await;
+                    *guard = None;
+                }
+                let restarted = self
+                    .get_or_spawn()
+                    .await
                     .map_err(|spawn_err| format!("{first_err}; restart failed: {spawn_err}"))?;
-                let reply = restarted.send_line(payload)?;
-                *guard = Some(restarted);
-                Ok(reply)
+                restarted.send_line(payload, id_key).await
             }
         }
     }
@@ -158,8 +281,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn daemon_process_handles_stdio_roundtrip_when_built() {
+    #[tokio::test]
+    async fn daemon_process_handles_concurrent_id_correlated_roundtrip_when_built() {
         let bin_name = if cfg!(windows) {
             "operon.exe"
         } else {
@@ -176,11 +299,26 @@ mod tests {
             return;
         }
 
-        let mut proc = DaemonProcess::spawn(&candidate).expect("spawn operon daemon");
-        let reply = proc
-            .send_line(r#"{"jsonrpc":"2.0","id":1,"method":"test.ping","params":{}}"#)
-            .expect("daemon reply");
-        assert!(reply.contains("\"jsonrpc\":\"2.0\""));
-        assert!(reply.contains("\"id\":1"));
+        let proc_arc = Arc::new(DaemonProcess::spawn(&candidate, None).expect("spawn daemon"));
+        let p1 = Arc::clone(&proc_arc);
+        let p2 = Arc::clone(&proc_arc);
+
+        let (r1, r2) = tokio::join!(
+            p1.send_line(
+                r#"{"jsonrpc":"2.0","id":10,"method":"system.ping","params":{}}"#,
+                Some("n:10".to_string())
+            ),
+            p2.send_line(
+                r#"{"jsonrpc":"2.0","id":20,"method":"test.unknown","params":{}}"#,
+                Some("n:20".to_string())
+            ),
+        );
+
+        let v1: Value = serde_json::from_str(&r1.expect("reply 1")).expect("json 1");
+        let v2: Value = serde_json::from_str(&r2.expect("reply 2")).expect("json 2");
+        assert_eq!(v1["id"], 10);
+        assert_eq!(v1["result"]["ok"], true);
+        assert_eq!(v2["id"], 20);
+        assert_eq!(v2["error"]["code"], -32601);
     }
 }

@@ -1,21 +1,30 @@
-//! Headless `operon` daemon binary.
+//! Headless async `operon` daemon binary.
 //!
-//! Speaks JSON-RPC 2.0 over `stdin`/`stdout` in two framing modes:
+//! Speaks multiplexed JSON-RPC 2.0 over `stdin`/`stdout` in two framing modes:
 //! - Default (`--stdio`): Newline-delimited JSON lines (Desktop & VS Code).
 //! - `--native-messaging`: 4-byte little-endian length-prefixed JSON frames
 //!   required by Chrome / Edge Native Messaging.
+//!
+//! Engineering invariants:
+//! - All diagnostic `tracing` logs write strictly to `stderr` so `stdout` carries
+//!   100% pure JSON-RPC 2.0 frames.
+//! - Each incoming request spawns onto `tokio::spawn` (`JoinSet`) so long-running
+//!   provider discovery or LLM turns never block fast RPCs or `storage.changed` pushes.
 
 use std::env;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io;
 use std::process;
+use std::sync::Arc;
 
 use operon_bridge::RpcRouter;
+use operon_bridge::host::event_pump::spawn_storage_event_pump;
+use operon_bridge::transport::{LineSink, MAX_NATIVE_MSG_BYTES, NativeMessagingSink, RpcSink};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, BufReader};
+use tokio::task::JoinSet;
+use tracing_subscriber::EnvFilter;
 
 /// Daemon version read from Cargo at compile time.
 const DAEMON_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Maximum Chrome Native Messaging payload size (1 MiB per Chromium host spec).
-const MAX_NATIVE_MSG_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FramingMode {
@@ -54,42 +63,61 @@ fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
     Ok(Some(mode))
 }
 
-/// Runs newline-delimited JSON-RPC 2.0 over arbitrary buffered reader & writer.
-fn run_stdio_loop<R: BufRead, W: Write>(
+/// Runs async multiplexed newline-delimited JSON-RPC 2.0 over `reader` and `sink`.
+async fn run_stdio_loop<R>(
     router: &RpcRouter,
-    mut reader: R,
-    mut writer: W,
-) -> io::Result<()> {
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let bytes = reader.read_line(&mut line)?;
-        if bytes == 0 {
-            break;
-        }
+    reader: R,
+    sink: Arc<dyn RpcSink>,
+) -> io::Result<()>
+where
+    R: AsyncBufRead + Unpin,
+{
+    let mut lines = reader.lines();
+    let mut in_flight: JoinSet<()> = JoinSet::new();
+
+    while let Some(line) = lines.next_line().await? {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(reply) = router.handle_json_str(trimmed) {
-            writer.write_all(reply.as_bytes())?;
-            writer.write_all(b"\n")?;
-            writer.flush()?;
+        let payload = trimmed.to_string();
+        let router_cloned = router.clone();
+        let sink_cloned = Arc::clone(&sink);
+        in_flight.spawn(async move {
+            if let Some(reply) = router_cloned.handle_json_str(&payload).await
+                && let Err(err) = sink_cloned.send_frame(&reply).await
+            {
+                tracing::debug!("failed to send stdio reply frame: {err}");
+            }
+        });
+        while in_flight.try_join_next().is_some() {}
+    }
+
+    // Wait for all in-flight RPC tasks to flush their responses before exiting on EOF.
+    while let Some(res) = in_flight.join_next().await {
+        if let Err(err) = res {
+            tracing::warn!("stdio RPC task panicked: {err}");
         }
     }
+
     Ok(())
 }
 
-/// Runs Chrome Native Messaging (4-byte little-endian length prefix + UTF-8 JSON).
-fn run_native_messaging_loop<R: Read, W: Write>(
+/// Runs async Chrome Native Messaging (4-byte LE length prefix + UTF-8 JSON).
+async fn run_native_messaging_loop<R>(
     router: &RpcRouter,
     mut reader: R,
-    mut writer: W,
-) -> io::Result<()> {
+    sink: Arc<dyn RpcSink>,
+) -> io::Result<()>
+where
+    R: AsyncRead + Unpin,
+{
     let mut len_buf = [0_u8; 4];
+    let mut in_flight: JoinSet<()> = JoinSet::new();
+
     loop {
-        match reader.read_exact(&mut len_buf) {
-            Ok(()) => {}
+        match reader.read_exact(&mut len_buf).await {
+            Ok(_) => {}
             Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => break,
             Err(err) => return Err(err),
         }
@@ -103,25 +131,84 @@ fn run_native_messaging_loop<R: Read, W: Write>(
         }
 
         let mut payload = vec![0_u8; payload_len];
-        reader.read_exact(&mut payload)?;
+        reader.read_exact(&mut payload).await?;
 
         let text = String::from_utf8(payload)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
 
-        if let Some(reply) = router.handle_json_str(&text) {
-            let reply_bytes = reply.as_bytes();
-            let reply_len = u32::try_from(reply_bytes.len()).map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "response exceeds 4 GiB")
-            })?;
-            writer.write_all(&reply_len.to_le_bytes())?;
-            writer.write_all(reply_bytes)?;
-            writer.flush()?;
+        let router_cloned = router.clone();
+        let sink_cloned = Arc::clone(&sink);
+        in_flight.spawn(async move {
+            if let Some(reply) = router_cloned.handle_json_str(&text).await
+                && let Err(err) = sink_cloned.send_frame(&reply).await
+            {
+                tracing::debug!("failed to send native-messaging reply frame: {err}");
+            }
+        });
+        while in_flight.try_join_next().is_some() {}
+    }
+
+    while let Some(res) = in_flight.join_next().await {
+        if let Err(err) = res {
+            tracing::warn!("native-messaging RPC task panicked: {err}");
         }
     }
+
     Ok(())
 }
 
-fn main() {
+fn init_stderr_tracing() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(io::stderr)
+        .with_ansi(false)
+        .try_init();
+}
+
+async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
+    mode: FramingMode,
+    router: RpcRouter,
+    stdout: W,
+) -> io::Result<()> {
+    let sink: Arc<dyn RpcSink> = match mode {
+        FramingMode::StdioLines => Arc::new(LineSink::new(stdout)),
+        FramingMode::NativeMessaging => Arc::new(NativeMessagingSink::new(stdout)),
+    };
+
+    // Start the debounced `~/.operon/` watcher so edits from sibling surfaces push immediately.
+    let (_watcher_guard, pump_handle) = match router.state().start_watcher() {
+        Ok((watcher, rx)) => (
+            Some(watcher),
+            Some(spawn_storage_event_pump(rx, Arc::clone(&sink))),
+        ),
+        Err(err) => {
+            tracing::warn!("filesystem watcher unavailable: {err}");
+            (None, None)
+        }
+    };
+
+    let stdin = tokio::io::stdin();
+    let result = match mode {
+        FramingMode::StdioLines => {
+            run_stdio_loop(&router, BufReader::new(stdin), Arc::clone(&sink)).await
+        }
+        FramingMode::NativeMessaging => {
+            run_native_messaging_loop(&router, stdin, Arc::clone(&sink)).await
+        }
+    };
+
+    if let Some(handle) = pump_handle {
+        handle.abort();
+    }
+
+    result
+}
+
+#[tokio::main]
+async fn main() {
+    init_stderr_tracing();
+
     let args: Vec<String> = env::args().skip(1).collect();
     let mode = match parse_args(&args) {
         Ok(Some(mode)) => mode,
@@ -132,20 +219,15 @@ fn main() {
         }
     };
 
-    let router = RpcRouter::new();
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-
-    let result = match mode {
-        FramingMode::StdioLines => {
-            run_stdio_loop(&router, BufReader::new(stdin.lock()), stdout.lock())
-        }
-        FramingMode::NativeMessaging => {
-            run_native_messaging_loop(&router, stdin.lock(), stdout.lock())
+    let router = match RpcRouter::with_default_paths() {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("failed to initialize operon engine state: {err}");
+            process::exit(1);
         }
     };
 
-    if let Err(err) = result {
+    if let Err(err) = run_daemon(mode, router, tokio::io::stdout()).await {
         eprintln!("operon daemon exited with I/O error: {err}");
         process::exit(1);
     }
@@ -154,44 +236,91 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use operon_rs::config::OperonPaths;
+    use std::fs;
     use std::io::Cursor;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use tokio::sync::Mutex;
+    use ulid::Ulid;
 
-    #[test]
-    fn stdio_loop_frames_json_lines_cleanly() {
-        let router = RpcRouter::new();
-        let input = r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{}}"#;
-        let mut output = Vec::new();
-        run_stdio_loop(
-            &router,
-            Cursor::new(format!("{input}\n").as_bytes()),
-            &mut output,
-        )
-        .expect("stdio loop succeeds");
-
-        let text = String::from_utf8(output).expect("utf8");
-        assert_eq!(text.lines().count(), 1);
-        assert!(text.contains("\"jsonrpc\":\"2.0\""));
+    struct TempRoot(PathBuf);
+    impl TempRoot {
+        fn new(label: &str) -> Self {
+            Self(std::env::temp_dir().join(format!("operon-bin-{label}-{}", Ulid::new())))
+        }
+    }
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
-    #[test]
-    fn native_messaging_loop_handles_4_byte_le_framing() {
-        let router = RpcRouter::new();
-        let msg = br#"{"jsonrpc":"2.0","id":7,"method":"ping","params":{}}"#;
+    #[tokio::test]
+    async fn stdio_loop_frames_json_lines_cleanly() {
+        let tmp = TempRoot::new("stdio");
+        let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).expect("router");
+        let input = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"settings.get","params":{}}"#,
+        ]
+        .join("\n")
+            + "\n";
+
+        let shared_buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let (writer, mut reader) = tokio::io::duplex(64 * 1024);
+        let sink: Arc<dyn RpcSink> = Arc::new(LineSink::new(writer));
+
+        let buf_copy = Arc::clone(&shared_buf);
+        let drain = tokio::spawn(async move {
+            let mut tmp_vec = Vec::new();
+            let _ = reader.read_to_end(&mut tmp_vec).await;
+            *buf_copy.lock().await = tmp_vec;
+        });
+
+        run_stdio_loop(&router, Cursor::new(input.into_bytes()), sink)
+            .await
+            .expect("stdio loop succeeds");
+        drain.await.expect("drain");
+
+        let bytes = shared_buf.lock().await;
+        let text = String::from_utf8(bytes.clone()).expect("utf8");
+        assert_eq!(text.lines().count(), 2);
+        assert!(text.contains("\"jsonrpc\":\"2.0\""));
+        assert!(text.contains("\"ok\":true"));
+    }
+
+    #[tokio::test]
+    async fn native_messaging_loop_handles_4_byte_le_framing() {
+        let tmp = TempRoot::new("native");
+        let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).expect("router");
+        let msg = br#"{"jsonrpc":"2.0","id":7,"method":"system.ping","params":{}}"#;
         let len_prefix = (msg.len() as u32).to_le_bytes();
 
         let mut framed_input = Vec::new();
         framed_input.extend_from_slice(&len_prefix);
         framed_input.extend_from_slice(msg);
 
-        let mut framed_output = Vec::new();
-        run_native_messaging_loop(&router, Cursor::new(framed_input), &mut framed_output)
+        let (writer, mut reader) = tokio::io::duplex(64 * 1024);
+        let sink: Arc<dyn RpcSink> = Arc::new(NativeMessagingSink::new(writer));
+
+        let read_task = tokio::spawn(async move {
+            let mut out = Vec::new();
+            let _ = reader.read_to_end(&mut out).await;
+            out
+        });
+
+        run_native_messaging_loop(&router, Cursor::new(framed_input), sink)
+            .await
             .expect("native messaging succeeds");
 
+        let framed_output = read_task.await.expect("read task");
         assert!(framed_output.len() > 4);
         let out_len = u32::from_le_bytes(framed_output[0..4].try_into().unwrap()) as usize;
         assert_eq!(out_len, framed_output.len() - 4);
         let json_str = std::str::from_utf8(&framed_output[4..]).expect("utf8");
         assert!(json_str.contains("\"id\":7"));
+        assert!(json_str.contains("\"ok\":true"));
     }
 
     #[test]

@@ -2,11 +2,89 @@
  * Chrome / Edge MV3 background service worker for Operon.
  *
  * - Opens the Operon Side Panel when the user clicks the toolbar action icon.
- * - Forwards `operon.rpc` messages from `ui/index.html` to the native `operon`
- *   daemon (`dev.operon.host`) via Chrome Native Messaging.
+ * - Maintains a persistent `chrome.runtime.connectNative("dev.operon.host")` port
+ *   to `operon --native-messaging`, correlating JSON-RPC 2.0 replies by `id` and
+ *   broadcasting unsolicited `storage.changed` / `session.event` notifications to
+ *   all open Side Panel and Settings extension pages.
+ * - Intercepts `shell.open_settings` and `shell.open_external` cleanly.
  */
 
 const NATIVE_HOST_NAME = "dev.operon.host";
+
+/** @type {chrome.runtime.Port | null} */
+let nativePort = null;
+
+/** @type {Map<string, (resp: { ok: boolean; payload?: string; error?: string }) => void>} */
+const pendingRequests = new Map();
+
+function toIdKey(id) {
+  if (typeof id === "number" && Number.isFinite(id)) {
+    return `n:${id}`;
+  }
+  if (typeof id === "string" && id.length > 0) {
+    return `s:${id}`;
+  }
+  return null;
+}
+
+function rejectAllPending(reason) {
+  for (const [key, respond] of pendingRequests.entries()) {
+    pendingRequests.delete(key);
+    respond({ ok: false, error: reason });
+  }
+}
+
+/**
+ * Lazily connects to `dev.operon.host` via persistent Native Messaging so streaming
+ * notifications (`session.event`, `storage.changed`) and concurrent RPCs flow freely.
+ */
+function ensureNativePort() {
+  if (nativePort) {
+    return nativePort;
+  }
+
+  const port = chrome.runtime.connectNative(NATIVE_HOST_NAME);
+
+  port.onMessage.addListener((msg) => {
+    if (!msg || typeof msg !== "object") {
+      return;
+    }
+
+    const key = toIdKey(msg.id);
+    if (key && pendingRequests.has(key)) {
+      const respond = pendingRequests.get(key);
+      pendingRequests.delete(key);
+      respond({
+        ok: true,
+        payload: JSON.stringify(msg),
+      });
+      return;
+    }
+
+    // Unsolicited JSON-RPC 2.0 notification (`storage.changed`, `session.event`, etc.).
+    if (!key && typeof msg.method === "string") {
+      chrome.runtime
+        .sendMessage({
+          type: "operon.rpc.notification",
+          payload: JSON.stringify(msg),
+        })
+        .catch(() => {
+          // Ignore when no Side Panel or Settings tab is currently listening.
+        });
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    const errMsg = chrome.runtime.lastError
+      ? `${chrome.runtime.lastError.message} (Run scripts/register-chrome-host.mjs with your extension ID)`
+      : "Native messaging host disconnected";
+    nativePort = null;
+    rejectAllPending(errMsg);
+  });
+
+  nativePort = port;
+  return port;
+}
 
 // Open the side panel immediately on toolbar click.
 chrome.sidePanel
@@ -51,24 +129,55 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
-  // Chrome automatically encodes/decodes the 4-byte LE Native Messaging frame
-  // when passing JSON objects to `sendNativeMessage`.
-  chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, parsedRequest, (reply) => {
-    const lastError = chrome.runtime.lastError;
-    if (lastError) {
+  // Open validated HTTPS links directly in a new Chrome tab.
+  if (parsedRequest && parsedRequest.method === "shell.open_external") {
+    const rawUrl =
+      parsedRequest.params && typeof parsedRequest.params.url === "string"
+        ? parsedRequest.params.url.trim()
+        : "";
+    if (!rawUrl.startsWith("https://") || rawUrl.length <= "https://".length) {
       sendResponse({
-        ok: false,
-        error: `${lastError.message} (Run scripts/register-chrome-host.mjs with your extension ID)`,
+        ok: true,
+        payload: JSON.stringify({
+          jsonrpc: "2.0",
+          id: parsedRequest.id ?? null,
+          error: { code: -32602, message: "only https:// URLs are permitted" },
+        }),
       });
-      return;
+      return false;
     }
-
-    sendResponse({
-      ok: true,
-      payload: JSON.stringify(reply),
+    chrome.tabs.create({ url: rawUrl }, () => {
+      sendResponse({
+        ok: true,
+        payload: JSON.stringify({
+          jsonrpc: "2.0",
+          id: parsedRequest.id ?? null,
+          result: { ok: true },
+        }),
+      });
     });
-  });
+    return true;
+  }
 
-  // Keep the message channel open until `sendNativeMessage` invokes its callback.
-  return true;
+  const key = toIdKey(parsedRequest?.id);
+  try {
+    const port = ensureNativePort();
+    if (key) {
+      pendingRequests.set(key, sendResponse);
+      port.postMessage(parsedRequest);
+      return true;
+    }
+    port.postMessage(parsedRequest);
+    sendResponse({ ok: true, payload: "" });
+    return false;
+  } catch (err) {
+    if (key) {
+      pendingRequests.delete(key);
+    }
+    sendResponse({
+      ok: false,
+      error: `${err instanceof Error ? err.message : String(err)} (Run scripts/register-chrome-host.mjs with your extension ID)`,
+    });
+    return false;
+  }
 });

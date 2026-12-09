@@ -29,6 +29,7 @@ import {
   cancelSessionTurnIpc,
   checkoutWorkspaceBranchIpc,
   createSessionIpc,
+  fetchModelMetadataIpc,
   getSessionContextIpc,
   listProvidersIpc,
   listWorkspaceBranchesIpc,
@@ -539,6 +540,24 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
         localState.contextWindowLimit = contextWindowLimit;
       }
       renderInputPanel();
+
+      // Refresh live provider metadata (falling back to models.json on backend if omitted).
+      void fetchModelMetadataIpc(providerId, modelId)
+        .then((meta) => {
+          const latest = appState.getSelectedModel(mode);
+          if (latest.provider !== providerId || latest.model !== modelId) {
+            return;
+          }
+          appState.setSelectedModel(mode, {
+            ...latest,
+            contextWindowLimit: meta.context_window,
+          });
+          if (localState.usedInputTokens === 0) {
+            localState.contextWindowLimit = meta.context_window;
+            renderInputPanel();
+          }
+        })
+        .catch(() => {});
     },
     onSelectReasoning: (effort: ReasoningEffort) => {
       const mode = appState.getActiveMode();
@@ -693,6 +712,9 @@ function setupRpcListeners(): void {
   });
 
   rpc.onNotification<StorageChangedNotification>("storage.changed", (payload) => {
+    if (payload.scopes.includes("config")) {
+      void loadProviderCatalog();
+    }
     if (payload.scopes.includes("session") || payload.scopes.includes("index")) {
       const activeId = appState.getActiveSessionId();
       if (activeId) {

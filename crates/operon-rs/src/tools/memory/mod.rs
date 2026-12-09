@@ -10,3 +10,9 @@ pub mod memory_list;
 pub mod memory_read;
 pub mod memory_search;
 pub mod memory_write;
+
+pub use guard::{
+    MemoryFileContent, MemoryFileEntry, delete_memory_file, is_protected_memory_file,
+    list_memory_files, read_memory_file, resolve_memory_path, validate_memory_filename,
+    write_memory_file,
+};

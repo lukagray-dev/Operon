@@ -271,13 +271,20 @@ mod tests {
         atomic_write_str(&paths.workspace_dir().join("ignored.txt"), "local only")
             .expect("write workspace file");
 
-        let ev = tokio::time::timeout(Duration::from_secs(3), rx.recv())
-            .await
-            .expect("timed out waiting for storage.changed")
-            .expect("channel closed");
-
-        assert!(ev.scopes.contains(&StorageScope::Memory));
-        assert!(!ev.paths.iter().any(|p| p.contains("workspace/")));
-        assert!(!ev.paths.iter().any(|p| p.contains(".tmp-")));
+        let mut saw_memory = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        while tokio::time::Instant::now() < deadline {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let Ok(Some(ev)) = tokio::time::timeout(remaining, rx.recv()).await else {
+                break;
+            };
+            assert!(!ev.paths.iter().any(|p| p.contains("workspace/")));
+            assert!(!ev.paths.iter().any(|p| p.contains(".tmp-")));
+            if ev.scopes.contains(&StorageScope::Memory) {
+                saw_memory = true;
+                break;
+            }
+        }
+        assert!(saw_memory, "expected StorageScope::Memory watcher event");
     }
 }

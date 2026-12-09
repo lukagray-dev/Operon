@@ -8,6 +8,7 @@
 import { getRpc } from "../../shared/rpc.js";
 import type {
   ProviderListResult,
+  ProviderModelMetadataResult,
   RpcOkResult,
   SessionBundle,
   SessionGetResult,
@@ -22,6 +23,17 @@ export { createSessionIpc, moveSessionIpc } from "../../left-sidebar/ipc.js";
 /** Fetches configured LLM providers, available models, and mode defaults. */
 export async function listProvidersIpc(): Promise<ProviderListResult> {
   return getRpc().call<ProviderListResult>("provider.list");
+}
+
+/** Fetches live per-model metadata (e.g., `context_window`) when selecting a model. */
+export async function fetchModelMetadataIpc(
+  providerId: string,
+  modelId: string,
+): Promise<ProviderModelMetadataResult> {
+  return getRpc().call<ProviderModelMetadataResult>("provider.model_metadata", {
+    provider_id: providerId,
+    model_id: modelId,
+  });
 }
 
 /** Loads a session bundle to inspect its active context window token counts. */

@@ -1,6 +1,10 @@
 /**
  * Child-process stdio bridge connecting the VS Code extension host to `operon --stdio`.
  *
+ * Correlates concurrent JSON-RPC 2.0 replies by `id` (zero FIFO assumption) and
+ * broadcasts unsolicited notifications (`storage.changed`, `session.event`) to
+ * subscribed Webviews.
+ *
  * Kept free of `vscode` API imports so it can be unit- and integration-tested
  * directly under Node against the compiled Rust daemon binary.
  */
@@ -9,9 +13,22 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-interface QueuedRequest {
+interface PendingRequest {
   resolve: (reply: string) => void;
   reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const DEFAULT_CALL_TIMEOUT_MS = 120_000;
+
+function toIdKey(id: unknown): string | null {
+  if (typeof id === "number" && Number.isFinite(id)) {
+    return `n:${id}`;
+  }
+  if (typeof id === "string" && id.length > 0) {
+    return `s:${id}`;
+  }
+  return null;
 }
 
 /**
@@ -42,15 +59,50 @@ export function resolveDaemonBinary(extensionRoot: string, explicitPath?: string
   return binName;
 }
 
-/** Manages a single `operon --stdio` child process with FIFO line correlation. */
+/** Manages a single `operon --stdio` child process with ID-correlated multiplexing. */
 export class DaemonClient {
   private readonly binaryPath: string;
   private child: ChildProcessWithoutNullStreams | null = null;
   private stdoutBuffer = "";
-  private readonly queue: QueuedRequest[] = [];
+  private readonly pending = new Map<string, PendingRequest>();
+  private readonly notificationListeners = new Set<(rawNotification: string) => void>();
 
   constructor(binaryPath: string) {
     this.binaryPath = binaryPath;
+  }
+
+  /** Subscribes to unsolicited JSON-RPC 2.0 notifications emitted by `operon`. */
+  onNotification(listener: (rawNotification: string) => void): () => void {
+    this.notificationListeners.add(listener);
+    return () => {
+      this.notificationListeners.delete(listener);
+    };
+  }
+
+  private handleStdoutLine(line: string): void {
+    let parsed: { id?: unknown } | null = null;
+    try {
+      parsed = JSON.parse(line) as { id?: unknown };
+    } catch {
+      return;
+    }
+
+    const key = parsed ? toIdKey(parsed.id) : null;
+    if (key && this.pending.has(key)) {
+      const entry = this.pending.get(key);
+      this.pending.delete(key);
+      if (entry) {
+        clearTimeout(entry.timer);
+        entry.resolve(line);
+      }
+      return;
+    }
+
+    if (!key) {
+      for (const listener of this.notificationListeners) {
+        listener(line);
+      }
+    }
   }
 
   /** Lazily spawns `operon --stdio` and wires line-buffered stdout framing. */
@@ -71,17 +123,17 @@ export class DaemonClient {
         const line = this.stdoutBuffer.slice(0, newlineIdx).trim();
         this.stdoutBuffer = this.stdoutBuffer.slice(newlineIdx + 1);
         if (line.length > 0) {
-          const next = this.queue.shift();
-          next?.resolve(line);
+          this.handleStdoutLine(line);
         }
         newlineIdx = this.stdoutBuffer.indexOf("\n");
       }
     });
 
     const failPending = (reason: string): void => {
-      while (this.queue.length > 0) {
-        const item = this.queue.shift();
-        item?.reject(new Error(reason));
+      for (const [key, item] of this.pending.entries()) {
+        clearTimeout(item.timer);
+        this.pending.delete(key);
+        item.reject(new Error(reason));
       }
       this.child = null;
       this.stdoutBuffer = "";
@@ -99,18 +151,50 @@ export class DaemonClient {
     return proc;
   }
 
-  /** Sends one raw JSON-RPC 2.0 request line and resolves with the reply line. */
+  /** Sends one raw JSON-RPC 2.0 request line and resolves with its ID-correlated reply line. */
   sendRaw(payload: string): Promise<string> {
     const proc = this.ensureStarted();
     const compact = payload.replace(/[\r\n]/g, "");
 
+    let idKey: string | null = null;
+    try {
+      const parsed = JSON.parse(compact) as { id?: unknown };
+      idKey = toIdKey(parsed.id);
+    } catch {
+      // Malformed JSON still goes to daemon, which replies with `id: null` parse error.
+    }
+
+    if (!idKey) {
+      return new Promise<string>((resolvePromise, rejectPromise) => {
+        proc.stdin.write(`${compact}\n`, "utf8", (err) => {
+          if (err) {
+            rejectPromise(err);
+          } else {
+            resolvePromise("");
+          }
+        });
+      });
+    }
+
+    const correlationKey = idKey;
     return new Promise<string>((resolvePromise, rejectPromise) => {
-      this.queue.push({ resolve: resolvePromise, reject: rejectPromise });
+      const timer = setTimeout(() => {
+        this.pending.delete(correlationKey);
+        rejectPromise(new Error(`operon daemon RPC timed out (${correlationKey})`));
+      }, DEFAULT_CALL_TIMEOUT_MS);
+
+      this.pending.set(correlationKey, {
+        resolve: resolvePromise,
+        reject: rejectPromise,
+        timer,
+      });
+
       proc.stdin.write(`${compact}\n`, "utf8", (err) => {
         if (err) {
-          const idx = this.queue.findIndex((q) => q.resolve === resolvePromise);
-          if (idx !== -1) {
-            this.queue.splice(idx, 1);
+          const entry = this.pending.get(correlationKey);
+          if (entry) {
+            clearTimeout(entry.timer);
+            this.pending.delete(correlationKey);
           }
           rejectPromise(err);
         }
@@ -120,6 +204,11 @@ export class DaemonClient {
 
   /** Terminates the child daemon cleanly when the VS Code extension deactivates. */
   dispose(): void {
+    for (const [key, item] of this.pending.entries()) {
+      clearTimeout(item.timer);
+      this.pending.delete(key);
+      item.reject(new Error("DaemonClient disposed"));
+    }
     if (this.child && !this.child.killed) {
       this.child.kill();
     }

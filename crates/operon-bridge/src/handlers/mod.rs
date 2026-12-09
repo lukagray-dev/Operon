@@ -1,8 +1,8 @@
 //! Thin JSON-RPC 2.0 method handlers bridging frontend requests to `operon-rs`.
 //!
 //! What this module does:
-//! - Routes dot-namespaced methods (`system.*`, `session.*`, `approval.*`,
-//!   `settings.*`, `provider.*`, `sync.*`, `remote.*`, `browser.result`).
+//! - Routes dot-namespaced methods (`system.*`, `settings.*`, `provider.*`, and upcoming
+//!   `session.*`, `approval.*`, `sync.*`, `remote.*`).
 //! - Deserializes typed request params, invokes `operon-rs`, and maps `OperonError`
 //!   into structured JSON-RPC errors without embedding domain or storage logic here.
 //!
@@ -15,3 +15,57 @@ pub mod provider;
 pub mod session;
 pub mod settings;
 pub mod sync;
+
+use serde_json::{Value, json};
+
+use crate::BridgeState;
+use crate::protocol::{ERR_METHOD_NOT_FOUND, RpcError};
+
+/// Dispatches a validated JSON-RPC 2.0 method invocation to the owning handler module.
+pub async fn dispatch_method(
+    state: &BridgeState,
+    method: &str,
+    params: Value,
+) -> Result<Value, RpcError> {
+    match method {
+        "system.ping" => Ok(json!({
+            "ok": true,
+            "version": env!("CARGO_PKG_VERSION"),
+        })),
+
+        "system.info" => {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let capabilities = json!({
+                "has_shell": false,
+                "has_browser": false,
+                "has_connectors": false,
+                "has_remote": true,
+            });
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            let capabilities = json!({
+                "has_shell": true,
+                "has_browser": true,
+                "has_connectors": true,
+                "has_remote": true,
+            });
+
+            Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "os": std::env::consts::OS,
+                "operon_home": state.config.paths().root().display().to_string(),
+                "capabilities": capabilities,
+            }))
+        }
+
+        m if m.starts_with("settings.") || m == "mcp.test" => {
+            settings::handle(state, m, params).await
+        }
+
+        m if m.starts_with("provider.") => provider::handle(state, m, params).await,
+
+        _ => Err(RpcError::new(
+            ERR_METHOD_NOT_FOUND,
+            format!("method not found: {method}"),
+        )),
+    }
+}

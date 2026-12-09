@@ -34,9 +34,11 @@ test("operon --stdio frames multiple JSON-RPC 2.0 requests cleanly", (t) => {
   assert.equal(proc.status, 0, proc.stderr);
   const lines = proc.stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line));
   assert.equal(lines.length, 2);
-  assert.equal(lines[0].jsonrpc, "2.0");
-  assert.equal(lines[0].id, 1);
-  assert.equal(lines[1].id, 2);
+  const byId = new Map(lines.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get(1)?.jsonrpc, "2.0");
+  assert.equal(byId.get(1)?.error?.code, -32601);
+  assert.equal(byId.get(2)?.jsonrpc, "2.0");
+  assert.equal(byId.get(2)?.error?.code, -32601);
 });
 
 test("operon --native-messaging handles 4-byte LE length-prefixed Chrome frames", (t) => {
