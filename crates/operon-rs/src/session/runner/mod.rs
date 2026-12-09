@@ -386,4 +386,183 @@ mod tests {
             .iter()
             .any(|m| m.kind == crate::context::types::MessageKind::Compaction));
     }
+
+    async fn spawn_sequential_mock_sse_server(responses: Vec<&'static str>) -> String {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let counter = std::sync::Arc::new(AtomicUsize::new(0));
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let idx = counter.fetch_add(1, Ordering::SeqCst);
+                let body = responses
+                    .get(idx)
+                    .copied()
+                    .or_else(|| responses.last().copied())
+                    .unwrap_or("data: [DONE]\n\n");
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut tmp = [0_u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0_usize;
+                    loop {
+                        let n = sock.read(&mut tmp).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&tmp[..n]);
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            let hend = pos + 4;
+                            header_end = Some(hend);
+                            let head_str = String::from_utf8_lossy(&raw[..hend]);
+                            for line in head_str.lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_len
+                        {
+                            break;
+                        }
+                    }
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}/v1")
+    }
+
+    #[tokio::test]
+    async fn research_turn_suspends_on_ask_question_resumes_and_validates_citations() {
+        let env = TempRunnerEnv::new("research-ask");
+        // 1st LLM response calls `ask_question`; 2nd calls `web_fetch` on blocked SSRF URL
+        // to test 3-part error recovery in the loop; 3rd outputs final Markdown with `[[1]]` + `[[99]]`.
+        let base_url = spawn_sequential_mock_sse_server(vec![
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Need scope clarification.\"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_ask_1\",\"type\":\"function\",\"function\":{\"name\":\"ask_question\",\"arguments\":\"{\\\"question\\\":\\\"Which target?\\\",\\\"options\\\":[\\\"Desktop\\\",\\\"Mobile\\\"]}\"}}]}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":300,\"completion_tokens\":20}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_fetch_1\",\"type\":\"function\",\"function\":{\"name\":\"web_fetch\",\"arguments\":\"{\\\"url\\\":\\\"http://127.0.0.1:8080/secret\\\"}\"}}]}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":450,\"completion_tokens\":25}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Confirmed Mobile target [[1]] and ignored bogus [[99]].\"}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":600,\"completion_tokens\":30}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+        ])
+        .await;
+
+        let mut profile = env.store.config().load_profile_raw().await.unwrap();
+        let entry = profile.providers.get_mut("openai").unwrap();
+        entry.api_key = SecretString::new("sk-test-local");
+        entry.base_url = base_url;
+        entry.enabled = true;
+        profile.defaults.research_provider = "openai".into();
+        profile.defaults.research_model = "gpt-4o".into();
+        env.store.config().save_profile(profile).await.unwrap();
+
+        let created = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Research,
+                host: Some(HostKind::Mobile),
+                workspace_dir: None,
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+
+        // Seed source [1] so we can verify valid `[[1]]` persists while hallucinated `[[99]]` is stripped.
+        let mut seeded = env.store.load_bundle(&created.id).await.unwrap();
+        assert_eq!(
+            seeded
+                .initial_snapshot
+                .as_ref()
+                .unwrap()
+                .loaded_tools
+                .len(),
+            3
+        );
+        seeded.sources = Some(vec![crate::context::types::SourceEntry {
+            index: 1,
+            title: "Mobile Guide".into(),
+            url: "https://example.org/mobile".into(),
+            domain: Some("example.org".into()),
+            snippet: Some("Mobile architecture".into()),
+            favicon_url: Some("https://example.org/favicon.ico".into()),
+            fetched_full_text: Some(true),
+        }]);
+        env.store.save_bundle_and_sync_index(&seeded).await.unwrap();
+
+        let runner = SessionRunner::new(env.store.clone(), ProviderHttpClient::new());
+        let (mut ev_rx, cmd_tx, handle) = runner.spawn_turn(TurnRequest {
+            session_id: created.id.clone(),
+            text: "Compare mobile options".into(),
+            attachments: vec![],
+            provider: Some("openai".into()),
+            model: Some("gpt-4o".into()),
+            reasoning_effort: Some(ReasoningEffort::Medium),
+            auto_approve: Some(false),
+        });
+
+        let mut events = Vec::new();
+        while let Some(ev) = ev_rx.recv().await {
+            if let SessionEvent::AskQuestion {
+                ref request_id,
+                ref options,
+                ..
+            } = ev
+            {
+                assert_eq!(options, &vec!["Desktop".to_string(), "Mobile".to_string()]);
+                cmd_tx
+                    .send(SessionCommand::AskResponse {
+                        request_id: request_id.clone(),
+                        answer: "Mobile".into(),
+                    })
+                    .await
+                    .unwrap();
+            }
+            events.push(ev);
+        }
+        handle.await.unwrap();
+
+        // `ask_question` must NOT emit ToolCallStart (it renders as an AskCard instead).
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            SessionEvent::ToolCallStart { name, .. } if name == "ask_question"
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            SessionEvent::ToolCallResult { name, is_error: true, .. } if name == "web_fetch"
+        )));
+        assert!(events.iter().any(|e| matches!(e, SessionEvent::Done)));
+
+        let reloaded = env.store.load_bundle(&created.id).await.unwrap();
+        let last = reloaded.messages.last().unwrap();
+        assert_eq!(last.cited_source_indices, Some(vec![1]));
+        match &last.content[0] {
+            crate::context::types::ContentBlock::Text { text } => {
+                assert!(text.contains("[[1]]"));
+                assert!(!text.contains("[[99]]"));
+            }
+            other => panic!("expected final text block, got {other:?}"),
+        }
+    }
 }

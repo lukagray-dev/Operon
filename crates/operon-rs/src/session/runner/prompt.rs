@@ -20,6 +20,7 @@ use crate::config::OperonPaths;
 use crate::config::schema::{PermissionsConfig, SessionMode};
 use crate::context::sanitizer::timestamp::format_local_date_time;
 use crate::context::types::InitialSnapshot;
+use crate::tools::dispatcher::build_loaded_tools_for_session;
 
 const WORK_MASTER_INSTRUCTIONS: &str = "\
 === MASTER INSTRUCTIONS ===
@@ -123,8 +124,7 @@ pub fn build_initial_snapshot(
         soul_md_present,
         agents_md_path,
         system_prompt: sections.join("\n\n"),
-        // Phase 3 keeps `loaded_tools` empty; Phases 4 & 5 populate `web_*` and `fs_*` tools.
-        loaded_tools: Vec::new(),
+        loaded_tools: build_loaded_tools_for_session(mode, permissions),
     }
 }
 

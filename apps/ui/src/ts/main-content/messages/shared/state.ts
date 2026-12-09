@@ -57,6 +57,21 @@ function getOrAppendWorkGroup(blocks: AssistantTurnBlock[]): {
   return { index: blocks.length - 1, data: wg };
 }
 
+function extractAskAnswerDisplay(rawContent: string | undefined): string | undefined {
+  if (!rawContent) return undefined;
+  const trimmed = rawContent.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("=== User Answer ===")) {
+    const selectedLine = trimmed
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("Selected:"));
+    if (selectedLine) {
+      return selectedLine.slice("Selected:".length).trim();
+    }
+  }
+  return trimmed;
+}
+
 function parseToolResultMap(
   messages: SessionMessage[],
 ): Map<string, { content: string; is_error: boolean; duration_ms?: number }> {
@@ -202,6 +217,7 @@ export function mapSessionBundleToUiItems(bundle: SessionBundle): UiConversation
         if (block.type === "tool_use") {
           if (block.name === "ask_question") {
             const paired = resultMap.get(block.id);
+            const displayAnswer = extractAskAnswerDisplay(paired?.content);
             const rawOpts = Array.isArray(block.input.options)
               ? (block.input.options as unknown[]).map((v) => String(v))
               : [];
@@ -211,8 +227,8 @@ export function mapSessionBundleToUiItems(bundle: SessionBundle): UiConversation
                 request_id: block.id,
                 question: String(block.input.question ?? "Clarification requested"),
                 options: rawOpts,
-                answer: paired?.content,
-                is_answered: Boolean(paired && paired.content.trim().length > 0),
+                answer: displayAnswer,
+                is_answered: Boolean(displayAnswer && displayAnswer.length > 0),
                 subagent_session_id: block.subagent_session_id ?? null,
               },
             });

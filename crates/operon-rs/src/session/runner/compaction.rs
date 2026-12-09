@@ -25,6 +25,7 @@ use crate::error::{OperonError, Result};
 use crate::events::{SessionCommand, SessionEvent};
 use crate::providers::{ApiCredentials, ModelConfig, ProviderHttpClient};
 use crate::session::store::SessionStore;
+use crate::tools::dispatcher::ReadLedger;
 
 use super::http::{StreamOutcome, stream_chat_request};
 
@@ -45,13 +46,23 @@ pub struct CompactionRunContext<'a> {
 }
 
 /// Checks if `bundle` needs compaction before dispatching the latest user turn,
-/// running compaction transparently if triggered.
+/// running compaction transparently if triggered and clearing `read_ledger` if provided.
 ///
 /// Returns `Ok(true)` if cancelled mid-compaction, `Ok(false)` otherwise.
 pub async fn maybe_compact_before_turn(
     ctx: &CompactionRunContext<'_>,
     bundle: &mut SessionBundle,
     cmd_rx: &mut mpsc::Receiver<SessionCommand>,
+) -> Result<bool> {
+    maybe_compact_before_turn_with_ledger(ctx, bundle, cmd_rx, None).await
+}
+
+/// Variant of [`maybe_compact_before_turn`] that also resets `read_ledger` upon compaction.
+pub async fn maybe_compact_before_turn_with_ledger(
+    ctx: &CompactionRunContext<'_>,
+    bundle: &mut SessionBundle,
+    cmd_rx: &mut mpsc::Receiver<SessionCommand>,
+    read_ledger: Option<&mut ReadLedger>,
 ) -> Result<bool> {
     let CompactionRunContext {
         store,
@@ -189,6 +200,9 @@ pub async fn maybe_compact_before_turn(
         effective_tokens,
         tokens_after,
     );
+    if let Some(ledger) = read_ledger {
+        ledger.clear();
+    }
     bundle.context.last_input_tokens = tokens_after;
     bundle.updated_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     store.save_bundle_and_sync_index(bundle).await?;

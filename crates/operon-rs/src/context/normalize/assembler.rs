@@ -90,7 +90,9 @@ impl StreamAssembler {
                 if !name.is_empty() {
                     entry.name = name.clone();
                 }
-                if !entry.id.is_empty() && !entry.name.is_empty() {
+                // `ask_question` renders its own interactive AskCard via `SessionEvent::AskQuestion`
+                // rather than a spinning tool row inside `WorkGroup`.
+                if !entry.id.is_empty() && !entry.name.is_empty() && entry.name != "ask_question" {
                     events.push(SessionEvent::ToolCallStart {
                         call_id: entry.id.clone(),
                         name: entry.name.clone(),
@@ -140,6 +142,25 @@ impl StreamAssembler {
     #[must_use]
     pub fn usage(&self) -> Option<MessageUsage> {
         self.latest_usage
+    }
+
+    /// Emits `ToolCallArgsReady` notifications for completed non-`ask_question` tool calls
+    /// right as the SSE stream finishes.
+    #[must_use]
+    pub fn ready_tool_call_events(&self) -> Vec<SessionEvent> {
+        self.tool_calls
+            .values()
+            .filter(|tc| !tc.name.is_empty() && tc.name != "ask_question")
+            .map(|tc| SessionEvent::ToolCallArgsReady {
+                call_id: tc.id.clone(),
+                name: tc.name.clone(),
+                args_json: if tc.args_json.trim().is_empty() {
+                    "{}".to_string()
+                } else {
+                    tc.args_json.clone()
+                },
+            })
+            .collect()
     }
 
     /// Consumes the assembler and flushes canonical persisted [`ContentBlock`]s

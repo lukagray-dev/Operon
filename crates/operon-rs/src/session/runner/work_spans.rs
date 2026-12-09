@@ -84,6 +84,16 @@ impl WorkSpanTracker {
         })
     }
 
+    /// Drains and returns all completed spans accumulated so far without resetting `next_seq`
+    /// or closing an active span (used between multi-step tool loop iterations).
+    pub fn take_completed_opt(&mut self) -> Option<Vec<WorkSpan>> {
+        if self.completed.is_empty() {
+            None
+        } else {
+            Some(std::mem::take(&mut self.completed))
+        }
+    }
+
     /// Consumes the tracker and returns all completed spans (or `None` if empty).
     #[must_use]
     pub fn into_completed_opt(self) -> Option<Vec<WorkSpan>> {

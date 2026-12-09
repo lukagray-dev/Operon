@@ -1,17 +1,19 @@
-//! Core agent turn loop: persist user turn -> compaction check -> sanitize -> normalize ->
-//! stream SSE -> assemble work_spans & usage -> persist assistant reply.
+//! Core agent turn loop: persist user turn -> multi-iteration tool loop ->
+//! compaction check -> sanitize -> normalize -> stream SSE -> execute tools ->
+//! validate Research citations -> persist assistant reply.
 //!
 //! What this file does:
-//! - Orchestrates a complete streaming `SessionRunner` turn across all 13 UI providers.
-//! - Handles `.media` attachment saving/loading, per-turn `turn_timestamp` injection,
-//!   deterministic auto-titling, `95%` sliding compaction, `WorkSpanTick`/`WorkSpanClosed`
-//!   timing, cooperative `SessionCommand::Cancel`, and authoritative provider usage
-//!   with `bpe-openai` fallback.
+//! - Orchestrates a complete multi-step streaming `SessionRunner` turn across all 13 UI providers.
+//! - Keeps `WorkSpanTracker` continuous across intermediate `Thinking` + `ToolUse`/`ToolResult`
+//!   iterations until visible response `TextDelta` arrives (or pauses on `ask_question`).
+//! - Persists intermediate `Assistant(ToolUse)` and `Tool(ToolResult)` messages + updated
+//!   `session.sources` atomically after each step, and validates `[[n]]` citations on the final
+//!   Research assistant response.
 
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use chrono::{Local, Utc};
+use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use ulid::Ulid;
 
@@ -29,15 +31,22 @@ use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient
 use crate::session::lifecycle::LifecycleState;
 use crate::session::store::SessionStore;
 use crate::session::store::media::{load_media_base64_map, save_media_attachment};
+use crate::tools::dispatcher::ToolDispatcher;
 
+use super::citations::finalize_citations;
 use super::commands::poll_cancelled;
-use super::compaction::{CompactionRunContext, maybe_compact_before_turn};
+use super::compaction::{CompactionRunContext, maybe_compact_before_turn_with_ledger};
 use super::http::{StreamOutcome, stream_chat_request};
+use super::tool_dispatch::{ToolBatchOutcome, execute_tool_batch};
 use super::work_spans::WorkSpanTracker;
 use super::{TurnAttachment, TurnRequest};
 
-/// Executes a single user prompt turn end-to-end, emitting streaming [`SessionEvent`]s
-/// onto `event_tx` and guaranteeing a terminal `Done`, `Cancelled`, or `Error` event.
+/// Safety ceiling on tool-execution round trips within a single user turn.
+const MAX_TOOL_ITERATIONS: usize = 25;
+
+/// Executes a single user prompt turn end-to-end (including multi-step tool loops),
+/// emitting streaming [`SessionEvent`]s onto `event_tx` and guaranteeing a terminal
+/// `Done`, `Cancelled`, or `Error` event.
 pub async fn execute_turn(
     store: &SessionStore,
     http: &ProviderHttpClient,
@@ -72,8 +81,14 @@ async fn execute_turn_inner(
     }
 
     let mut bundle = store.load_bundle(&req.session_id).await?;
-    let (provider, model_id, creds, model_cfg) =
-        resolve_turn_model(store, http, &bundle, req.provider.as_deref(), req.model.as_deref()).await?;
+    let (provider, model_id, creds, model_cfg) = resolve_turn_model(
+        store,
+        http,
+        &bundle,
+        req.provider.as_deref(),
+        req.model.as_deref(),
+    )
+    .await?;
 
     // Save any uploaded base64 attachments into `<session-dir>/med_<ULID>.media`.
     let session_dir = store.session_dir_for_bundle(&bundle);
@@ -129,191 +144,369 @@ async fn execute_turn_inner(
         return Ok(());
     }
 
-    // Load referenced `.media` payloads into base64 for multimodal wire adapters.
-    let active_start = bundle
-        .context
-        .active_from_message_index
-        .min(bundle.messages.len());
-    let media_base64 = load_media_base64_map(&session_dir, &bundle.messages[active_start..]).await?;
-
-    // Check `95%` context window limit and run sliding-bookmark compaction if triggered.
-    let compaction_ctx = CompactionRunContext {
-        store,
-        http,
-        creds: &creds,
-        model: &model_cfg,
-        media_base64: &media_base64,
-        event_tx,
-    };
-    if maybe_compact_before_turn(&compaction_ctx, &mut bundle, cmd_rx).await? {
-        lifecycle.transition_to(LifecycleState::Failed);
-        emit_cancelled(event_tx).await;
-        return Ok(());
-    }
-
-    // Sanitize active window `[active_from_message_index..]` and normalize for the active provider.
-    let active_start = bundle
-        .context
-        .active_from_message_index
-        .min(bundle.messages.len());
-    let sanitized = sanitize_for_provider(&bundle.messages[active_start..], provider);
-    let system_prompt = bundle
-        .initial_snapshot
-        .as_ref()
-        .map(|s| s.system_prompt.as_str())
-        .unwrap_or("");
-    let loaded_tools = bundle
-        .initial_snapshot
-        .as_ref()
-        .map(|s| s.loaded_tools.as_slice())
-        .unwrap_or(&[]);
-
-    let chat_req = build_chat_request(&ChatRequestParams {
-        creds: &creds,
-        model: &model_cfg,
-        system_prompt,
-        tools: loaded_tools,
-        messages: &sanitized,
-        media_base64: &media_base64,
-        reasoning_effort: req.reasoning_effort.unwrap_or(ReasoningEffort::Medium),
-    })?;
-
-    // Open initial `WorkSpan` pill (`Working... 1s`) + 1s background ticker.
+    let mut dispatcher = ToolDispatcher::new(http.clone());
     let tracker = Arc::new(Mutex::new(WorkSpanTracker::new()));
-    let span_id = tracker.lock().expect("tracker lock").ensure_open();
-    let _ = event_tx
-        .send(SessionEvent::WorkSpanTick {
-            span_id: span_id.clone(),
-            duration_ms: 0,
-        })
+
+    for _iter in 0..MAX_TOOL_ITERATIONS {
+        if poll_cancelled(cmd_rx) {
+            lifecycle.transition_to(LifecycleState::Failed);
+            emit_cancelled(event_tx).await;
+            return Ok(());
+        }
+
+        // Load referenced `.media` payloads into base64 for multimodal wire adapters.
+        let active_start = bundle
+            .context
+            .active_from_message_index
+            .min(bundle.messages.len());
+        let media_base64 =
+            load_media_base64_map(&session_dir, &bundle.messages[active_start..]).await?;
+
+        // Check `95%` context window limit and run sliding-bookmark compaction if triggered.
+        let compaction_ctx = CompactionRunContext {
+            store,
+            http,
+            creds: &creds,
+            model: &model_cfg,
+            media_base64: &media_base64,
+            event_tx,
+        };
+        if maybe_compact_before_turn_with_ledger(
+            &compaction_ctx,
+            &mut bundle,
+            cmd_rx,
+            Some(dispatcher.ledger_mut()),
+        )
+        .await?
+        {
+            lifecycle.transition_to(LifecycleState::Failed);
+            emit_cancelled(event_tx).await;
+            return Ok(());
+        }
+
+        // Sanitize active window `[active_from_message_index..]` and normalize for active provider.
+        let active_start = bundle
+            .context
+            .active_from_message_index
+            .min(bundle.messages.len());
+        let sanitized = sanitize_for_provider(&bundle.messages[active_start..], provider);
+        let system_prompt = bundle
+            .initial_snapshot
+            .as_ref()
+            .map(|s| s.system_prompt.as_str())
+            .unwrap_or("");
+        let loaded_tools = bundle
+            .initial_snapshot
+            .as_ref()
+            .map(|s| s.loaded_tools.as_slice())
+            .unwrap_or(&[]);
+
+        let chat_req = build_chat_request(&ChatRequestParams {
+            creds: &creds,
+            model: &model_cfg,
+            system_prompt,
+            tools: loaded_tools,
+            messages: &sanitized,
+            media_base64: &media_base64,
+            reasoning_effort: req.reasoning_effort.unwrap_or(ReasoningEffort::Medium),
+        })?;
+
+        // Ensure an active `WorkSpan` is open across thinking/tool iterations + 1s ticker.
+        let initial_tick = {
+            let mut guard = tracker.lock().expect("tracker lock");
+            guard.ensure_open();
+            guard.current_tick_event()
+        };
+        if let Some(tick_ev) = initial_tick {
+            let _ = event_tx.send(tick_ev).await;
+        }
+
+        let (stop_tick_tx, mut stop_tick_rx) = oneshot::channel::<()>();
+        let stop_tick_cell = Arc::new(Mutex::new(Some(stop_tick_tx)));
+        let ticker_tx = event_tx.clone();
+        let ticker_tracker = Arc::clone(&tracker);
+        let ticker_handle = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    _ = &mut stop_tick_rx => break,
+                    _ = interval.tick() => {
+                        let tick_opt = ticker_tracker
+                            .lock()
+                            .expect("tracker lock")
+                            .current_tick_event();
+                        if let Some(tick) = tick_opt
+                            && ticker_tx.send(tick).await.is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        let mut assembler = StreamAssembler::new();
+        let stream_res = stream_chat_request(
+            http.client(),
+            provider,
+            &chat_req,
+            cmd_rx,
+            |delta| {
+                let events = assembler.push_delta(delta);
+                for ev in events {
+                    if matches!(ev, SessionEvent::TextDelta { .. }) {
+                        // Stop the live ticker and close the active WorkSpan right as visible text begins.
+                        if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
+                            let _ = tx.send(());
+                        }
+                        if let Some(closed_ev) = tracker
+                            .lock()
+                            .expect("tracker lock")
+                            .close_if_open(assembler.before_content_index())
+                        {
+                            let _ = event_tx.try_send(closed_ev);
+                        }
+                    }
+                    let _ = event_tx.try_send(ev);
+                }
+                Ok(())
+            },
+        )
         .await;
 
-    let (stop_tick_tx, mut stop_tick_rx) = oneshot::channel::<()>();
-    let stop_tick_cell = Arc::new(Mutex::new(Some(stop_tick_tx)));
-    let ticker_tx = event_tx.clone();
-    let ticker_span_id = span_id;
-    let ticker_handle = tokio::spawn(async move {
-        let start = Instant::now();
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
-        interval.tick().await;
-        loop {
-            tokio::select! {
-                _ = &mut stop_tick_rx => break,
-                _ = interval.tick() => {
-                    if ticker_tx.send(SessionEvent::WorkSpanTick {
-                        span_id: ticker_span_id.clone(),
-                        duration_ms: start.elapsed().as_millis() as u64,
-                    }).await.is_err() {
-                        break;
-                    }
+        let outcome = match stream_res {
+            Ok(o) => o,
+            Err(err) => {
+                if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
+                    let _ = tx.send(());
+                }
+                let _ = ticker_handle.await;
+                return Err(err);
+            }
+        };
+
+        if outcome == StreamOutcome::Cancelled {
+            if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
+                let _ = tx.send(());
+            }
+            let _ = ticker_handle.await;
+            lifecycle.transition_to(LifecycleState::Failed);
+            emit_cancelled(event_tx).await;
+            return Ok(());
+        }
+
+        // Emit `ToolCallArgsReady` for all non-`ask_question` tool invocations so UI cards
+        // display query/URL titles immediately while tools execute.
+        for ready_ev in assembler.ready_tool_call_events() {
+            let _ = event_tx.send(ready_ev).await;
+        }
+
+        let assistant_text = assembler.visible_text().to_string();
+        let (mut content_blocks, provider_usage) = assembler.into_content_blocks();
+        let final_usage = resolve_turn_usage_with_fallback(
+            &creds,
+            &model_id,
+            provider_usage,
+            system_prompt,
+            loaded_tools,
+            &sanitized,
+            &assistant_text,
+        );
+        bundle.context.last_input_tokens = final_usage.input_tokens;
+
+        let tool_uses: Vec<(String, String, Value)> = content_blocks
+            .iter()
+            .filter_map(|block| match block {
+                ContentBlock::ToolUse {
+                    id, name, input, ..
+                } => Some((id.clone(), name.clone(), input.clone())),
+                _ => None,
+            })
+            .collect();
+
+        if tool_uses.is_empty() {
+            // Final assistant response (no more tools): stop ticker and close any open span.
+            if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
+                let _ = tx.send(());
+            }
+            let _ = ticker_handle.await;
+
+            let remaining_closed = {
+                let before_idx = usize::from(matches!(
+                    content_blocks.first(),
+                    Some(ContentBlock::Thinking { .. })
+                ));
+                tracker
+                    .lock()
+                    .expect("tracker lock")
+                    .close_if_open(before_idx)
+            };
+            if let Some(closed_ev) = remaining_closed {
+                let _ = event_tx.send(closed_ev).await;
+            }
+
+            let work_spans = tracker.lock().expect("tracker lock").take_completed_opt();
+
+            // Validate `[[n]]` citations & strip out-of-range markers in AI Research mode.
+            let cited_source_indices = if bundle.mode == SessionMode::Research {
+                let sources_slice = bundle.sources.as_deref().unwrap_or(&[]);
+                let cited = apply_research_citations(&mut content_blocks, sources_slice);
+                (!cited.is_empty()).then_some(cited)
+            } else {
+                None
+            };
+
+            let now_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let assistant_msg = SessionMessage {
+                id: format!("msg_{}", Ulid::new()),
+                role: MessageRole::Assistant,
+                kind: MessageKind::Message,
+                timestamp: now_iso.clone(),
+                provider: Some(provider.id().to_string()),
+                model: Some(model_id),
+                feedback: None,
+                feedback_updated_at: None,
+                usage: Some(final_usage),
+                work_spans,
+                cited_source_indices,
+                compaction: None,
+                content: content_blocks,
+            };
+
+            bundle.updated_at = now_iso;
+            bundle.messages.push(assistant_msg);
+            store.save_bundle_and_sync_index(&bundle).await?;
+
+            lifecycle.transition_to(LifecycleState::Done);
+            let _ = event_tx
+                .send(SessionEvent::TokenUsageUpdated {
+                    input_tokens: final_usage.input_tokens,
+                    output_tokens: final_usage.output_tokens,
+                    context_window_limit: model_cfg.context_window,
+                })
+                .await;
+            let _ = event_tx.send(SessionEvent::TurnComplete).await;
+            let _ = event_tx.send(SessionEvent::Done).await;
+            return Ok(());
+        }
+
+        // Intermediate assistant message with tool calls: persist `Assistant(ToolUse)`
+        // before running tools so reload mid-`ask_question` still shows the pending card.
+        let intermediate_spans = tracker.lock().expect("tracker lock").take_completed_opt();
+        let now_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let intermediate_asst_idx = bundle.messages.len();
+        bundle.updated_at = now_iso.clone();
+        bundle.messages.push(SessionMessage {
+            id: format!("msg_{}", Ulid::new()),
+            role: MessageRole::Assistant,
+            kind: MessageKind::Message,
+            timestamp: now_iso,
+            provider: Some(provider.id().to_string()),
+            model: Some(model_id.clone()),
+            feedback: None,
+            feedback_updated_at: None,
+            usage: Some(final_usage),
+            work_spans: intermediate_spans,
+            cited_source_indices: None,
+            compaction: None,
+            content: content_blocks,
+        });
+        store.save_bundle_and_sync_index(&bundle).await?;
+
+        // Emit updated usage after the model call before running tools.
+        let _ = event_tx
+            .send(SessionEvent::TokenUsageUpdated {
+                input_tokens: final_usage.input_tokens,
+                output_tokens: final_usage.output_tokens,
+                context_window_limit: model_cfg.context_window,
+            })
+            .await;
+
+        let batch_outcome = execute_tool_batch(
+            &dispatcher,
+            &mut bundle,
+            &tool_uses,
+            event_tx,
+            cmd_rx,
+            |bundle_ref| {
+                // Pause the live ticker and close the active span before waiting on `ask_question`.
+                if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
+                    let _ = tx.send(());
+                }
+                let before_idx = bundle_ref.messages[intermediate_asst_idx].content.len();
+                if let Some(closed_ev) = tracker
+                    .lock()
+                    .expect("tracker lock")
+                    .close_if_open(before_idx)
+                {
+                    let _ = event_tx.try_send(closed_ev);
+                }
+                if let Some(spans) = tracker.lock().expect("tracker lock").take_completed_opt() {
+                    let target = &mut bundle_ref.messages[intermediate_asst_idx].work_spans;
+                    let list = target.get_or_insert_with(Vec::new);
+                    list.extend(spans);
+                }
+            },
+        )
+        .await;
+
+        if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
+            let _ = tx.send(());
+        }
+        let _ = ticker_handle.await;
+
+        match batch_outcome {
+            ToolBatchOutcome::Cancelled => {
+                lifecycle.transition_to(LifecycleState::Failed);
+                emit_cancelled(event_tx).await;
+                return Ok(());
+            }
+            ToolBatchOutcome::Completed(result_blocks) => {
+                let tool_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+                bundle.updated_at = tool_iso.clone();
+                bundle.messages.push(SessionMessage {
+                    id: format!("msg_{}", Ulid::new()),
+                    role: MessageRole::Tool,
+                    kind: MessageKind::ToolResult,
+                    timestamp: tool_iso,
+                    provider: None,
+                    model: None,
+                    feedback: None,
+                    feedback_updated_at: None,
+                    usage: None,
+                    work_spans: None,
+                    cited_source_indices: None,
+                    compaction: None,
+                    content: result_blocks,
+                });
+                store.save_bundle_and_sync_index(&bundle).await?;
+            }
+        }
+    }
+
+    Err(OperonError::Session(format!(
+        "turn exceeded maximum tool execution iterations ({MAX_TOOL_ITERATIONS})"
+    )))
+}
+
+fn apply_research_citations(
+    content_blocks: &mut [ContentBlock],
+    sources: &[crate::context::types::SourceEntry],
+) -> Vec<u32> {
+    let mut all_cited: Vec<u32> = Vec::new();
+    for block in content_blocks {
+        if let ContentBlock::Text { text } = block {
+            let (cleaned, cited) = finalize_citations(text, sources);
+            *text = cleaned;
+            for idx in cited {
+                if !all_cited.contains(&idx) {
+                    all_cited.push(idx);
                 }
             }
         }
-    });
-
-    let mut assembler = StreamAssembler::new();
-    let stream_res = stream_chat_request(
-        http.client(),
-        provider,
-        &chat_req,
-        cmd_rx,
-        |delta| {
-            let events = assembler.push_delta(delta);
-            for ev in events {
-                if matches!(ev, SessionEvent::TextDelta { .. }) {
-                    // Stop the live ticker and close the active WorkSpan right as visible text begins.
-                    if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
-                        let _ = tx.send(());
-                    }
-                    if let Some(closed_ev) = tracker
-                        .lock()
-                        .expect("tracker lock")
-                        .close_if_open(assembler.before_content_index())
-                    {
-                        let _ = event_tx.try_send(closed_ev);
-                    }
-                }
-                let _ = event_tx.try_send(ev);
-            }
-            Ok(())
-        },
-    )
-    .await;
-
-    if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
-        let _ = tx.send(());
     }
-    let _ = ticker_handle.await;
-
-    let outcome = stream_res?;
-    if outcome == StreamOutcome::Cancelled {
-        lifecycle.transition_to(LifecycleState::Failed);
-        emit_cancelled(event_tx).await;
-        return Ok(());
-    }
-
-    // Close any remaining span if the model returned only thinking/empty text.
-    let remaining_closed = {
-        tracker
-            .lock()
-            .expect("tracker lock")
-            .close_if_open(assembler.before_content_index())
-    };
-    if let Some(closed_ev) = remaining_closed {
-        let _ = event_tx.send(closed_ev).await;
-    }
-
-    let tracker_owned = Arc::try_unwrap(tracker)
-        .map(|m| m.into_inner().expect("tracker lock"))
-        .unwrap_or_default();
-    let work_spans = tracker_owned.into_completed_opt();
-
-    let assistant_text = assembler.visible_text().to_string();
-    let (content_blocks, provider_usage) = assembler.into_content_blocks();
-    let final_usage = resolve_turn_usage_with_fallback(
-        &creds,
-        &model_id,
-        provider_usage,
-        system_prompt,
-        loaded_tools,
-        &sanitized,
-        &assistant_text,
-    );
-
-    let now_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let assistant_msg = SessionMessage {
-        id: format!("msg_{}", Ulid::new()),
-        role: MessageRole::Assistant,
-        kind: MessageKind::Message,
-        timestamp: now_iso.clone(),
-        provider: Some(provider.id().to_string()),
-        model: Some(model_id),
-        feedback: None,
-        feedback_updated_at: None,
-        usage: Some(final_usage),
-        work_spans,
-        cited_source_indices: None,
-        compaction: None,
-        content: content_blocks,
-    };
-
-    bundle.context.last_input_tokens = final_usage.input_tokens;
-    bundle.updated_at = now_iso;
-    bundle.messages.push(assistant_msg);
-    store.save_bundle_and_sync_index(&bundle).await?;
-
-    lifecycle.transition_to(LifecycleState::Done);
-    let _ = event_tx
-        .send(SessionEvent::TokenUsageUpdated {
-            input_tokens: final_usage.input_tokens,
-            output_tokens: final_usage.output_tokens,
-            context_window_limit: model_cfg.context_window,
-        })
-        .await;
-    let _ = event_tx.send(SessionEvent::TurnComplete).await;
-    let _ = event_tx.send(SessionEvent::Done).await;
-
-    Ok(())
+    all_cited
 }
 
 async fn persist_turn_attachment(
@@ -321,7 +514,12 @@ async fn persist_turn_attachment(
     session_dir: &std::path::Path,
     att: &TurnAttachment,
 ) -> Result<Option<ContentBlock>> {
-    let Some(b64) = att.data_base64.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(b64) = att
+        .data_base64
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
         return Ok(None);
     };
     let media_ref = save_media_attachment(
@@ -358,7 +556,13 @@ async fn resolve_turn_model(
     let raw_provider = override_provider
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or_else(|| bundle.provider.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .or_else(|| {
+            bundle
+                .provider
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
         .or_else(|| (!default_provider.trim().is_empty()).then_some(default_provider.trim()))
         .ok_or_else(|| {
             OperonError::Validation(
@@ -369,7 +573,13 @@ async fn resolve_turn_model(
     let raw_model = override_model
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or_else(|| bundle.model.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .or_else(|| {
+            bundle
+                .model
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
         .or_else(|| (!default_model.trim().is_empty()).then_some(default_model.trim()))
         .ok_or_else(|| {
             OperonError::Validation(
@@ -377,9 +587,8 @@ async fn resolve_turn_model(
             )
         })?;
 
-    let provider = Provider::from_id(raw_provider).ok_or_else(|| {
-        OperonError::Validation(format!("unsupported provider '{raw_provider}'"))
-    })?;
+    let provider = Provider::from_id(raw_provider)
+        .ok_or_else(|| OperonError::Validation(format!("unsupported provider '{raw_provider}'")))?;
 
     let creds = store
         .config()

@@ -182,7 +182,7 @@ test("mapSessionBundleToUiItems maps Research & Work transcripts and hides turn_
             tool_use_id: "c2",
             name: "ask_question",
             is_error: false,
-            content: "Yes",
+            content: "=== User Answer ===\nQuestion: Run clippy?\nSelected: Yes",
           },
         ],
       },

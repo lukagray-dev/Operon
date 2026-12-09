@@ -61,6 +61,10 @@ notify = "8.0"
 # Pure-Rust BPE tokenizer fallback (used only when provider omits usage or for delta checks)
 bpe-openai = "0.3"
 
+# HTML parsing & HTML-to-Markdown extraction for `web_search` and `web_fetch`
+scraper = { version = "0.29", default-features = false }
+htmd = "0.7"
+
 # Desktop-only OS keychain (gated out of Android/iOS builds)
 keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service"] }
 

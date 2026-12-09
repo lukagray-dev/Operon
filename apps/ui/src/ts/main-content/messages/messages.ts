@@ -438,6 +438,11 @@ export function initMessages(_host: HostKind): void {
 
     if (appState.getActiveSessionId() === session_id) {
       messagesState.applySessionEvent(session_id, event);
+      if (event.type === "Done") {
+        // Hydrate persisted `sources`, `cited_source_indices`, and real `msg_<ULID>` IDs
+        // immediately on completion (even on Mobile or if watcher fired mid-stream).
+        void refreshSessionMessages(session_id);
+      }
     }
   });
 
