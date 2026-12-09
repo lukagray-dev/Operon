@@ -2707,6 +2707,7 @@ dependencies = [
  "notify",
  "regex",
  "reqwest",
+ "rustls",
  "scraper",
  "serde",
  "serde_json",
@@ -2718,6 +2719,7 @@ dependencies = [
  "ulid",
  "url",
  "uuid",
+ "webpki-roots 1.0.12",
 ]
 
 [[package]]

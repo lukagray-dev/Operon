@@ -48,3 +48,9 @@ htmd.workspace = true
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tokio = { workspace = true, features = ["process"] }
 keyring.workspace = true
+
+# Android HTTPS uses explicit WebPKI roots with `reqwest::ClientBuilder::tls_backend_preconfigured`
+# because `rustls-platform-verifier` panics without Kotlin/JNI initialization in Tauri's Android shell.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+webpki-roots = "1.0"

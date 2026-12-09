@@ -15,7 +15,7 @@ use std::sync::Arc;
 #[cfg(mobile)]
 use operon_bridge::RpcRouter;
 #[cfg(mobile)]
-use operon_bridge::transport::CallbackSink;
+use operon_bridge::transport::{CallbackSink, RpcSink};
 #[cfg(mobile)]
 use tauri::{Emitter, Manager, State};
 
@@ -562,14 +562,24 @@ pub fn run() {
             .map_err(|e| format!("failed to initialize mobile engine state: {e}"))?;
 
         let handle = app.handle().clone();
-        let sink = Arc::new(CallbackSink::new(move |frame: &str| {
+        // Coerce the concrete `CallbackSink` into `Arc<dyn RpcSink>` upfront so `Arc::clone`
+        // yields `Arc<dyn RpcSink>` for both `set_sink` and `start_storage_pump`.
+        let sink: Arc<dyn RpcSink> = Arc::new(CallbackSink::new(move |frame: &str| {
             handle
                 .emit("operon:rpc", frame.to_string())
                 .map_err(|e| e.to_string())
         }));
         router.set_sink(Arc::clone(&sink));
 
-        if let Ok((watcher, _pump)) = router.start_storage_pump(sink) {
+        // `Builder::setup` runs on the platform main thread outside Tauri's Tokio reactor,
+        // whereas `start_storage_pump` internally calls `tokio::spawn`. Ensure a Tokio
+        // runtime is entered via `tauri::async_runtime::block_on` when none is active.
+        let pump_result = if tokio::runtime::Handle::try_current().is_ok() {
+            router.start_storage_pump(sink)
+        } else {
+            tauri::async_runtime::block_on(async { router.start_storage_pump(sink) })
+        };
+        if let Ok((watcher, _pump)) = pump_result {
             app.manage(watcher);
         }
         app.manage(router);

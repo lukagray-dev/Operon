@@ -39,11 +39,38 @@ impl Default for ProviderHttpClient {
     }
 }
 
+/// Builds a `reqwest::ClientBuilder` configured safely for the current target OS.
+///
+/// On Android, `reqwest`'s default `rustls-platform-verifier` backend panics unless an
+/// external Kotlin/JNI verifier hook is initialized, so we supply `webpki-roots`
+/// directly via `tls_backend_preconfigured`.
+#[must_use]
+pub(crate) fn reqwest_client_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+
+    #[cfg(target_os = "android")]
+    let builder = {
+        let mut root_store = rustls::RootCertStore::empty();
+        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let mut tls_config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("default TLS protocol versions are valid")
+            .with_root_certificates(root_store)
+            .with_no_client_auth();
+        // Match reqwest's default ALPN list (`http2` + `http/1.1`).
+        tls_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        builder.tls_backend_preconfigured(tls_config)
+    };
+
+    builder
+}
+
 impl ProviderHttpClient {
     /// Creates a pooled rustls HTTP client configured with a standard timeout.
     #[must_use]
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
+        let client = reqwest_client_builder()
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());

@@ -40,7 +40,7 @@ pub async fn execute(
     _shared_client: &reqwest::Client,
     args: &WebFetchArgs,
 ) -> std::result::Result<FetchedWebPage, WebFetchError> {
-    let no_redirect_client = reqwest::Client::builder()
+    let no_redirect_client = crate::providers::discovery::reqwest_client_builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
         .build()
