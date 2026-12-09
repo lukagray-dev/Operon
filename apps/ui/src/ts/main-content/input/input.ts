@@ -426,7 +426,7 @@ async function submitPrompt(): Promise<void> {
     return;
   }
 
-  if (model.activeSession?.channel !== null && model.activeSession !== undefined) {
+  if (model.activeSession?.connector_id !== null && model.activeSession !== undefined) {
     return;
   }
 
@@ -480,7 +480,7 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
         activeId &&
         activeSession &&
         activeSession.mode === "work" &&
-        activeSession.channel === null &&
+        activeSession.connector_id === null &&
         activeSession.message_count === 0
       ) {
         void moveSessionIpc(activeId, workspaceDir)

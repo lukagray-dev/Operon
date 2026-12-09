@@ -9,8 +9,8 @@ All products live under the **Operon** umbrella and share a single core engine, 
 | Product Name | Form Factor | Core Capabilities & Role |
 | :--- | :--- | :--- |
 | **Operon** | **Mobile App** (Android & iOS) | **AI Research Companion + Remote Cockpit.**<br>• **AI Research Mode:** Always-grounded live `web_search` + `web_fetch` pipeline that synthesizes curated Markdown responses with inline clickable citations and source previews. *Think of Perplexity capabilities for free with your own API.*<br>• **Remote Control:** Connects to your desktop instances (`Operon Work` & `VS Code`) over WebSocket to dispatch tasks, monitor progress, and approve actions remotely. |
-| **Operon for Desktop** *(Title: `Operon`)* | **Desktop App** (Windows, macOS, Linux) | **Autonomous Agent Workstation + AI Research.**<br>• **AI Research Mode:** Always-grounded live `web_search` + `web_fetch` pipeline with curated Markdown responses, inline clickable citations, and source previews (kept isolated from local OS/shell tools).<br>• **Work Mode (`Operon Work`):** Full autonomous agent runtime (Antigravity/Claude Code/OpenClaw-style) with shell/filesystem execution, persistent Markdown memory (`SOUL.md`, `MEMORY.md`), MCP servers, scheduled heartbeats/cron jobs, and messaging channels (WhatsApp, Telegram).<br>• Clean two-mode switcher between `AI Research` and `Work`. |
-| **Operon for VS Code** *(Title: `Operon`)* | **VS Code Extension** | **Developer-Focused IDE Agent.**<br>• Powered by the exact same shared Rust agent core as `Operon Work`—synchronized automatically with zero duplicate setup.<br>• Messaging channels (WhatsApp/Telegram) and consumer automations are disabled to focus purely on codebase context, inline diffs, and terminal workflows. |
+| **Operon for Desktop** *(Title: `Operon`)* | **Desktop App** (Windows, macOS, Linux) | **Autonomous Agent Workstation + AI Research.**<br>• **AI Research Mode:** Always-grounded live `web_search` + `web_fetch` pipeline with curated Markdown responses, inline clickable citations, and source previews (kept isolated from local OS/shell tools).<br>• **Work Mode (`Operon Work`):** Full autonomous agent runtime (Antigravity/Claude Code/OpenClaw-style) with shell/filesystem execution, persistent Markdown memory (`SOUL.md`, `MEMORY.md`), scheduled heartbeats/cron jobs, and a unified MCP Connectors client supporting any prebuilt external MCP servers and allowlisted inbound connector notifications.<br>• Clean two-mode switcher between `AI Research` and `Work`. |
+| **Operon for VS Code** *(Title: `Operon`)* | **VS Code Extension** | **Developer-Focused IDE Agent.**<br>• Powered by the exact same shared Rust agent core as `Operon Work`—synchronized automatically with zero duplicate setup.<br>• Consumer automations and inbound connector listeners stay scoped to Desktop to focus purely on codebase context, inline diffs, and terminal workflows. |
 | **Operon for Chrome** *(Title: `Operon`)* | **Chrome / Edge Sidebar Extension** | **Autonomous Browser Co-Pilot.**<br>• Side-panel UI for live page summaries, DOM/accessibility-tree navigation, multi-tab research, and autonomous form-filling (e.g., job applications) using your unified Operon profile. |
 
 ## **Core Technical Decisions**
@@ -24,7 +24,7 @@ All products live under the **Operon** umbrella and share a single core engine, 
 ### Single Shared UI Across All Surfaces
 
 * Every surface (Mobile, Desktop, VS Code, Chrome) loads the exact same static UI bundle.
-* **Capability-Driven Host Detection:** At boot, `app.ts` detects the runtime environment (`mobile`, `desktop`, `vscode`, `chrome`), sets `<html data-host="...">` to apply platform-specific CSS (e.g., docked sidebar on Desktop vs. overlay drawer on Mobile/VS Code/Chrome), and toggles host-specific features (e.g., hiding Channels in VS Code, showing the Remote Cockpit on Mobile).
+* **Capability-Driven Host Detection:** At boot, `app.ts` detects the runtime environment (`mobile`, `desktop`, `vscode`, `chrome`), sets `<html data-host="...">` to apply platform-specific CSS (e.g., docked sidebar on Desktop vs. overlay drawer on Mobile/VS Code/Chrome), and toggles host-specific features (e.g., marking Desktop-only Connectors in VS Code/Chrome/Mobile, showing the Remote Cockpit on Mobile).
 
 ### Unified JSON-RPC 2.0 Transport (No Local WebSockets)
 
@@ -38,27 +38,25 @@ Everything communicates through **one JSON-RPC 2.0 router** in Rust:
 Operon requires **zero user databases or auth backends** (no Firebase/Supabase needed):
 
 1. **Direct Google OAuth 2.0 (PKCE):** Users sign in directly with Google using the non-sensitive `drive.appdata` scope (`https://www.googleapis.com/auth/drive.appdata`). OAuth tokens are stored securely in the OS Keychain / Android Keystore / iOS Keychain, and the same Google ID token authenticates devices on the stateless remote-control WebSocket relay.
-2. **Plain JSON Storage (No SQL):** All configurations, sessions, indexes, and BYOK keys are stored as atomic, human-readable **JSON files** (plus role-isolated Markdown memory files) inside `~/.operon/` (see [STORAGE-WORKSPACE-AND-MEMORY.md](STORAGE-WORKSPACE-AND-MEMORY.md)):
+2. **Plain JSON Storage (No SQL):** All configurations, sessions, indexes, and BYOK keys are stored as atomic, human-readable **JSON files** (plus Markdown memory files) inside `~/.operon/` (see [STORAGE-WORKSPACE-AND-MEMORY.md](STORAGE-WORKSPACE-AND-MEMORY.md)):
 
 ```text
 ~/.operon/
    ├── index.json                  # Lightweight global session manifest & sync hashes
    ├── config/
    │   ├── profile.json            # Google account metadata, plain-JSON BYOK keys & autofill data
-   │   ├── config.json             # UI fonts, default workspace paths & sync flags
-   │   ├── permissions.json        # Owner/Guest tool policies & directory allowlists
-   │   ├── channels.json           # WhatsApp/Telegram settings & owner sender allowlists
-   │   ├── mcp.json                # MCP server definitions
+   │   ├── config.json             # UI fonts, default workspace path & sync flags
+   │   ├── permissions.json        # Tool policies & directory allowlists
+   │   ├── mcp.json                # Unified MCP connector definitions & optional inbound sender allowlists
    │   └── cron.json               # Scheduled jobs & heartbeats
-   ├── memory/
-   │   ├── owner/                  # Owner-isolated SOUL.md, MEMORY.md & <topic>.md
-   │   └── guest/                  # Guest-isolated SOUL.md, MEMORY.md & <topic>.md
-   ├── workspace/                  # Local-only default workspace for non-project Owner sessions
+   ├── memory/                     # Persistent SOUL.md, MEMORY.md & <topic>.md
+   ├── workspace/                  # Local-only default workspace for non-project Work sessions
    └── sessions/
        ├── research/<session-id>/  # Grounded AI Research bundles (<id>.json, .media)
-       └── {work|whatsapp|telegram}/{owner|guest}/<session-id>/
-                                   # Work & channel bundles (<id>.json, subagents, .media, PLAN.md, SUMMARY.md)
+       ├── work/<session-id>/      # Work bundles (<id>.json, subagents, .media, PLAN.md, SUMMARY.md)
+       └── connectors/<connector-id>/<session-id>/
+                                   # Allowlisted inbound MCP connector bundles (<id>.json, subagents, .media, PLAN.md, SUMMARY.md)
 ```
 
 3. **Desktop Synchronization:** `Operon Work`, `Operon for VS Code`, and `Operon for Chrome` all read and write to the same local `~/.operon/` directory using atomic file writes and filesystem watchers (`notify`), keeping all desktop apps synchronized in real time.
-4. **Cross-Device Sync via User's Google Drive (`appDataFolder`):** `index.json`, `config/`, `memory/`, and `sessions/` (excluding local-only `workspace/` and `sessions/whatsapp/.auth/`) mirror automatically to the user's hidden **Google Drive `appDataFolder`**. Signing into Google on any new device pulls their plain-JSON BYOK keys, preferences, and session history immediately with **$0 storage or auth server cost** on our end.
+4. **Cross-Device Sync via User's Google Drive (`appDataFolder`):** `index.json`, `config/`, `memory/`, and `sessions/` (excluding local-only `workspace/`) mirror automatically to the user's hidden **Google Drive `appDataFolder`**. Signing into Google on any new device pulls their plain-JSON BYOK keys, preferences, and session history immediately with **$0 storage or auth server cost** on our end.

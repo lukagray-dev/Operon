@@ -2,7 +2,7 @@
 //!
 //! What this file does:
 //! - Resolves root data directory (`dirs::home_dir().join(".operon")` or mobile app-private dir),
-//!   `config/*.json`, `memory/{owner|guest}/`, `workspace/`, and `sessions/{research|work|whatsapp|telegram}/`.
+//!   `config/*.json`, `memory/`, `workspace/`, and `sessions/{research|work|connectors}/`.
 //! - Handles `~` tilde expansion cleanly across Windows and POSIX hosts.
 //!
 //! How it connects:

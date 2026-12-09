@@ -60,8 +60,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "wrk_empty_proj",
     mode: "work",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "New Conversation",
     host: "desktop",
     workspace_dir: "D:\\Operon",
@@ -75,8 +74,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "wrk_active_proj",
     mode: "work",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "Build Shared Input Panel",
     host: "desktop",
     workspace_dir: "D:\\Operon",
@@ -90,8 +88,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "wrk_standalone",
     mode: "work",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "Standalone Work Chat",
     host: "desktop",
     workspace_dir: null,
@@ -103,11 +100,10 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     content_hash: "h_stand",
   },
   {
-    id: "chn_whatsapp",
+    id: "chn_telegram",
     mode: "work",
-    channel: "whatsapp",
-    role: "guest",
-    title: "Client inquiry",
+    connector_id: "mcp_telegram",
+    title: "Mobile Check-in",
     host: null,
     workspace_dir: "D:\\Operon",
     created_at: "2026-12-07T10:00:00Z",
@@ -120,8 +116,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "res_empty",
     mode: "research",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "New Research",
     host: "desktop",
     workspace_dir: null,
@@ -208,13 +203,13 @@ test("shouldShowProjectBranchBar & buildInputDisplayModel enforce pre-first-mess
   );
   assert.equal(activeModel.showProjectBranchBar, false);
 
-  // 5. Standalone Work session (`workspace_dir: null`) & Channel session -> never show bar.
+  // 5. Standalone Work session (`workspace_dir: null`) & Connector session -> never show bar.
   appState.selectSession("wrk_standalone", null);
   assert.equal(
     shouldShowProjectBranchBar(appState.getSnapshot(), SAMPLE_SESSIONS[2], false),
     false,
   );
-  appState.selectSession("chn_whatsapp", "D:\\Operon");
+  appState.selectSession("chn_telegram", "D:\\Operon");
   assert.equal(
     shouldShowProjectBranchBar(appState.getSnapshot(), SAMPLE_SESSIONS[3], false),
     false,

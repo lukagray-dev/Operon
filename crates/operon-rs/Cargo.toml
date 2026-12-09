@@ -3,7 +3,7 @@
 # ==============================================================================
 # Self-contained core engine for Operon: shared domain types, ~/.operon/ store,
 # OAuth/Drive sync, BYOK LLM clients, Work runtime, AI Research pipeline,
-# Browser tools, permissions, MCP servers, scheduling, and channels.
+# Browser tools, permissions, MCP servers & inbound connectors, and scheduling.
 
 [package]
 name = "operon-rs"

@@ -14,9 +14,6 @@ export type HostKind = "mobile" | "desktop" | "vscode" | "chrome";
 /** Active operational mode inside Operon (`Work` agent vs grounded `AI Research`). */
 export type SessionMode = "work" | "research";
 
-/** Role boundary controlling memory isolation and tool permissions. */
-export type SessionRole = "owner" | "guest";
-
 /** Outbound JSON-RPC 2.0 request envelope sent by `RpcClient.call`. */
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -65,8 +62,7 @@ export interface AuthStatusResult {
 export interface SessionSummary {
   id: string;
   mode: SessionMode;
-  channel: string | null;
-  role: SessionRole;
+  connector_id: string | null;
   title: string;
   host: HostKind | null;
   workspace_dir: string | null;
@@ -128,7 +124,7 @@ export interface SystemPingResult {
 export interface SystemCapabilities {
   has_shell: boolean;
   has_browser: boolean;
-  has_channels: boolean;
+  has_connectors: boolean;
   has_remote: boolean;
 }
 
@@ -262,9 +258,9 @@ export interface SessionBundle {
   id: string;
   title: string;
   mode: SessionMode;
-  role: SessionRole;
   host: HostKind | null;
-  channel: string | null;
+  connector_id: string | null;
+  connector_peer_id?: string | null;
   parent_session_id?: string | null;
   forked_from?: ForkedFromMetadata | null;
   workspace_dir: string | null;
@@ -470,7 +466,7 @@ export type AppViewKind = "workspace" | "settings";
 
 /** Canonical 7 Settings categories matching `apps/ui/src/ts/settings/main-content/`. */
 export type SettingsTabId =
-  "general" | "appearance" | "models" | "permissions" | "channels" | "memory" | "about";
+  "general" | "appearance" | "models" | "permissions" | "connectors" | "memory" | "about";
 
 /** Bundled monospace font names persisted in `config/config.json`. */
 export type MonoFontName = "KodeMono" | "JetBrains Mono" | "Fira Code";
@@ -527,8 +523,7 @@ export interface AppConfig {
   version: 1;
   ui: AppUiPreferences;
   workspace: {
-    owner_default_dir: string;
-    guest_default_dir: string | null;
+    default_dir: string;
   };
   sync: {
     drive_enabled: boolean;
@@ -576,8 +571,9 @@ export interface ToolGroupPolicy {
   [toolName: string]: PermissionPolicyDecision | PermissionGroupMode;
 }
 
-/** Per-role security profile (`owner` or `guest`) inside `config/permissions.json`. */
-export interface RolePermissionsProfile {
+/** Root `~/.operon/config/permissions.json` schema (`docs/PERMISSION-and-TOOLS.md`). */
+export interface PermissionsConfig {
+  version: 1;
   tools_enabled: boolean;
   allowed_directories: string[];
   fs_tools: ToolGroupPolicy;
@@ -588,44 +584,14 @@ export interface RolePermissionsProfile {
   };
 }
 
-/** Root `~/.operon/config/permissions.json` schema (`docs/PERMISSION-and-TOOLS.md`). */
-export interface PermissionsConfig {
-  version: 1;
-  profiles: {
-    owner: RolePermissionsProfile;
-    guest: RolePermissionsProfile;
-  };
-}
-
-/** Supported messaging connector identifiers (treated uniformly across the UI). */
-export type ChannelId = "whatsapp" | "telegram" | "discord" | "slack" | "feishu";
-
-/** Uniform channel configuration shape stored in `~/.operon/config/channels.json`. */
-export interface ChannelConnectorConfig {
-  id: ChannelId;
+/** Optional inbound listener & sender allowlist for an MCP connector in `config/mcp.json`. */
+export interface McpInboundConfig {
   enabled: boolean;
-  owner_allowlist: string[];
+  allowlist: string[];
   workspace_dir: string;
-  session_data_dir: string;
-  bot_token: string;
-  app_token: string;
-  app_id: string;
-  app_secret: string;
-  guild_id: string;
-  domain: "feishu" | "lark";
 }
 
-/** Root `~/.operon/config/channels.json` schema treating all 5 channels uniformly. */
-export interface ChannelsConfig {
-  version: 1;
-  whatsapp: ChannelConnectorConfig;
-  telegram: ChannelConnectorConfig;
-  discord: ChannelConnectorConfig;
-  slack: ChannelConnectorConfig;
-  feishu: ChannelConnectorConfig;
-}
-
-/** Single MCP server entry inside `~/.operon/config/mcp.json`. */
+/** Single MCP connector entry inside `~/.operon/config/mcp.json`. */
 export interface McpServerConfig {
   enabled: boolean;
   transport: "stdio" | "http";
@@ -634,6 +600,7 @@ export interface McpServerConfig {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
+  inbound?: McpInboundConfig;
 }
 
 /** Root `~/.operon/config/mcp.json` schema. */
@@ -649,10 +616,9 @@ export interface CronJobConfig {
   enabled: boolean;
   schedule: string;
   mode: SessionMode;
-  role: SessionRole;
   prompt: string;
   delivery: {
-    channel: string;
+    connector_id: string;
     target_id: string;
   } | null;
   last_run_at: string | null;
@@ -670,12 +636,11 @@ export interface SettingsBundle {
   app: AppConfig;
   profile_redacted: ProfileConfig;
   permissions: PermissionsConfig;
-  channels: ChannelsConfig;
   mcp: McpConfig;
   cron: CronConfig;
 }
 
-/** Metadata entry for a role-isolated Markdown file under `memory/{owner|guest}/`. */
+/** Metadata entry for a persistent Markdown file under `~/.operon/memory/`. */
 export interface MemoryFileEntry {
   filename: string;
   size_bytes: number;
@@ -685,7 +650,6 @@ export interface MemoryFileEntry {
 
 /** File payload returned by `settings.memory_read`. */
 export interface MemoryFileContent {
-  role: SessionRole;
   filename: string;
   content: string;
   protected: boolean;

@@ -25,7 +25,7 @@ const VALID_SETTINGS_TABS: ReadonlySet<string> = new Set([
   "appearance",
   "models",
   "permissions",
-  "channels",
+  "connectors",
   "memory",
   "about",
 ]);
@@ -82,7 +82,7 @@ export function detectViewKind(env: HostEnvironment): AppViewKind {
 export function detectInitialSettingsTab(env: HostEnvironment): SettingsTabId | null {
   const normalizeTab = (raw: string | undefined): SettingsTabId | null => {
     if (!raw) return null;
-    if (raw === "connectors") return "channels";
+    if (raw === "channels") return "connectors";
     return VALID_SETTINGS_TABS.has(raw) ? (raw as SettingsTabId) : null;
   };
 

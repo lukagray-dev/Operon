@@ -217,7 +217,7 @@ html[data-host="mobile"] .settings-tab-mobile-chevron {
   mask-image: url("../../../assets/icons/settings/category-permissions.svg");
 }
 
-.icon-settings-channels {
+.icon-settings-connectors {
   -webkit-mask-image: url("../../../assets/icons/left-sidebar/connectors.svg");
   mask-image: url("../../../assets/icons/left-sidebar/connectors.svg");
 }

@@ -13,7 +13,7 @@ Before writing or editing any file inside `apps/ui/`, read and ground every type
 | Surface capabilities (`mobile`, `desktop`, `vscode`, `chrome`) | [docs/IDEA.md](IDEA.md) |
 | Folder layout, zero-framework rules & `apps/ui/dist/` build | [docs/FOLDER-STRUCTURE.md](FOLDER-STRUCTURE.md) |
 | Colors, Liquid Glass CSS tokens, bundled fonts (`KodeMono`, `Literata`, `OpenSans`) | [docs/UI-PREFERANCES.md](UI-PREFERANCES.md) |
-| `~/.operon/` configs (`index.json`, `profile.json`, `config.json`, `channels.json`, `mcp.json`, `cron.json`) | [docs/STORAGE-WORKSPACE-AND-MEMORY.md](STORAGE-WORKSPACE-AND-MEMORY.md) |
+| `~/.operon/` configs (`index.json`, `profile.json`, `config.json`, `mcp.json`, `cron.json`) | [docs/STORAGE-WORKSPACE-AND-MEMORY.md](STORAGE-WORKSPACE-AND-MEMORY.md) |
 | `permissions.json`, 3-state controls, OOB directory prompt, high-risk warnings | [docs/PERMISSION-and-TOOLS.md](PERMISSION-and-TOOLS.md) |
 | `ContentBlock`, `work_spans`, `sources`, `[[n]]` citations, `todos`, `sub_<ULID>.json`, compaction, rollback, `fork`, `like`/`dislike` | [docs/SYSTEM-PROMPT-AND-SESSIONS.md](SYSTEM-PROMPT-AND-SESSIONS.md) |
 | Built-in tool outputs, `ask_question` (`"Other"` auto-field), `browser_*` tools | [docs/TOOLS-AND-RESEARCH.md](TOOLS-AND-RESEARCH.md) |
@@ -95,7 +95,7 @@ export interface RawRpcTransport {
 1. **`index.json` + Sessions (`session.list`, `session.get`, `session.create`, `session.delete`, `session.rename`, `session.pin`, `session.archive`):**
    * At least one **AI Research** session (`res_<ULID>`, with `sources` + `[[1]]`, `[[2]]` citations and `work_spans`),
    * One **Work** session (`wrk_<ULID>`, with `thinking`, `tool_use`/`tool_result`, `todos`, `sub_<ULID>.json` trace, `compaction` divider, `PLAN.md`/`SUMMARY.md`),
-   * One **Channel** session (`chn_<ULID>`, `channel: "whatsapp"`, `role: "guest"`).
+   * One **Connector** session (`chn_<ULID>`, `connector_id: "mcp_telegram"`).
 2. **Simulated Streaming Turn (`session.send` / `session.cancel`):**
    * Immediately returns `{ accepted: true }`, then pushes timed `session.event` notifications (`WorkSpanTick` $\rightarrow$ `ThinkingDelta` $\rightarrow$ `ToolCallStart`/`ArgsReady`/`Result` $\rightarrow$ `TextDelta` $\rightarrow$ `WorkSpanClosed` $\rightarrow$ `TokenUsageUpdated` $\rightarrow$ `TurnComplete` $\rightarrow$ `Done`), supporting mid-stream cancellation via `session.cancel`.
 3. **Interactive Pause/Resume (`approval.respond`, `ask.respond`):**
@@ -103,7 +103,7 @@ export interface RawRpcTransport {
 4. **History Mutations (`session.rollback`, `session.fork`, `session.feedback`):**
    * Updates in-memory messages, `forked_from`, `like`/`dislike` toggles, and `index.json`, emitting `storage.changed` notifications just like the real Rust watcher.
 5. **Settings, Providers & Remote (`settings.*`, `provider.*`, `auth.*`, `sync.now`, `remote.*`):**
-   * Persists changes in memory across Settings tab switches using exact `config.json`, `profile.json`, `permissions.json` (`owner` + `guest` + `browser_tools` + `mcp_tools`), `channels.json`, `mcp.json`, `cron.json`, and `memory/{owner|guest}/*.md` schemas.
+   * Persists changes in memory across Settings tab switches using exact `config.json`, `profile.json`, `permissions.json` (`browser_tools` + `mcp_tools`), `mcp.json`, `cron.json`, and `memory/*.md` schemas.
    * When `host === "mobile"`, `remote.devices` returns realistic paired Desktop / VS Code mock hosts so the **Remote Cockpit** UI can be tested end-to-end.
 
 ---
@@ -114,9 +114,9 @@ Every UI component adapts strictly via `data-host` CSS rules and capability flag
 
 | Surface (`data-host`) | Sidebar Layout | Local Modes | Host-Specific UI Elements |
 | :--- | :--- | :--- | :--- |
-| **`desktop`** | Docked collapsible sidebar | `AI Research` + `Work` | Workspace folder picker, Channels, MCP, Cron, Desktop approvals |
-| **`mobile`** | Overlay drawer | `AI Research` (local) | **Remote Cockpit** (paired Desktop/VS Code switcher + remote approval cards); hides local shell/workspace/MCP/Channels |
-| **`vscode`** | Overlay drawer | `AI Research` + `Work` | Active IDE workspace badge; **hides** WhatsApp/Telegram Channels & consumer automations |
+| **`desktop`** | Docked collapsible sidebar | `AI Research` + `Work` | Workspace folder picker, MCP Connectors, Cron, Desktop approvals |
+| **`mobile`** | Overlay drawer | `AI Research` (local) | **Remote Cockpit** (paired Desktop/VS Code switcher + remote approval cards); hides local shell/workspace/Connectors |
+| **`vscode`** | Overlay drawer | `AI Research` + `Work` | Active IDE workspace badge; marks Desktop-only inbound MCP Connectors & consumer automations |
 | **`chrome`** | Overlay drawer (narrow side panel) | `AI Research` + `Work` | Active browser tab / co-pilot context; `profile.json` autofill controls |
 
 ---

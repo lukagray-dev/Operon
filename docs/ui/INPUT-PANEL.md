@@ -8,7 +8,7 @@ This document defines the architecture, cross-surface layout rules, pre-first-me
 
 All four surfaces render the exact same [index.html](../../apps/ui/src/index.html) and [input.ts](../../apps/ui/src/ts/main-content/input/input.ts) inside `#content-pane` below `#main-content-topbar`:
 
-| Concern | `work` (Project Workspace) | `work` (Standalone / Channel) | `research` (AI Research) |
+| Concern | `work` (Project Workspace) | `work` (Standalone / Connector) | `research` (AI Research) |
 | :--- | :--- | :--- | :--- |
 | **Project & Git Branch Wrapper (`#input-context-bar`)** | **Visible** before 1st user message (`message_count === 0`); **hides** permanently once conversation starts | Hidden | **Never shown** on any surface |
 | **Vertical Position (`#main-workspace-stage`)** | Always docked at the bottom below `#main-messages-area` | Identical | Identical |
@@ -37,7 +37,7 @@ All four surfaces render the exact same [index.html](../../apps/ui/src/index.htm
 ### 3.1 Project & Git Branch Header Wrapper (`#input-context-bar`)
 
 * Controlled deterministically by `shouldShowProjectBranchBar(snapshot, activeSession, draftHasUserMessage)`:
-  * Returns `true` **only** when `activeMode === "work"`, `channel === null`, `message_count === 0` (and no draft user message submitted yet), and a non-empty `workspace_dir` is resolved.
+  * Returns `true` **only** when `activeMode === "work"`, `connector_id === null`, `message_count === 0` (and no draft user message submitted yet), and a non-empty `workspace_dir` is resolved.
   * When active, `.input-shell.has-context-bar` wraps `.input-pill` in an elevated translucent outer shell (`border-radius: 24px`, `padding: 4px`) hosting:
     * **Project Switcher (`#btn-input-project`):** `[folder.svg] <Folder Name> ⌄` — opens a popover listing known Work project folders plus `Open Project Folder...` (`showPromptDialog`).
     * **Git Branch Switcher (`#btn-input-branch`):** `[git-branch.svg] <Branch> ⌄` — lists branches via `workspace.branches` and switches via `workspace.checkout`.

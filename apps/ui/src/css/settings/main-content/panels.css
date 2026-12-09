@@ -3,16 +3,16 @@
  * Only styles shared across multiple category panels live here.
  * ============================================================================ */
 
-/* Shared clickable entity card list (used by Models & Channels) */
+/* Shared clickable entity card list (used by Models & Connectors) */
 .models-providers-list,
-.channels-cards-list {
+.connectors-cards-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .provider-card,
-.channel-card {
+.connector-card {
   width: 100%;
   padding: 12px 14px;
   border-radius: 16px;
@@ -30,13 +30,13 @@
 }
 
 .provider-card:hover,
-.channel-card:hover {
+.connector-card:hover {
   background-color: var(--bg-surface-2);
   border-color: rgba(255, 255, 255, 0.2);
 }
 
 .provider-icon-wrapper,
-.channel-icon-wrapper {
+.connector-icon-wrapper {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-badge);
@@ -49,7 +49,7 @@
 }
 
 .provider-icon,
-.channel-icon {
+.connector-icon {
   width: 20px;
   height: 20px;
   display: inline-block;
@@ -58,8 +58,12 @@
   background-position: center;
 }
 
+.connector-icon {
+  background-color: var(--text-primary);
+}
+
 .provider-info,
-.channel-info {
+.connector-info {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -68,7 +72,7 @@
 }
 
 .provider-label,
-.channel-label {
+.connector-label {
   font-family: var(--ui-font);
   font-size: 13.5px;
   font-weight: 600;
@@ -76,7 +80,7 @@
 }
 
 .provider-action,
-.channel-action {
+.connector-action {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -84,7 +88,7 @@
 }
 
 .provider-active-badge,
-.channel-status-badge {
+.connector-status-badge {
   height: 22px;
   padding: 0 9px;
   border-radius: var(--radius-pill);
@@ -98,14 +102,14 @@
 }
 
 .provider-active-badge,
-.channel-status-badge.is-enabled {
+.connector-status-badge.is-enabled {
   background-color: var(--accent-mono-bg);
   color: var(--accent-mono-fg);
   border-color: var(--accent-mono-bg);
 }
 
 .provider-chevron,
-.channel-chevron {
+.connector-chevron {
   width: 14px;
   height: 14px;
   background-color: var(--text-secondary);

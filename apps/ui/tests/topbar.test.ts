@@ -34,8 +34,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "res_01",
     mode: "research",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "Tauri IPC Latency Study",
     host: "mobile",
     workspace_dir: null,
@@ -49,8 +48,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "wrk_01",
     mode: "work",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "Build Shared Topbar",
     host: "desktop",
     workspace_dir: "D:\\Operon",
@@ -64,9 +62,8 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "chn_01",
     mode: "work",
-    channel: "whatsapp",
-    role: "guest",
-    title: "Client inquiry",
+    connector_id: "mcp_telegram",
+    title: "Mobile Check-in (Telegram)",
     host: null,
     workspace_dir: null,
     created_at: "2026-12-03T09:00:00Z",
@@ -187,10 +184,10 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
     assert.equal(researchActive.canCopyWorkingDir, false);
     assert.equal(researchActive.canMoveToProject, false);
 
-    // Channel session is Work mode but must not allow Move to project.
+    // Connector session is Work mode but must not allow Move to project.
     appState.selectSession("chn_01", null);
-    const channelActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
-    assert.equal(channelActive.canMoveToProject, false);
+    const connectorActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+    assert.equal(connectorActive.canMoveToProject, false);
   }
 
   appState.resetForTests();
@@ -215,9 +212,8 @@ test("formatSessionAsMarkdown and buildSessionDeeplink produce spec-compliant ou
     id: "res_01",
     title: "Liquid Glass Spec",
     mode: "research",
-    role: "owner",
     host: "desktop",
-    channel: null,
+    connector_id: null,
     workspace_dir: null,
     created_at: "2026-12-01T10:00:00Z",
     updated_at: "2026-12-01T10:05:00Z",
@@ -334,7 +330,7 @@ test("resolveTopbarNewChatTarget mirrors currently active project or non-project
     workspaceDir: "D:\\Operon",
   });
 
-  // Active non-project Channel / general Work session -> creates non-project Work chat even if workspace state lagged.
+  // Active non-project Connector / general Work session -> creates non-project Work chat even if workspace state lagged.
   appState.setActiveSessionId("chn_01");
   appState.setActiveWorkspaceDir("D:\\Operon");
   assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {

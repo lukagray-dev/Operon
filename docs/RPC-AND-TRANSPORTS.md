@@ -125,7 +125,7 @@ All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirr
 
 * **Framing:** Direct in-process call (`operon_bridge::RpcRouter`) compiled into `apps/tauri/src-tauri` (Android `.so` / iOS staticlib) because mobile OS sandboxes restrict spawning child binaries.
 * **Host Shell:** `#[tauri::command] async fn rpc_call(...)` passes JSON-RPC payloads directly to `RpcRouter`, while the Mobile `RpcSink` emits streaming notifications via `app_handle.emit("operon:rpc", json_str)`.
-* **Local Capability Scope:** Locally runs **AI Research** (`mode == "research"`) only; Desktop-only `operon-rs` modules (`tools::shell`, `tools::browser`, `mcp`, `channels`, `cron`) are compiled out via `#[cfg(not(any(target_os = "android", target_os = "ios")))]`. Work-mode requests target paired Desktop/VS Code instances through `remote::client`.
+* **Local Capability Scope:** Locally runs **AI Research** (`mode == "research"`) only; Desktop-only `operon-rs` modules (`tools::shell`, `tools::browser`, `mcp`, `cron`) are compiled out via `#[cfg(not(any(target_os = "android", target_os = "ios")))]`. Work-mode requests target paired Desktop/VS Code instances through `remote::client`.
 
 ### 3.3 VS Code (`apps/vscode`)
 
@@ -191,7 +191,7 @@ All RPC methods use **lowercase `domain.action`** naming with typed `serde` para
 ### 5.1 System & Host (`handlers/mod.rs`)
 
 * `system.ping` $\rightarrow$ `{ "ok": true, "version": "0.1.0" }`
-* `system.info` $\rightarrow$ Returns `operon` daemon version, OS (`windows` | `macos` | `linux` | `android` | `ios`), `~/.operon/` root path, and available capabilities (`has_shell`, `has_browser`, `has_channels`, `has_remote`).
+* `system.info` $\rightarrow$ Returns `operon` daemon version, OS (`windows` | `macos` | `linux` | `android` | `ios`), `~/.operon/` root path, and available capabilities (`has_shell`, `has_browser`, `has_connectors`, `has_remote`).
 
 ### 5.2 Sessions & Execution (`handlers/session.rs`)
 
@@ -216,13 +216,12 @@ All RPC methods use **lowercase `domain.action`** naming with typed `serde` para
 * `approval.respond` — Params: `{ session_id, request_id, decision: "allow" | "deny" | "allow_once" | "allow_and_add" }`. Delivers `SessionCommand` to the suspended `session_id` (and persists directory allowlist via `operon-rs` on `"allow_and_add"`).
 * `ask.respond` — Params: `{ session_id, request_id, answer }`. Resumes `ask_question` with the selected choice or custom `"Other"` text.
 
-### 5.5 Settings, Permissions, Channels & Memory (`handlers/settings.rs`)
+### 5.5 Settings, Permissions, Connectors & Memory (`handlers/settings.rs`)
 
-* `settings.get` — Returns `{ app, profile_redacted, permissions, channels, mcp, cron }`.
-* `settings.save_app` / `settings.save_profile` / `settings.save_permissions` / `settings.save_channels` / `settings.save_mcp` / `settings.save_cron` — Validates and atomically writes the corresponding `~/.operon/config/*.json` file (preserving cross-OS `allowed_directories`).
-* `settings.memory_list` / `settings.memory_read` / `settings.memory_write` / `settings.memory_delete` — Owner/Guest memory inspection & editing scoped to `memory/{owner|guest}/` for the Settings Memory tab.
-* `channels.test` — Verifies connector credentials/connectivity for a configured channel (`whatsapp`, `telegram`, `discord`, `slack`, `feishu`).
-* `channels.whatsapp_pair` — Initiates WhatsApp pairing (`mode: "qr" | "code"`) and returns `{ mode, pairing_code?, qr_svg_data_uri? }`.
+* `settings.get` — Returns `{ app, profile_redacted, permissions, mcp, cron }`.
+* `settings.save_app` / `settings.save_profile` / `settings.save_permissions` / `settings.save_mcp` / `settings.save_cron` — Validates and atomically writes the corresponding `~/.operon/config/*.json` file (preserving cross-OS `allowed_directories`).
+* `settings.memory_list` / `settings.memory_read` / `settings.memory_write` / `settings.memory_delete` — Persistent memory inspection & editing scoped to `~/.operon/memory/` for the Settings Memory tab.
+* `mcp.test` — Connects to a configured MCP server (`server_id`), runs `initialize` + `tools/list`, and returns `{ ok, message, tools }`.
 
 ### 5.6 Providers & Discovery (`handlers/provider.rs`)
 
@@ -307,14 +306,14 @@ Avoid building all `operon-bridge/handlers/*` before `operon-rs` types exist, an
    * **Slice B (AI Research):** `tools/web` + `session/runner/citations.rs` $\rightarrow$ AI Research mode live across Mobile, Desktop, VS Code, and Chrome.
    * **Slice C (Work Tools & Policy):** `policy` + `tools/{fs, memory, shell, session_tools}` $\rightarrow$ `handlers/approval.rs`.
    * **Slice D (Browser Co-Pilot):** `tools/browser` $\rightarrow$ `host/browser_bridge.rs` + `apps/chrome/src/background.js`.
-   * **Slice E (Sync, Remote & Automations):** `sync` $\rightarrow$ `remote` $\rightarrow$ `mcp` / `channels` / `cron`.
+   * **Slice E (Sync, Remote & Automations):** `sync` $\rightarrow$ `remote` $\rightarrow$ `mcp` / `cron`.
 
 ### 8.2 Direct Type Passthrough & When to Modify `operon-bridge`
 
 `operon-bridge` **reuses `operon_rs` `serde` structs directly** (`SessionEvent`, `SessionCommand`, `config::schema::*`, session schemas) instead of maintaining duplicate bridge-only DTO structs.
 
 * **Changes that require ZERO edits to `operon-bridge`:**
-  * Adding or updating LLM provider adapters, `edit_file` fuzzy matching, compaction logic, `SOUL.md`/`AGENTS.md` prompt assembly, `mcp`, `channels`, or `cron` internals.
+  * Adding or updating LLM provider adapters, `edit_file` fuzzy matching, compaction logic, `SOUL.md`/`AGENTS.md` prompt assembly, `mcp`, or `cron` internals.
   * Adding a new built-in tool inside `operon-rs/src/tools/` (tools stream generically via `SessionEvent` tool call/result/approval variants).
   * Adding fields to `operon-rs` `Session`, `Config`, or `SessionEvent` structs (passed straight through `serde` to TypeScript).
   * Pure `apps/ui/` styling, layout, Markdown/KaTeX rendering, or `[data-host]` UI changes.

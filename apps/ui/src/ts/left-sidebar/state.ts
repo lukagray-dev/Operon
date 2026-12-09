@@ -31,7 +31,7 @@ function sortSessionsForSidebar(items: SessionSummary[]): SessionSummary[] {
 }
 
 /**
- * Groups and filters `sessions` into Projects, Standalone Chats, and Channel lists
+ * Groups and filters `sessions` into Projects, Standalone Chats, and Connector sessions
  * according to the active `mode` (`work` vs `research`) and `searchQuery`.
  */
 export function buildSidebarRenderModel(
@@ -50,8 +50,8 @@ export function buildSidebarRenderModel(
     }
     const inTitle = item.title.toLowerCase().includes(query);
     const inWorkspace = (item.workspace_dir ?? "").toLowerCase().includes(query);
-    const inChannel = (item.channel ?? "").toLowerCase().includes(query);
-    return inTitle || inWorkspace || inChannel;
+    const inConnector = (item.connector_id ?? "").toLowerCase().includes(query);
+    return inTitle || inWorkspace || inConnector;
   });
 
   if (mode === "research") {
@@ -59,28 +59,17 @@ export function buildSidebarRenderModel(
       mode,
       projects: [],
       chats: sortSessionsForSidebar(matching),
-      whatsapp: [],
-      telegram: [],
+      connectors: [],
     };
   }
 
   const projectMap = new Map<string, SessionSummary[]>();
   const chats: SessionSummary[] = [];
-  const whatsapp: SessionSummary[] = [];
-  const telegram: SessionSummary[] = [];
+  const connectors: SessionSummary[] = [];
 
   for (const item of matching) {
-    if (item.channel === "whatsapp") {
-      whatsapp.push(item);
-      continue;
-    }
-    if (item.channel === "telegram") {
-      telegram.push(item);
-      continue;
-    }
-    if (item.channel !== null) {
-      // Other future connectors also surface under standalone unless grouped later.
-      chats.push(item);
+    if (item.connector_id !== null) {
+      connectors.push(item);
       continue;
     }
     if (item.workspace_dir) {
@@ -106,8 +95,7 @@ export function buildSidebarRenderModel(
     mode,
     projects,
     chats: sortSessionsForSidebar(chats),
-    whatsapp: sortSessionsForSidebar(whatsapp),
-    telegram: sortSessionsForSidebar(telegram),
+    connectors: sortSessionsForSidebar(connectors),
   };
 }
 
@@ -117,8 +105,7 @@ export class SidebarStateManager {
   private searchQuery = "";
   private projectsCollapsed = false;
   private chatsCollapsed = false;
-  private whatsappCollapsed = false;
-  private telegramCollapsed = false;
+  private connectorsCollapsed = false;
   private readonly collapsedProjects = new Set<string>();
   private readonly listeners = new Set<SidebarChangeListener>();
 
@@ -160,21 +147,12 @@ export class SidebarStateManager {
     this.notify();
   }
 
-  public isWhatsAppCollapsed(): boolean {
-    return this.whatsappCollapsed;
+  public isConnectorsCollapsed(): boolean {
+    return this.connectorsCollapsed;
   }
 
-  public toggleWhatsAppCollapsed(): void {
-    this.whatsappCollapsed = !this.whatsappCollapsed;
-    this.notify();
-  }
-
-  public isTelegramCollapsed(): boolean {
-    return this.telegramCollapsed;
-  }
-
-  public toggleTelegramCollapsed(): void {
-    this.telegramCollapsed = !this.telegramCollapsed;
+  public toggleConnectorsCollapsed(): void {
+    this.connectorsCollapsed = !this.connectorsCollapsed;
     this.notify();
   }
 
@@ -204,8 +182,7 @@ export class SidebarStateManager {
     this.searchQuery = "";
     this.projectsCollapsed = false;
     this.chatsCollapsed = false;
-    this.whatsappCollapsed = false;
-    this.telegramCollapsed = false;
+    this.connectorsCollapsed = false;
     this.collapsedProjects.clear();
     this.notify();
   }

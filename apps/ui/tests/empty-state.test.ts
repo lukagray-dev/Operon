@@ -37,8 +37,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "wrk_empty",
     mode: "work",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "New Conversation",
     host: "desktop",
     workspace_dir: "D:\\Operon",
@@ -52,8 +51,7 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   {
     id: "res_active",
     mode: "research",
-    channel: null,
-    role: "owner",
+    connector_id: null,
     title: "Grounded Research",
     host: "desktop",
     workspace_dir: null,

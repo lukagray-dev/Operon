@@ -27,7 +27,10 @@ import {
   cleanupAppearanceOrbs,
   renderAppearancePanel,
 } from "./main-content/appearance/appearance.js";
-import { renderChannelsPanel, resetChannelsSubView } from "./main-content/channels/channels.js";
+import {
+  renderConnectorsPanel,
+  resetConnectorsSubView,
+} from "./main-content/connectors/connectors.js";
 import { renderGeneralPanel } from "./main-content/general/general.js";
 import { refreshMemoryPanelData, renderMemoryPanel } from "./main-content/memory/memory.js";
 import { renderModelsPanel, resetModelsSubView } from "./main-content/models/models.js";
@@ -66,8 +69,8 @@ function renderActiveCategoryPanel(
   if (tab !== "models") {
     resetModelsSubView();
   }
-  if (tab !== "channels") {
-    resetChannelsSubView();
+  if (tab !== "connectors") {
+    resetConnectorsSubView();
   }
 
   switch (tab) {
@@ -83,8 +86,8 @@ function renderActiveCategoryPanel(
     case "permissions":
       renderPermissionsPanel(hostEl, bundle, host);
       return;
-    case "channels":
-      renderChannelsPanel(hostEl, bundle, host);
+    case "connectors":
+      renderConnectorsPanel(hostEl, bundle, host);
       return;
     case "memory":
       renderMemoryPanel(hostEl, bundle, host);

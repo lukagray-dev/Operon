@@ -21,7 +21,7 @@
   contain: layout style;
 }
 
-.channel-readonly-banner {
+.connector-readonly-banner {
   align-self: center;
   padding: 5px 12px;
   border-radius: var(--radius-pill);

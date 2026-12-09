@@ -73,7 +73,7 @@ export function buildTopbarDisplayModel(
       !isMobile &&
       activeSession !== null &&
       activeSession.mode === "work" &&
-      activeSession.channel === null,
+      activeSession.connector_id === null,
   };
 }
 

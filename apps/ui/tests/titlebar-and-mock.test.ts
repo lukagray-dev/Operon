@@ -91,8 +91,8 @@ test("createMockTransport handles window chrome RPCs, session creation, and stor
   const ping = await client.call<{ ok: boolean; version: string }>("system.ping");
   assert.equal(ping.ok, true);
 
-  const info = await client.call<{ capabilities: { has_channels: boolean } }>("system.info");
-  assert.equal(info.capabilities.has_channels, true);
+  const info = await client.call<{ capabilities: { has_connectors: boolean } }>("system.info");
+  assert.equal(info.capabilities.has_connectors, true);
 
   // Window maximize state flips deterministically in mock memory.
   const initialMax = await client.call<{ maximized: boolean }>("window.is_maximized");

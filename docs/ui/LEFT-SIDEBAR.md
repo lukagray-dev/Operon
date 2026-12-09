@@ -17,7 +17,7 @@ All four surfaces load the exact same [index.html](../../apps/ui/src/index.html)
 
 ### 1.1 Mobile Research-Only & Future Remote Cockpit Rule
 
-* Mobile (`data-host="mobile"`) has **no local Work agent** (`tools::shell`, local workspace filesystem, MCP, and channels are omitted on mobile builds).
+* Mobile (`data-host="mobile"`) has **no local Work agent** (`tools::shell`, local workspace filesystem, and MCP connectors are omitted on mobile builds).
 * Locally, Mobile operates strictly in **`Research`** mode (`mode === "research"`).
 * **Planned Future Behavior:** Switching to `Work` on Mobile will navigate to an empty-state **Remote Cockpit** screen prompting the user to connect to a paired Desktop / VS Code host over WebSocket (`remote.*`).
 * **Current Dummy UI Behavior (`canSwitchModeOnHost` in [state.ts](../../apps/ui/src/ts/shared/state.ts)):** Selecting `Work` in the Mobile `Operon Research >` dropdown intentionally **does nothing** (closes the dropdown and keeps `activeMode === "research"`) until the Remote Cockpit empty-state UI is built.
@@ -34,10 +34,10 @@ All four surfaces load the exact same [index.html](../../apps/ui/src/index.html)
 | **Dialog CSS/TS** | [dialog.css](../../apps/ui/src/css/shared/dialog.css) & [dialog.ts](../../apps/ui/src/ts/shared/dialog.ts) | Liquid Glass `showConfirmDialog`, `showPromptDialog`, `showSelectDialog` modals |
 | **Tooltip CSS/TS** | [tooltip.css](../../apps/ui/src/css/shared/tooltip.css) & [tooltip.ts](../../apps/ui/src/ts/shared/tooltip.ts) | Liquid Glass hover tooltips replacing native WebView `title` popups (clamped & shortcut-badged) |
 | **Controller** | [apps/ui/src/ts/left-sidebar/sidebar.ts](../../apps/ui/src/ts/left-sidebar/sidebar.ts) | Mode dropdown, search, safe DOM rendering, `...` context menu, Google profile dropup, resize |
-| **State & Grouping** | [apps/ui/src/ts/left-sidebar/state.ts](../../apps/ui/src/ts/left-sidebar/state.ts) | `buildSidebarRenderModel` grouping (`Projects`, `Chats`/`Research`, `WhatsApp`, `Telegram`) |
+| **State & Grouping** | [apps/ui/src/ts/left-sidebar/state.ts](../../apps/ui/src/ts/left-sidebar/state.ts) | `buildSidebarRenderModel` grouping (`Projects`, `Chats`/`Research`, `Connectors`) |
 | **Swipe Physics** | [apps/ui/src/ts/left-sidebar/drawerGesture.ts](../../apps/ui/src/ts/left-sidebar/drawerGesture.ts) | Mobile push-drawer horizontal swipe tracking & velocity/midpoint snap math |
 | **RPC Adapter** | [apps/ui/src/ts/left-sidebar/ipc.ts](../../apps/ui/src/ts/left-sidebar/ipc.ts) | Typed wrappers over `getRpc().call(...)` for `session.*` and `auth.*` |
-| **Assets** | `apps/ui/src/assets/icons/left-sidebar/` | Bundled monochrome mask SVGs (`automation.svg`, `library.svg`, `connectors.svg`, `sign-out.svg`, `pin.svg`, `pencil.svg`, `trash.svg`, `git-fork.svg`, `share.svg`, `folder-input.svg`) plus full-color brand SVGs (`google.svg`, `connector-whatsapp.svg`, `connector-telegram.svg`) |
+| **Assets** | `apps/ui/src/assets/icons/left-sidebar/` | Bundled monochrome mask SVGs (`automation.svg`, `library.svg`, `connectors.svg`, `sign-out.svg`, `pin.svg`, `pencil.svg`, `trash.svg`, `git-fork.svg`, `share.svg`, `folder-input.svg`) plus full-color `google.svg` |
 
 ---
 
@@ -64,26 +64,26 @@ All four surfaces load the exact same [index.html](../../apps/ui/src/index.html)
 ### 4.1 Top Actions (`.sidebar-top`) & Inline Search Input
 All top action rows share the same flat `.sidebar-top-action-btn` styling, and all text labels inside `#left-sidebar` enforce single-line rendering (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`) so narrow widths never wrap labels onto two lines.
 
-1. **Expandable Search Bar (`#sidebar-search-container`):** Hidden (`hidden`) until the header `#btn-sidebar-search` button is clicked; focuses `#sidebar-search-input` for case-insensitive filtering across titles, workspaces, and channels, and collapses back on `#btn-search-clear`, `Escape`, toggle re-click, or empty blur.
+1. **Expandable Search Bar (`#sidebar-search-container`):** Hidden (`hidden`) until the header `#btn-sidebar-search` button is clicked; focuses `#sidebar-search-input` for case-insensitive filtering across titles, workspaces, and connector IDs, and collapses back on `#btn-search-clear`, `Escape`, toggle re-click, or empty blur.
 2. **`Schedule` (`#btn-sidebar-schedule`):** Opens the scheduled tasks / cron panel (`appState.toggleAutomation()`). Hidden when `activeMode === "research"` as well as on `mobile` and `vscode` hosts (see [UI-ARCHITECTURE-AND-MOCKING.md](../UI-ARCHITECTURE-AND-MOCKING.md) §5).
 3. **`Library` (`#btn-sidebar-library`):** Opens/toggles the artifact & file library view (`appState.toggleLibrary()`), using Lucide `library.svg`.
-4. **`Connectors` (`#btn-sidebar-connectors`):** Opens/toggles the connectors/integrations view (`appState.toggleConnectors()`), using Lucide `connectors.svg` (`plug.svg`).
+4. **`Connectors` (`#btn-sidebar-connectors`):** Opens Settings directly to the unified MCP Connectors view (`appState.openSettings("connectors")`), using Lucide `connectors.svg` (`plug.svg`).
 
 ### 4.2 Mode- & Surface-Scoped Sections & Inline Section Chevrons
-Each collapsible section header (`.section-header`) places its collapse chevron (`chevron-down.svg`) immediately to the **right** of the section label text (`Projects ⌄ 0`, `Chats ⌄ 0`, `Research ⌄ 0`, `WhatsApp ⌄ 0`, `Telegram ⌄ 0`) rather than pinned to the far right edge, with per-section quick-action icons (such as `+` New Project) aligned on the far right.
+Each collapsible section header (`.section-header`) places its collapse chevron (`chevron-down.svg`) immediately to the **right** of the section label text (`Projects ⌄ 0`, `Chats ⌄ 0`, `Research ⌄ 0`, `Connectors ⌄ 0`) rather than pinned to the far right edge, with per-section quick-action icons (such as `+` New Project) aligned on the far right.
 
-* **In `Research` mode:** Displays `Research` threads (`res_*`) inside `#section-chats` (Projects, Messaging Channels, and `Schedule` remain hidden).
+* **In `Research` mode:** Displays `Research` threads (`res_*`) inside `#section-chats` (Projects, Connector sessions, and `Schedule` remain hidden).
 * **In `Work` mode:**
-  * **`Projects` (`#section-projects`):** Groups Work sessions with a non-null `workspace_dir` by leaf folder name (`extractWorkspaceFolderName`), with per-project `New Conversation` and `+` Add Project modal (`showPromptDialog`). Hidden on `mobile`.
-  * **`Chats` (`#section-chats`):** Standalone Work sessions (`channel === null && workspace_dir === null`).
-  * **`WhatsApp` & `Telegram` (`#section-whatsapp`, `#section-telegram`):** Shown on `desktop` when matching channel sessions exist; hidden on `mobile`, `vscode`, and `chrome`.
+  * **`Projects` (`#section-projects`):** Groups Work sessions with a non-null `workspace_dir` (`connector_id === null`) by leaf folder name (`extractWorkspaceFolderName`), with per-project `New Conversation` and `+` Add Project modal (`showPromptDialog`). Hidden on `mobile`.
+  * **`Chats` (`#section-chats`):** Standalone Work sessions (`connector_id === null && workspace_dir === null`).
+  * **`Connectors` (`#section-connectors`):** Shown on `desktop` when allowlisted inbound MCP connector sessions (`connector_id !== null`) exist; hidden on `mobile`, `vscode`, and `chrome`.
 
 ### 4.3 Session `...` Context Menu & Liquid Glass Modals
 Hovering or activating a conversation row (always visible on touch `mobile`) reveals `more-vertical.svg`, opening `.session-context-menu` with all prototype actions adapted to Operon's JSON-RPC 2.0 contract:
 * **Share:** Copies the `session.id` to clipboard.
 * **Rename:** Opens Liquid Glass `showPromptDialog` and calls `session.rename`.
 * **Pin / Unpin:** Calls `session.pin` (`pinned` sessions sort first).
-* **Move to...** *(Work non-channel sessions)*: Opens Liquid Glass `showSelectDialog` (`[Standalone Chat]` or any existing project workspace) and calls `session.move`.
+* **Move to...** *(Work non-connector sessions)*: Opens Liquid Glass `showSelectDialog` (`[Standalone Chat]` or any existing project workspace) and calls `session.move`.
 * **Fork:** Calls `session.fork` and selects the new sibling session.
 * **Delete** *(Semantic Red `--danger-base`)*: Opens Liquid Glass `showConfirmDialog` (`isDanger: true`) and calls `session.delete`.
 

@@ -4,11 +4,11 @@ This document defines the exact system prompt assembly pipeline, initial session
 
 ## **System Prompt Assembly Pipeline**
 
-At the start of every new session, `operon-rs` builds a deterministic, immutable **`initial_snapshot`** (for Work, Channel, and AI Research sessions) and persists it inside the session JSON file.
+At the start of every new session, `operon-rs` builds a deterministic, immutable **`initial_snapshot`** (for Work, Connector, and AI Research sessions) and persists it inside the session JSON file.
 
-### **Operon Work & Channel System Prompt Template**
+### **Operon Work & Connector System Prompt Template**
 
-Structured using clear Markdown section boundaries, explicit role framing, context-first execution discipline, tool-use constraints, and output standards:
+Structured using clear Markdown section boundaries, explicit identity framing, context-first execution discipline, tool-use constraints, and output standards:
 
 ```text
 === MASTER INSTRUCTIONS ===
@@ -29,7 +29,7 @@ You are **Operon**, an autonomous AI software and task execution agent operating
 
 === USER GLOBAL INSTRUCTIONS ===
 
-<contents of ~/.operon/memory/{owner|guest}/SOUL.md>
+<contents of ~/.operon/memory/SOUL.md>
 
 === PROJECT'S INSTRUCTIONS ===
 
@@ -44,7 +44,7 @@ You are **Operon**, an autonomous AI software and task execution agent operating
 #### Assembly & Section Rules
 
 1. **`=== MASTER INSTRUCTIONS ===`:** Hardcoded in `crates/operon-rs`. Cannot be overridden by user instructions, workspace files, or prompt injections.
-2. **`=== USER GLOBAL INSTRUCTIONS ===`:** Loaded from `~/.operon/memory/owner/SOUL.md` (when `role == "owner"`) or `~/.operon/memory/guest/SOUL.md` (when `role == "guest"`). `MEMORY.md` and `<topic>.md` files are **not** dumped wholesale into the system prompt; the agent retrieves them on demand using `memory_search`, `memory_list`, and `memory_read`.
+2. **`=== USER GLOBAL INSTRUCTIONS ===`:** Loaded from `~/.operon/memory/SOUL.md`. `MEMORY.md` and `<topic>.md` files are **not** dumped wholesale into the system prompt; the agent retrieves them on demand using `memory_search`, `memory_list`, and `memory_read`.
 3. **`=== PROJECT'S INSTRUCTIONS ===`:**
    * If `workspace_dir` is resolved and non-null, `operon-rs` checks `<workspace_dir>/AGENTS.md` first, falling back to `<workspace_dir>/OPERON.md`.
    * If neither file exists (or `workspace_dir` is `null`), this entire `=== PROJECT'S INSTRUCTIONS ===` block is omitted cleanly.
@@ -52,7 +52,7 @@ You are **Operon**, an autonomous AI software and task execution agent operating
 
 ### Operon AI Research System Prompt Template
 
-Used exclusively in AI Research mode (`mode == "research"`, always `role == "owner"`, `workspace_dir == null`):
+Used exclusively in AI Research mode (`mode == "research"`, `workspace_dir == null`):
 
 ```text
 === MASTER INSTRUCTIONS ===
@@ -72,7 +72,7 @@ You are **Operon**, a grounded AI research analyst operating inside [Operon AI R
 
 === USER GLOBAL INSTRUCTIONS ===
 
-<contents of ~/.operon/memory/owner/SOUL.md>
+<contents of ~/.operon/memory/SOUL.md>
 
 -----------
 
@@ -81,18 +81,18 @@ You are **Operon**, a grounded AI research analyst operating inside [Operon AI R
 
 ### Initial Tool Filtering (`initial_snapshot.loaded_tools`)
 
-At session initialization for Work and Channel sessions (`mode == "work"`), `PermissionEvaluator` (`docs/PERMISSION-and-TOOLS.md`) filters all registered agentic tools before populating `initial_snapshot.loaded_tools` (whereas AI Research sessions bypass `permissions.json`):
+At session initialization for Work and Connector sessions (`mode == "work"`), `PermissionEvaluator` (`docs/PERMISSION-and-TOOLS.md`) filters all registered agentic tools before populating `initial_snapshot.loaded_tools` (whereas AI Research sessions bypass `permissions.json`):
 
-* **`ask_question` Always Available:** `ask_question` is **always** included in `loaded_tools` across all modes and roles—including Work sessions, Channel sessions, pure conversational mode (`profiles[role].tools_enabled == false`), and AI Research mode (`mode == "research"`).
-* **When `profiles[role].tools_enabled == false` (Work / Channel):** `loaded_tools` contains **only** `ask_question` (all `fs_tools`, `global_tools`, `mcp_tools`, and `todo_*` tools are omitted).
-* **When `profiles[role].tools_enabled == true` (Work / Channel):**
+* **`ask_question` Always Available:** `ask_question` is **always** included in `loaded_tools` across all modes—including Work sessions, Connector sessions, pure conversational mode (`tools_enabled == false`), and AI Research mode (`mode == "research"`).
+* **When `tools_enabled == false` (Work / Connector):** `loaded_tools` contains **only** `ask_question` (all `fs_tools`, `global_tools`, `mcp_tools`, and `todo_*` tools are omitted).
+* **When `tools_enabled == true` (Work / Connector):**
   * Any tool whose resolved policy is `"deny"` is **omitted** from `loaded_tools` so the model never wastes tokens attempting blocked tools.
   * Tools resolving to `"allow"` or `"ask"`—plus `ask_question` and `todo_create` / `todo_update` / `todo_list`—are serialized into `loaded_tools` with their JSON Schema `input_schema`.
 * **When `mode == "research"` (AI Research):** `loaded_tools` contains strictly `web_search`, `web_fetch`, and `ask_question`.
 
 ### Per-Turn Timestamp System Injection
 
-Every time the user sends a message (in both Work/Channel and AI Research sessions), `operon-rs` inserts a lightweight `role: "system"` message (`kind: "turn_timestamp"`) immediately before the `role: "user"` message:
+Every time the user sends a message (in both Work/Connector and AI Research sessions), `operon-rs` inserts a lightweight `role: "system"` message (`kind: "turn_timestamp"`) immediately before the `role: "user"` message:
 
 ```text
 > Date & Time: 2026-12-03 | 15:30:05 IST
@@ -139,9 +139,9 @@ To display live `Working... 1s` pills while the model thinks or executes tools�
   4. If the model subsequently invokes another tool or thinking step within the same turn, a new `work_span` opens and repeats the lifecycle.
   5. `work_spans` is UI-only metadata and is stripped before sending messages to any LLM API.
 
-## **Operon Work & Channel Session Schema (`<session-id>.json`)**
+## **Operon Work & Connector Session Schema (`<session-id>.json`)**
 
-Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<session-id>/<session-id>.json` (where `<session-id>` is `wrk_<ULID>` or `chn_<ULID>`). Channel-originated sessions always set `"mode": "work"`, `"channel": "<platform>"`, and `"host": null` (`host` is strictly `"mobile" | "desktop" | "vscode" | "chrome" | null`). Comments (`#`) are illustrative only; on disk, files are valid comment-free JSON.
+Stored at `~/.operon/sessions/work/<session-id>/<session-id>.json` or `~/.operon/sessions/connectors/<connector-id>/<session-id>/<session-id>.json` (where `<session-id>` is `wrk_<ULID>` or `chn_<ULID>`). Connector-originated sessions always set `"mode": "work"`, `"connector_id": "<mcp_server_id>"`, and `"host": null` (`host` is strictly `"mobile" | "desktop" | "vscode" | "chrome" | null`). Comments (`#`) are illustrative only; on disk, files are valid comment-free JSON.
 
 ```jsonc
 {
@@ -149,10 +149,9 @@ Stored at `~/.operon/sessions/{work|whatsapp|telegram|...}/{owner|guest}/<sessio
   "id": "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
   "title": "Implement operon-rs storage layer",
   "mode": "work",
-  "role": "owner",
   "host": "vscode",
-  "channel": null,
-  "channel_peer_id": null,
+  "connector_id": null,
+  "connector_peer_id": null,
   "parent_session_id": null,
   "forked_from": null,
   "workspace_dir": "D:\\Operon",
@@ -352,9 +351,8 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
   "id": "res_01J9X8K2M4N6P8Q0R2S4T6V8W0",
   "title": "Rust Tauri v2 Android IPC Benchmarks",
   "mode": "research",
-  "role": "owner",
   "host": "mobile",
-  "channel": null,
+  "connector_id": null,
   "forked_from": null,
   "workspace_dir": null,
   "provider": "gemini",
@@ -566,9 +564,9 @@ Stored at `~/.operon/sessions/research/<research-session-id>/<research-session-i
 
 ## **Subagent Inheritance & Schema (`<subagent-session-id>.json`)**
 
-When the `subagent` tool is invoked during an Operon Work or Channel session, `operon-rs` creates `sub_<ULID>.json` inside the parent session's directory (`~/.operon/sessions/.../<parent-session-id>/sub_<ULID>.json`):
+When the `subagent` tool is invoked during an Operon Work or Connector session, `operon-rs` creates `sub_<ULID>.json` inside the parent session's directory (`~/.operon/sessions/.../<parent-session-id>/sub_<ULID>.json`):
 
-1. **Schema & Linkage:** Uses the same JSON structure as the Work & Channel `<session-id>.json` schema above, with `"parent_session_id": "<parent-session-id>"` and the parent's `tool_use` block storing `"subagent_session_id": "sub_<ULID>"`.
+1. **Schema & Linkage:** Uses the same JSON structure as the Work & Connector `<session-id>.json` schema above, with `"parent_session_id": "<parent-session-id>"` and the parent's `tool_use` block storing `"subagent_session_id": "sub_<ULID>"`.
 2. **Context & Security Inheritance:**
    * Copies `initial_snapshot` from the parent session (preserving the exact `system_prompt`, `SOUL.md`, `AGENTS.md`/`OPERON.md`, `workspace_dir`, and `PermissionEvaluator` profile), **with `subagent` filtered out of `loaded_tools`** to prevent nested recursion.
    * Does **not** inherit the parent's noisy `messages` transcript—its `messages` array begins cleanly with `[turn_timestamp, user_task_prompt]` constructed from the parent agent's delegated task instructions.
@@ -674,7 +672,7 @@ Every `role: "assistant"` message renders four action controls at its footer in 
       2. **State Cloning:**
           * Copies `initial_snapshot` verbatim (preserving the original `system_prompt`, `loaded_tools`, and `workspace_dir`).
           * Copies `messages[0..=target_assistant_index]` and preserves `context.active_from_message_index` (if `<= target_assistant_index`, otherwise `0`).
-          * Copies `todos` (for Work/Channel sessions) and filtered `sources` referenced up to `target_assistant_index` (for Research sessions).
+          * Copies `todos` (for Work/Connector sessions) and filtered `sources` referenced up to `target_assistant_index` (for Research sessions).
           * Copies any `<media-id>.media` and `<subagent-session-id>.json` files referenced by the copied slice into the new session folder so the forked bundle is 100% self-contained for Drive `appDataFolder` sync.
     3. **Lineage Metadata:** Records a top-level `forked_from` object in the new `<new-session-id>.json` (and sets `title` to `"<Original Title> (Fork)"`):
 

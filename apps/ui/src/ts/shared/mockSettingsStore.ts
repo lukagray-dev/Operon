@@ -1,19 +1,16 @@
 /**
- * In-memory Settings, Providers, Permissions, Channels, and Markdown Memory store
+ * In-memory Settings, Providers, Permissions, Connectors, and Markdown Memory store
  * for `?mock=1` (`mockTransport.ts`).
  *
  * Why this lives in its own module:
  * - Keeps `mockTransport.ts` modular and well under ~1,000 lines while letting
  *   Settings panels read/write `config.json`, `profile.json`, `permissions.json`,
- *   `channels.json`, `mcp.json`, `cron.json`, and `memory/{owner|guest}/*.md`
+ *   `mcp.json`, `cron.json`, and `memory/*.md`
  *   using the exact JSON-RPC 2.0 contracts defined in `docs/RPC-AND-TRANSPORTS.md`.
  */
 
 import type {
   AppConfig,
-  ChannelConnectorConfig,
-  ChannelId,
-  ChannelsConfig,
   CronConfig,
   GoogleAccountProfile,
   McpConfig,
@@ -24,7 +21,6 @@ import type {
   ProfileConfig,
   ProviderInfo,
   ProviderListDefaults,
-  SessionRole,
   SettingsBundle,
   ToolGroupPolicy,
 } from "./types.js";
@@ -232,22 +228,6 @@ const DISCOVERY_CATALOG_BY_PROVIDER: Record<string, ModelCatalogEntry[]> = {
   ],
 };
 
-function createDefaultChannelConnector(id: ChannelId): ChannelConnectorConfig {
-  return {
-    id,
-    enabled: false,
-    owner_allowlist: id === "whatsapp" ? ["+919876543210"] : id === "telegram" ? ["123456789"] : [],
-    workspace_dir: "~/.operon/workspace",
-    session_data_dir: id === "whatsapp" ? "~/.operon/sessions/whatsapp/.auth" : "",
-    bot_token: "",
-    app_token: "",
-    app_id: "",
-    app_secret: "",
-    guild_id: "",
-    domain: "feishu",
-  };
-}
-
 function createInitialAppConfig(): AppConfig {
   return {
     version: 1,
@@ -264,8 +244,7 @@ function createInitialAppConfig(): AppConfig {
       show_live_orb: true,
     },
     workspace: {
-      owner_default_dir: "~/.operon/workspace",
-      guest_default_dir: null,
+      default_dir: "~/.operon/workspace",
     },
     sync: {
       drive_enabled: true,
@@ -379,112 +358,60 @@ function createInitialProfileConfig(defaults: ProviderListDefaults): ProfileConf
 function createInitialPermissionsConfig(): PermissionsConfig {
   return {
     version: 1,
-    profiles: {
-      owner: {
-        tools_enabled: true,
-        allowed_directories: ["~/.operon/workspace", "D:\\Operon"],
-        fs_tools: {
+    tools_enabled: true,
+    allowed_directories: ["~/.operon/workspace", "D:\\Operon"],
+    fs_tools: {
+      mode: "custom",
+      read_files: "allow",
+      write_file: "allow",
+      edit_file: "ask",
+      grep_search: "allow",
+      glob_search: "allow",
+      list_dir: "allow",
+      view_media: "allow",
+    },
+    global_tools: {
+      mode: "custom",
+      web_search: "allow",
+      web_fetch: "allow",
+      run_command: "ask",
+      subagent: "allow",
+      memory_search: "allow",
+      memory_read: "allow",
+      memory_write: "allow",
+      memory_edit: "ask",
+      memory_list: "allow",
+      memory_delete: "deny",
+    },
+    browser_tools: {
+      mode: "custom",
+      browser_tabs: "allow",
+      browser_navigate: "ask",
+      browser_snapshot: "allow",
+      browser_click: "ask",
+      browser_fill: "ask",
+      browser_scroll: "allow",
+    },
+    mcp_tools: {
+      servers: {
+        mcp_github: {
           mode: "custom",
-          read_files: "allow",
-          write_file: "allow",
-          edit_file: "ask",
-          grep_search: "allow",
-          glob_search: "allow",
-          list_dir: "allow",
-          view_media: "allow",
+          search_issues: "allow",
+          create_issue: "ask",
+          delete_repo: "deny",
         },
-        global_tools: {
+        mcp_calendar: {
           mode: "custom",
-          web_search: "allow",
-          web_fetch: "allow",
-          run_command: "ask",
-          subagent: "allow",
-          memory_search: "allow",
-          memory_read: "allow",
-          memory_write: "allow",
-          memory_edit: "ask",
-          memory_list: "allow",
-          memory_delete: "deny",
+          list_events: "allow",
+          create_event: "ask",
         },
-        browser_tools: {
-          mode: "custom",
-          browser_tabs: "allow",
-          browser_navigate: "ask",
-          browser_snapshot: "allow",
-          browser_click: "ask",
-          browser_fill: "ask",
-          browser_scroll: "allow",
-        },
-        mcp_tools: {
-          servers: {
-            mcp_github: {
-              mode: "custom",
-              search_issues: "allow",
-              create_issue: "ask",
-              delete_repo: "deny",
-            },
-            mcp_calendar: {
-              mode: "custom",
-              list_events: "allow",
-              create_event: "ask",
-            },
-          },
-        },
-      },
-      guest: {
-        tools_enabled: false,
-        allowed_directories: [],
-        fs_tools: {
-          mode: "custom",
-          read_files: "allow",
-          write_file: "deny",
-          edit_file: "deny",
-          grep_search: "allow",
-          glob_search: "allow",
-          list_dir: "allow",
-          view_media: "deny",
-        },
-        global_tools: {
-          mode: "custom",
-          web_search: "allow",
-          web_fetch: "allow",
-          run_command: "deny",
-          subagent: "deny",
-          memory_search: "deny",
-          memory_read: "deny",
-          memory_write: "deny",
-          memory_edit: "deny",
-          memory_list: "deny",
-          memory_delete: "deny",
-        },
-        mcp_tools: {
-          servers: {
-            mcp_github: {
-              mode: "deny_all",
-              search_issues: "deny",
-              create_issue: "deny",
-              delete_repo: "deny",
-            },
-            mcp_calendar: {
-              mode: "deny_all",
-              list_events: "deny",
-              create_event: "deny",
-            },
-          },
+        mcp_telegram: {
+          mode: "ask_all",
+          send_message: "ask",
+          list_chats: "allow",
         },
       },
     },
-  };
-}
-
-function createInitialChannelsConfig(): ChannelsConfig {
-  return {
-    version: 1,
-    whatsapp: createDefaultChannelConnector("whatsapp"),
-    telegram: createDefaultChannelConnector("telegram"),
-    discord: createDefaultChannelConnector("discord"),
-    slack: createDefaultChannelConnector("slack"),
-    feishu: createDefaultChannelConnector("feishu"),
   };
 }
 
@@ -503,6 +430,20 @@ function createInitialMcpConfig(): McpConfig {
         transport: "http",
         url: "http://localhost:3333/mcp",
       },
+      mcp_telegram: {
+        enabled: false,
+        transport: "stdio",
+        command: "npx",
+        args: ["-y", "@modelcontextprotocol/server-telegram"],
+        env: {
+          TELEGRAM_BOT_TOKEN: "",
+        },
+        inbound: {
+          enabled: true,
+          allowlist: ["123456789"],
+          workspace_dir: "~/.operon/workspace",
+        },
+      },
     },
   };
 }
@@ -517,10 +458,9 @@ function createInitialCronConfig(): CronConfig {
         enabled: true,
         schedule: "0 8 * * *",
         mode: "work",
-        role: "owner",
         prompt: "Summarize top engineering updates and calendar priorities.",
         delivery: {
-          channel: "telegram",
+          connector_id: "mcp_telegram",
           target_id: "123456789",
         },
         last_run_at: "2026-12-01T08:00:02Z",
@@ -536,59 +476,37 @@ interface StoredMemoryRecord {
   protected: boolean;
 }
 
-function createInitialMemoryFiles(): Record<SessionRole, Map<string, StoredMemoryRecord>> {
+function createInitialMemoryFiles(): Map<string, StoredMemoryRecord> {
   const now = "2026-12-01T16:30:00Z";
-  return {
-    owner: new Map<string, StoredMemoryRecord>([
-      [
-        "SOUL.md",
-        {
-          content:
-            "# Operon Owner Persona\n\n- Be direct, concise, and verification-driven.\n- Prefer zero-framework TypeScript and clean Rust modules.\n",
-          updated_at: now,
-          protected: true,
-        },
-      ],
-      [
-        "MEMORY.md",
-        {
-          content:
-            "# Persistent Owner Memory\n\n- Primary monorepo: `D:\\Operon`\n- Default monospace font: `KodeMono`\n",
-          updated_at: now,
-          protected: true,
-        },
-      ],
-      [
-        "project-operon.md",
-        {
-          content:
-            "# Operon Notes\n\n- All four surfaces (`desktop`, `mobile`, `vscode`, `chrome`) share `apps/ui/dist/`.\n",
-          updated_at: now,
-          protected: false,
-        },
-      ],
-    ]),
-    guest: new Map<string, StoredMemoryRecord>([
-      [
-        "SOUL.md",
-        {
-          content:
-            "# Operon Guest Persona\n\n- Be polite, helpful, and strictly respect Owner-configured boundaries.\n",
-          updated_at: now,
-          protected: true,
-        },
-      ],
-      [
-        "MEMORY.md",
-        {
-          content:
-            "# Persistent Guest Memory\n\n- Only store non-sensitive scheduling and inquiry context.\n",
-          updated_at: now,
-          protected: true,
-        },
-      ],
-    ]),
-  };
+  return new Map<string, StoredMemoryRecord>([
+    [
+      "SOUL.md",
+      {
+        content:
+          "# Operon Persona\n\n- Be direct, concise, and verification-driven.\n- Prefer zero-framework TypeScript and clean Rust modules.\n",
+        updated_at: now,
+        protected: true,
+      },
+    ],
+    [
+      "MEMORY.md",
+      {
+        content:
+          "# Persistent Memory\n\n- Primary monorepo: `D:\\Operon`\n- Default monospace font: `KodeMono`\n",
+        updated_at: now,
+        protected: true,
+      },
+    ],
+    [
+      "project-operon.md",
+      {
+        content:
+          "# Operon Notes\n\n- All four surfaces (`desktop`, `mobile`, `vscode`, `chrome`) share `apps/ui/dist/`.\n",
+        updated_at: now,
+        protected: false,
+      },
+    ],
+  ]);
 }
 
 function isValidMemoryFilename(filename: string): boolean {
@@ -599,14 +517,13 @@ function isValidMemoryFilename(filename: string): boolean {
 }
 
 /**
- * Stateful in-memory handler for all Settings, Provider Discovery, Channels,
- * and Role-Isolated Memory RPCs inside `mockTransport.ts`.
+ * Stateful in-memory handler for all Settings, Provider Discovery, MCP Connectors,
+ * and Markdown Memory RPCs inside `mockTransport.ts`.
  */
 export class MockSettingsStore {
   private appConfig: AppConfig = createInitialAppConfig();
   private profileConfig: ProfileConfig;
   private permissionsConfig: PermissionsConfig = createInitialPermissionsConfig();
-  private channelsConfig: ChannelsConfig = createInitialChannelsConfig();
   private mcpConfig: McpConfig = createInitialMcpConfig();
   private cronConfig: CronConfig = createInitialCronConfig();
   private readonly memoryFiles = createInitialMemoryFiles();
@@ -615,13 +532,13 @@ export class MockSettingsStore {
     this.profileConfig = createInitialProfileConfig(ctx.getProviderDefaults());
   }
 
-  /** Appends a canonicalized directory to Owner's allowlist when `allow_and_add` runs. */
+  /** Appends a canonicalized directory to `allowed_directories` when `allow_and_add` runs. */
   public addOwnerAllowedDirectory(dirPath: string): void {
     const trimmed = dirPath.trim();
     if (!trimmed) {
       return;
     }
-    const list = this.permissionsConfig.profiles.owner.allowed_directories;
+    const list = this.permissionsConfig.allowed_directories;
     if (!list.includes(trimmed)) {
       list.push(trimmed);
       this.ctx.emitStorageChanged(["~/.operon/config/permissions.json"], ["config"]);
@@ -635,7 +552,6 @@ export class MockSettingsStore {
       app: structuredClone(this.appConfig),
       profile_redacted: profileSnapshot,
       permissions: structuredClone(this.permissionsConfig),
-      channels: structuredClone(this.channelsConfig),
       mcp: structuredClone(this.mcpConfig),
       cron: structuredClone(this.cronConfig),
     };
@@ -704,22 +620,6 @@ export class MockSettingsStore {
         };
       }
 
-      case "settings.save_channels": {
-        const nextChannels = params.channels as ChannelsConfig | undefined;
-        if (!nextChannels || typeof nextChannels !== "object" || nextChannels.version !== 1) {
-          return {
-            handled: true,
-            error: { code: -32602, message: "Invalid params for settings.save_channels" },
-          };
-        }
-        this.channelsConfig = structuredClone(nextChannels);
-        this.ctx.emitStorageChanged(["~/.operon/config/channels.json"], ["config"]);
-        return {
-          handled: true,
-          result: { ok: true, channels: structuredClone(this.channelsConfig) },
-        };
-      }
-
       case "settings.save_mcp": {
         const nextMcp = params.mcp as McpConfig | undefined;
         if (!nextMcp || typeof nextMcp !== "object" || nextMcp.version !== 1) {
@@ -729,7 +629,23 @@ export class MockSettingsStore {
           };
         }
         this.mcpConfig = structuredClone(nextMcp);
-        this.ctx.emitStorageChanged(["~/.operon/config/mcp.json"], ["config"]);
+        // Ensure newly added servers are initialized in `permissions.mcp_tools.servers`
+        // with `ask_all`, and removed servers are cleaned up.
+        const existingServers = this.permissionsConfig.mcp_tools.servers;
+        for (const serverId of Object.keys(this.mcpConfig.servers)) {
+          if (!existingServers[serverId]) {
+            existingServers[serverId] = { mode: "ask_all" };
+          }
+        }
+        for (const serverId of Object.keys(existingServers)) {
+          if (!this.mcpConfig.servers[serverId]) {
+            delete existingServers[serverId];
+          }
+        }
+        this.ctx.emitStorageChanged(
+          ["~/.operon/config/mcp.json", "~/.operon/config/permissions.json"],
+          ["config"],
+        );
         return { handled: true, result: { ok: true, mcp: structuredClone(this.mcpConfig) } };
       }
 
@@ -775,10 +691,8 @@ export class MockSettingsStore {
       }
 
       case "settings.memory_list": {
-        const role = params.role === "guest" ? "guest" : "owner";
-        const bucket = this.memoryFiles[role];
         const files: MemoryFileEntry[] = [];
-        for (const [filename, rec] of bucket.entries()) {
+        for (const [filename, rec] of this.memoryFiles.entries()) {
           files.push({
             filename,
             size_bytes: new TextEncoder().encode(rec.content).byteLength,
@@ -790,11 +704,10 @@ export class MockSettingsStore {
           if (a.protected !== b.protected) return a.protected ? -1 : 1;
           return a.filename.localeCompare(b.filename);
         });
-        return { handled: true, result: { role, files } };
+        return { handled: true, result: { files } };
       }
 
       case "settings.memory_read": {
-        const role = params.role === "guest" ? "guest" : "owner";
         const filename = typeof params.filename === "string" ? params.filename.trim() : "";
         if (!isValidMemoryFilename(filename)) {
           return {
@@ -802,7 +715,7 @@ export class MockSettingsStore {
             error: { code: -32602, message: "Invalid memory filename" },
           };
         }
-        const rec = this.memoryFiles[role].get(filename);
+        const rec = this.memoryFiles.get(filename);
         if (!rec) {
           return {
             handled: true,
@@ -810,7 +723,6 @@ export class MockSettingsStore {
           };
         }
         const payload: MemoryFileContent = {
-          role,
           filename,
           content: rec.content,
           protected: rec.protected,
@@ -819,7 +731,6 @@ export class MockSettingsStore {
       }
 
       case "settings.memory_write": {
-        const role = params.role === "guest" ? "guest" : "owner";
         const filename = typeof params.filename === "string" ? params.filename.trim() : "";
         const content = typeof params.content === "string" ? params.content : null;
         if (!isValidMemoryFilename(filename) || content === null) {
@@ -828,16 +739,16 @@ export class MockSettingsStore {
             error: { code: -32602, message: "Invalid params for settings.memory_write" },
           };
         }
-        const existing = this.memoryFiles[role].get(filename);
+        const existing = this.memoryFiles.get(filename);
         const now = new Date().toISOString();
         const isProtected =
           existing?.protected ?? (filename === "SOUL.md" || filename === "MEMORY.md");
-        this.memoryFiles[role].set(filename, {
+        this.memoryFiles.set(filename, {
           content,
           updated_at: now,
           protected: isProtected,
         });
-        this.ctx.emitStorageChanged([`~/.operon/memory/${role}/${filename}`], ["memory"]);
+        this.ctx.emitStorageChanged([`~/.operon/memory/${filename}`], ["memory"]);
         return {
           handled: true,
           result: {
@@ -853,7 +764,6 @@ export class MockSettingsStore {
       }
 
       case "settings.memory_delete": {
-        const role = params.role === "guest" ? "guest" : "owner";
         const filename = typeof params.filename === "string" ? params.filename.trim() : "";
         if (!isValidMemoryFilename(filename)) {
           return {
@@ -861,7 +771,7 @@ export class MockSettingsStore {
             error: { code: -32602, message: "Invalid memory filename" },
           };
         }
-        const existing = this.memoryFiles[role].get(filename);
+        const existing = this.memoryFiles.get(filename);
         if (!existing) {
           return {
             handled: true,
@@ -874,49 +784,31 @@ export class MockSettingsStore {
             error: { code: -32001, message: `${filename} is protected and cannot be deleted` },
           };
         }
-        this.memoryFiles[role].delete(filename);
-        this.ctx.emitStorageChanged([`~/.operon/memory/${role}/${filename}`], ["memory"]);
+        this.memoryFiles.delete(filename);
+        this.ctx.emitStorageChanged([`~/.operon/memory/${filename}`], ["memory"]);
         return { handled: true, result: { ok: true } };
       }
 
-      case "channels.test": {
-        const channelId = typeof params.channel === "string" ? params.channel.trim() : "";
-        if (!channelId) {
+      case "mcp.test": {
+        const serverId = typeof params.server_id === "string" ? params.server_id.trim() : "";
+        if (!serverId || !this.mcpConfig.servers[serverId]) {
           return {
             handled: true,
-            error: { code: -32602, message: "channels.test requires channel id" },
+            error: { code: -32602, message: "mcp.test requires a configured server_id" },
           };
         }
+        const permTools = Object.keys(
+          this.permissionsConfig.mcp_tools.servers[serverId] ?? {},
+        ).filter((k) => k !== "mode");
+        const tools = permTools.length > 0 ? permTools : ["send_message", "list_items"];
         return {
           handled: true,
           result: {
             ok: true,
-            message: `Mock ${channelId} bridge handshake succeeded.`,
+            server_id: serverId,
+            tools,
+            message: `Connected to ${serverId} (${tools.length} tool(s) discovered).`,
           },
-        };
-      }
-
-      case "channels.whatsapp_pair": {
-        const mode = params.mode === "code" ? "code" : "qr";
-        return {
-          handled: true,
-          result:
-            mode === "code"
-              ? { mode: "code", pairing_code: "OPRN-8429" }
-              : {
-                  mode: "qr",
-                  qr_svg_data_uri:
-                    "data:image/svg+xml;utf8," +
-                    encodeURIComponent(
-                      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">` +
-                        `<rect width="120" height="120" fill="#ffffff"/>` +
-                        `<rect x="10" y="10" width="30" height="30" fill="#000000"/>` +
-                        `<rect x="80" y="10" width="30" height="30" fill="#000000"/>` +
-                        `<rect x="10" y="80" width="30" height="30" fill="#000000"/>` +
-                        `<rect x="52" y="52" width="16" height="16" fill="#000000"/>` +
-                        `</svg>`,
-                    ),
-                },
         };
       }
 

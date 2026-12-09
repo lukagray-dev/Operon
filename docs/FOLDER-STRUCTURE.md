@@ -20,7 +20,7 @@ Operon/
 │   └── extensions.json
 │
 ├── crates/                         # Shared Rust engine & bridge (no UI or host-shell code)
-│   ├── operon-rs/                  # Self-contained core engine (store, sync, LLM clients, Work/Research/Browser, permissions, MCP, cron, channels)
+│   ├── operon-rs/                  # Self-contained core engine (store, sync, LLM clients, Work/Research/Browser, permissions, MCP, cron)
 │   ├── operon-bridge/              # Unified JSON-RPC 2.0 router lib (`src/lib.rs`) + `operon` daemon (`src/bin/operon.rs`)
 │   │
 ├── apps/                           # Shared UI + thin host shells (zero duplicated core logic or UI)
@@ -114,7 +114,7 @@ Operon/
                                   Work/Research/Browser runtimes, permissions, MCP, cron, channels)
 ```
 
-* **`operon-rs`:** Self-contained core engine holding shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/index.json`, `config/*.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, BYOK LLM provider clients, `PermissionEvaluator`, the `Operon Work` runtime (autonomous filesystem/shell tools, `SOUL.md` / `MEMORY.md` memory, MCP server client, scheduled heartbeats/cron, messaging channels), the grounded `AI Research` (`web_search` + `web_fetch`) synthesis pipeline, and browser automation tools.
+* **`operon-rs`:** Self-contained core engine holding shared domain types, error types, atomic JSON/Markdown persistence (`~/.operon/index.json`, `config/*.json`, `memory/`, `sessions/`), `notify` file-watcher helpers, Google OAuth 2.0 PKCE + Drive `appDataFolder` sync, BYOK LLM provider clients, `PermissionEvaluator`, the `Operon Work` runtime (autonomous filesystem/shell tools, `SOUL.md` / `MEMORY.md` memory, unified MCP connectors client, scheduled heartbeats/cron), the grounded `AI Research` (`web_search` + `web_fetch`) synthesis pipeline, and browser automation tools.
 * **`operon-bridge`:** Exposes the unified JSON-RPC 2.0 router as a library (`src/lib.rs`, compiled directly into `apps/tauri/src-tauri` for Mobile IPC) and provides the lightweight `operon` daemon binary (`src/bin/operon.rs` for `--stdio` and Chrome `--native-messaging`).
 
 #### Internal Structure of `crates/operon-rs/`
@@ -152,10 +152,9 @@ crates/operon-rs/
     │   │   ├── mod.rs
     │   │   ├── index.rs                    # `index.json` session manifest & `content_hash`
     │   │   ├── profile.rs                  # `config/profile.json` (Google metadata, BYOK keys, defaults, autofill)
-    │   │   ├── app.rs                      # `config/config.json` (UI fonts, workspace defaults, sync flags)
-    │   │   ├── permissions.rs              # `config/permissions.json` (`owner` / `guest` allowlists & tool policies)
-    │   │   ├── channels.rs                 # `config/channels.json` (WhatsApp/Telegram config & `owner_allowlist`)
-    │   │   ├── mcp.rs                      # `config/mcp.json` (stdio & HTTP MCP server definitions)
+    │   │   ├── app.rs                      # `config/config.json` (UI fonts, default workspace, sync flags)
+    │   │   ├── permissions.rs              # `config/permissions.json` (allowlists & tool policies)
+    │   │   ├── mcp.rs                      # `config/mcp.json` (unified stdio/HTTP MCP connectors & optional inbound allowlists)
     │   │   └── cron.rs                     # `config/cron.json` (scheduled jobs, heartbeats & `last_run_at`)
     │   └── loader/
     │       ├── mod.rs
@@ -171,7 +170,7 @@ crates/operon-rs/
     │   ├── mod.rs
     │   ├── evaluator.rs                    # Exemptions -> `tools_enabled` -> dir sandbox -> rule -> dispatch
     │   ├── path_guard.rs                   # Canonical path containment, cross-OS skip & `memory/` protection
-    │   └── approval.rs                     # Owner 3-choice OOB prompt, `ask` suspension & Guest 5-min timeout
+    │   └── approval.rs                     # 3-choice OOB prompt & per-tool `ask` suspension
     │
     ├── context/                            # Canonical message model + pre-turn context pipeline
     │   ├── mod.rs
@@ -267,9 +266,9 @@ crates/operon-rs/
     │   │       ├── output.rs
     │   │       ├── error.rs
     │   │       └── tests.rs
-    │   ├── memory/                         # Role-isolated `memory/{owner|guest}/` tools (6 tools)
+    │   ├── memory/                         # `~/.operon/memory/` tools (6 tools)
     │   │   ├── mod.rs
-    │   │   ├── guard.rs                    # Role-root resolution, `..` traversal guard & `SOUL.md`/`MEMORY.md` lock
+    │   │   ├── guard.rs                    # Memory root resolution, `..` traversal guard & `SOUL.md`/`MEMORY.md` lock
     │   │   ├── memory_list/
     │   │   │   ├── mod.rs
     │   │   │   ├── args.rs
@@ -284,7 +283,7 @@ crates/operon-rs/
     │   │   │   ├── output.rs
     │   │   │   ├── error.rs
     │   │   │   └── tests.rs
-    │   │   ├── memory_search/              # Reuses `fs::grep_search` scoped to active role memory root
+    │   │   ├── memory_search/              # Reuses `fs::grep_search` scoped to `~/.operon/memory/`
     │   │   │   ├── mod.rs
     │   │   │   ├── args.rs
     │   │   │   ├── executor.rs
@@ -377,7 +376,7 @@ crates/operon-rs/
     │   │       ├── output.rs
     │   │       ├── error.rs
     │   │       └── tests.rs
-    │   └── browser/                        # Owner-only browser automation tools (Chrome Native Messaging / Desktop CDP; non-mobile `#[cfg]`)
+    │   └── browser/                        # Browser automation tools (Chrome Native Messaging / Desktop CDP; non-mobile `#[cfg]`)
     │       ├── mod.rs                      # `BrowserHost` async trait implemented/bridged by `operon-bridge`
     │       ├── browser_tabs/               # List, switch, open & close browser tabs
     │       │   ├── mod.rs
@@ -422,18 +421,19 @@ crates/operon-rs/
     │           ├── error.rs
     │           └── tests.rs
     │
-    ├── mcp/                                # Model Context Protocol client (non-mobile `#[cfg]`)
+    ├── mcp/                                # Unified Model Context Protocol client & inbound connector bridge (non-mobile `#[cfg]`)
     │   ├── mod.rs
-    │   ├── client.rs                       # MCP `tools/list` & `tools/call` session handshake
+    │   ├── client.rs                       # MCP `initialize`, `tools/list` & `tools/call` session handshake
     │   ├── transport.rs                    # `stdio` subprocess & HTTP transports
+    │   ├── inbound.rs                      # Allowlist sender verification & inbound `chn_<ULID>` routing
     │   └── registry.rs                     # Auto-registration into `mcp_tools.servers.<mcp_id>`
     │
-    ├── session/                            # Core agent runner & session bundle persistence (Work, Channel & AI Research modes)
+    ├── session/                            # Core agent runner & session bundle persistence (Work, Connector & AI Research modes)
     │   ├── mod.rs
     │   ├── lifecycle.rs                    # Session state machine (`Idle`, `Running`, `Paused`, `Done`, `Failed`)
     │   ├── store/                          # Atomic bundle persistence under `~/.operon/sessions/`
     │   │   ├── mod.rs
-    │   │   ├── work.rs                     # `sessions/work/` (Desktop/VS Code/Chrome/Mobile) & `sessions/<channel>/` (`<id>.json`, `PLAN.md`, `SUMMARY.md`)
+    │   │   ├── work.rs                     # `sessions/work/` & `sessions/connectors/<connector-id>/` (`<id>.json`, `PLAN.md`, `SUMMARY.md`)
     │   │   ├── research.rs                 # `sessions/research/<res-id>/<res-id>.json` & `sources`
     │   │   ├── subagent.rs                 # Isolated `<subagent-session-id>.json` logs
     │   │   ├── media.rs                    # `<media-id>.media` binary attachment storage
@@ -441,7 +441,7 @@ crates/operon-rs/
     │   └── runner/                         # Agent turn loop & runtime orchestration
     │       ├── mod.rs
     │       ├── loop_impl.rs                # Turn execution cycle & streaming dispatch
-    │       ├── prompt.rs                   # `initial_snapshot` assembly (Work/Channel `SOUL.md`/`AGENTS.md`, Chrome tab/autofill context & Research prompt + tool filter)
+    │       ├── prompt.rs                   # `initial_snapshot` assembly (Work `SOUL.md`/`AGENTS.md`, Chrome tab/autofill context & Research prompt + tool filter)
     │       ├── citations.rs                # AI Research `session.sources` URL dedup, sequential `[n]` & `[[n]]` validation
     │       ├── compaction.rs               # Runner hook: pre-turn `95%` check, calls `context::compaction`, resets `ReadLedger` & persists
     │       ├── tool_dispatch.rs            # `PermissionEvaluator` gate + `Dispatcher` execution
@@ -450,19 +450,10 @@ crates/operon-rs/
     │       ├── commands.rs                 # Inbound `Approve`, `Deny`, `AskResponse` & `Cancel` handling
     │       └── http.rs                     # Streaming HTTP/SSE transport
     │
-    ├── channels/                           # External messaging bridges (non-mobile `#[cfg]`)
-    │   ├── mod.rs
-    │   ├── router.rs                       # Sender normalization, `owner_allowlist` -> `Owner`/`Guest` & Guest escalation
-    │   ├── whatsapp/                       # WhatsApp multi-device connector (`.auth/`)
-    │   ├── telegram/                       # Telegram Bot API connector
-    │   ├── discord/                        # Discord Gateway & REST connector
-    │   ├── slack/                          # Slack Socket Mode / Events connector
-    │   └── feishu/                         # Feishu / Lark Open Platform connector
-    │
     └── cron/                               # Scheduled jobs & heartbeats (non-mobile `#[cfg]`)
         ├── mod.rs
         ├── scheduler.rs                    # `config/cron.json` runner spawning isolated `wrk_<ULID>` sessions
-        └── delivery.rs                     # Post-run delivery to configured `channel` / `target_id`
+        └── delivery.rs                     # Post-run delivery via configured `connector_id` / `target_id`
 ```
 
 #### Internal Structure of `crates/operon-bridge/`
@@ -483,7 +474,7 @@ crates/operon-bridge/
     │   ├── mod.rs                          # Method router (`system.*`, `session.*`, `approval.*`, `settings.*`, `provider.*`, `sync.*`, `remote.*`)
     │   ├── session.rs                      # `list`, `get`, `create`, `send`, `cancel`, `rollback`, `fork`, `feedback`, `rename`, `pin`, `archive`, `delete`
     │   ├── approval.rs                     # `approval.respond` & `ask.respond` -> forwards `SessionCommand` to target `session_id`
-    │   ├── settings.rs                     # `config`, `profile`, `permissions`, `channels`, `mcp`, `cron`, `memory` CRUD -> `operon-rs`
+    │   ├── settings.rs                     # `config`, `profile`, `permissions`, `mcp`, `cron`, `memory` CRUD -> `operon-rs`
     │   ├── provider.rs                     # `provider.list` & `provider.discover`
     │   └── sync.rs                         # `auth.status`, `auth.signin`, `auth.signout` & `sync.now`
     │

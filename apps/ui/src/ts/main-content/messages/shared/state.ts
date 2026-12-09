@@ -358,7 +358,7 @@ export class MessagesStateManager {
   public loadBundle(bundle: SessionBundle): void {
     this.stopTimer();
     this.sessionId = bundle.id;
-    this.isReadOnly = bundle.channel !== null;
+    this.isReadOnly = bundle.connector_id !== null;
     this.sources = bundle.sources ?? [];
     this.items = mapSessionBundleToUiItems(bundle);
     this.streamingTurnId = null;

@@ -9,7 +9,7 @@ import { getRpc } from "../shared/rpc.js";
 import type {
   AppConfig,
   AuthStatusResult,
-  ChannelsConfig,
+  McpConfig,
   PermissionsConfig,
   ProfileConfig,
   SettingsBundle,
@@ -50,12 +50,10 @@ export function savePermissionsConfigIpc(
   );
 }
 
-/** Saves `config/channels.json` atomically (`settings.save_channels`). */
-export function saveChannelsConfigIpc(
-  channels: ChannelsConfig,
-): Promise<{ ok: boolean; channels: ChannelsConfig }> {
-  return getRpc().call<{ ok: boolean; channels: ChannelsConfig }>("settings.save_channels", {
-    channels,
+/** Saves `config/mcp.json` atomically (`settings.save_mcp`). */
+export function saveMcpConfigIpc(mcp: McpConfig): Promise<{ ok: boolean; mcp: McpConfig }> {
+  return getRpc().call<{ ok: boolean; mcp: McpConfig }>("settings.save_mcp", {
+    mcp,
   });
 }
 

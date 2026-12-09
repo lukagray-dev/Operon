@@ -96,7 +96,7 @@ export function computeTextareaAutoHeight(
  * Determines whether the Project + Git Branch header strip should wrap the input pill.
  *
  * Rules:
- * - Strictly visible ONLY in `work` mode with a non-null, non-channel `workspace_dir`.
+ * - Strictly visible ONLY in `work` mode with a non-null, non-connector `workspace_dir`.
  * - Strictly visible ONLY before the first user message is sent (`message_count === 0`).
  * - Never visible in `research` mode on any surface.
  */
@@ -109,7 +109,7 @@ export function shouldShowProjectBranchBar(
     return false;
   }
 
-  if (activeSession && activeSession.channel !== null) {
+  if (activeSession && activeSession.connector_id !== null) {
     return false;
   }
 

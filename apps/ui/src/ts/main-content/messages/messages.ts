@@ -231,8 +231,9 @@ function renderAllMessages(): void {
 
   if (messagesState.getIsReadOnly()) {
     const banner = document.createElement("div");
-    banner.className = "channel-readonly-banner";
-    banner.textContent = "Channel session (read-only transcript synced from external connector)";
+    banner.className = "connector-readonly-banner";
+    banner.textContent =
+      "Connector session (read-only transcript synced from external MCP connector)";
     listEl.appendChild(banner);
   }
 

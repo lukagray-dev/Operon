@@ -1,7 +1,7 @@
-//! `SessionRunner` orchestrating the turn loop across Work, Channel, and AI Research sessions.
+//! `SessionRunner` orchestrating the turn loop across Work, Connector, and AI Research sessions.
 //!
 //! How it connects:
-//! - Receives user prompts and `SessionCommand`s from `operon-bridge` / `channels` / `cron`.
+//! - Receives user prompts and `SessionCommand`s from `operon-bridge` / `mcp::inbound` / `cron`.
 //! - Emits `SessionEvent`s over `events::session`.
 
 pub mod citations;

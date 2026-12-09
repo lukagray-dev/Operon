@@ -1,0 +1,732 @@
+/**
+ * Unified MCP Connectors Settings Panel
+ * (`apps/ui/src/ts/settings/main-content/connectors/connectors.ts`).
+ *
+ * Manages `~/.operon/config/mcp.json` uniformly for any prebuilt `stdio` or
+ * `http` MCP server, including optional inbound sender allowlists (`inbound.allowlist`)
+ * for event-pushing connectors. Operon ships zero hardcoded channel SDKs.
+ */
+
+import { showConfirmDialog, showPromptDialog } from "../../../shared/dialog.js";
+import type {
+  HostKind,
+  McpConfig,
+  McpServerConfig,
+  SettingsBundle,
+} from "../../../shared/types.js";
+import {
+  createSegmentedControl,
+  createSettingsCard,
+  createSettingsHeaderBanner,
+  createSettingsRow,
+  createTextField,
+  createToggleSwitch,
+} from "../../dom.js";
+import { pickDirectoryWithFallback } from "../../ipc.js";
+import { settingsState } from "../../state.js";
+import { persistMcpConfigIpc, testMcpConnectionIpc } from "./ipc.js";
+import {
+  addAllowlistEntry,
+  createDefaultMcpServer,
+  formatCommandArgs,
+  normalizeConnectorId,
+  parseCommandArgs,
+} from "./types.js";
+
+let activeConnectorId: string | null = null;
+
+/** Resets drill-down back to the connectors list when leaving the tab. */
+export function resetConnectorsSubView(): void {
+  activeConnectorId = null;
+}
+
+/** Formats a short one-line summary of transport + endpoint/command for list cards. */
+function summarizeServer(server: McpServerConfig): string {
+  if (server.transport === "http") {
+    return `HTTP: ${server.url?.trim() || "(no URL configured)"}`;
+  }
+  const cmd = server.command?.trim() || "(no command)";
+  const args = formatCommandArgs(server.args);
+  return `stdio: ${cmd}${args ? ` ${args}` : ""}`;
+}
+
+/** Renders an editable key-value map (`env` or `headers`) with secret masking. */
+function renderKeyValueEditor(opts: {
+  entries: Record<string, string>;
+  keyPlaceholder: string;
+  emptyLabel: string;
+  addButtonLabel: string;
+  onChange: (next: Record<string, string>) => void;
+}): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "connector-kv-wrap";
+
+  const list = document.createElement("div");
+  list.className = "settings-custom-fields-list";
+
+  let mapState = { ...opts.entries };
+
+  const renderRows = () => {
+    list.replaceChildren();
+    const pairs = Object.entries(mapState);
+    if (pairs.length === 0) {
+      const hint = document.createElement("div");
+      hint.className = "settings-empty-inline";
+      hint.textContent = opts.emptyLabel;
+      list.appendChild(hint);
+      return;
+    }
+
+    for (const [k, v] of pairs) {
+      const row = document.createElement("div");
+      row.className = "settings-kv-row";
+
+      const keyEl = document.createElement("span");
+      keyEl.className = "settings-kv-key";
+      keyEl.textContent = k;
+
+      const valField = createTextField({
+        value: v,
+        secret: true,
+        mono: true,
+        ariaLabel: `Value for ${k}`,
+        onInput: (nextVal) => {
+          mapState = { ...mapState, [k]: nextVal };
+          opts.onChange(mapState);
+        },
+      });
+      valField.wrapper.classList.add("connector-kv-val-wrap");
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "settings-icon-danger-btn";
+      delBtn.title = `Remove ${k}`;
+      delBtn.setAttribute("aria-label", `Remove ${k}`);
+      const delIcon = document.createElement("span");
+      delIcon.className = "ui-icon icon-settings-delete";
+      delIcon.setAttribute("aria-hidden", "true");
+      delBtn.appendChild(delIcon);
+      delBtn.addEventListener("click", () => {
+        const next = { ...mapState };
+        delete next[k];
+        mapState = next;
+        opts.onChange(mapState);
+        renderRows();
+      });
+
+      row.appendChild(keyEl);
+      row.appendChild(valField.wrapper);
+      row.appendChild(delBtn);
+      list.appendChild(row);
+    }
+  };
+  renderRows();
+
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "settings-btn-secondary";
+  addBtn.textContent = opts.addButtonLabel;
+  addBtn.addEventListener("click", () => {
+    void showPromptDialog({
+      title: opts.addButtonLabel,
+      message: "Enter key name:",
+      placeholder: opts.keyPlaceholder,
+      confirmText: "Add",
+      icon: "info",
+    }).then((rawKey) => {
+      const clean = rawKey?.trim();
+      if (!clean || clean in mapState) {
+        return;
+      }
+      mapState = { ...mapState, [clean]: "" };
+      opts.onChange(mapState);
+      renderRows();
+    });
+  });
+
+  wrap.appendChild(list);
+  wrap.appendChild(addBtn);
+  return wrap;
+}
+
+function renderConnectorDetailView(opts: {
+  container: HTMLElement;
+  mcp: McpConfig;
+  serverId: string;
+  bundle: SettingsBundle;
+  host: HostKind;
+  onBack: () => void;
+  onRerender: () => void;
+}): void {
+  const { container, mcp, serverId, bundle, host, onBack, onRerender } = opts;
+  const server = mcp.servers[serverId];
+  if (!server) {
+    onBack();
+    return;
+  }
+
+  // Top navigation bar (`<- Back` + Connector ID + Enabled badge)
+  const navBar = document.createElement("div");
+  navBar.className = "settings-subview-nav";
+
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "settings-back-btn";
+  const backIcon = document.createElement("span");
+  backIcon.className = "ui-icon icon-settings-chevron-left";
+  backIcon.setAttribute("aria-hidden", "true");
+  const backLabel = document.createElement("span");
+  backLabel.textContent = "Back";
+  backBtn.appendChild(backIcon);
+  backBtn.appendChild(backLabel);
+  backBtn.addEventListener("click", onBack);
+
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "settings-subview-title-wrap";
+  const icon = document.createElement("span");
+  icon.className = "ui-icon icon-settings-connectors";
+  icon.setAttribute("aria-hidden", "true");
+  const titleEl = document.createElement("span");
+  titleEl.className = "settings-subview-title";
+  titleEl.textContent = serverId;
+  titleWrap.appendChild(icon);
+  titleWrap.appendChild(titleEl);
+
+  const statusBadge = document.createElement("span");
+  statusBadge.className = `connector-status-badge ${server.enabled ? "is-enabled" : ""}`;
+  statusBadge.textContent = server.enabled ? "Enabled" : "Disabled";
+
+  navBar.appendChild(backBtn);
+  navBar.appendChild(titleWrap);
+  navBar.appendChild(statusBadge);
+  container.appendChild(navBar);
+
+  const { card, appendDivider } = createSettingsCard(
+    `${serverId} Configuration`,
+    host !== "desktop" ? "Desktop only" : null,
+  );
+
+  // Enable Toggle
+  card.appendChild(
+    createSettingsRow({
+      title: "Enable Connector",
+      description: "Connect this MCP server on Desktop Work sessions",
+      control: createToggleSwitch({
+        checked: server.enabled,
+        ariaLabel: `Enable ${serverId}`,
+        onChange: (checked) => {
+          server.enabled = checked;
+          statusBadge.classList.toggle("is-enabled", checked);
+          statusBadge.textContent = checked ? "Enabled" : "Disabled";
+        },
+      }),
+    }),
+  );
+
+  // Transport Switcher (`stdio` | `http`)
+  appendDivider();
+  card.appendChild(
+    createSettingsRow({
+      title: "Transport",
+      description: "Local subprocess (`stdio`) or remote/local Streamable HTTP endpoint",
+      control: createSegmentedControl<"stdio" | "http">({
+        ariaLabel: "MCP transport",
+        selectedValue: server.transport,
+        options: [
+          { value: "stdio", label: "stdio" },
+          { value: "http", label: "HTTP" },
+        ],
+        onSelect: (nextTransport) => {
+          server.transport = nextTransport;
+          onRerender();
+        },
+      }),
+    }),
+  );
+
+  if (server.transport === "stdio") {
+    appendDivider();
+    const cmdField = createTextField({
+      value: server.command ?? "",
+      placeholder: "npx",
+      mono: true,
+      ariaLabel: "Command executable",
+      onInput: (val) => {
+        server.command = val.trim();
+      },
+    });
+    card.appendChild(
+      createSettingsRow({
+        title: "Command",
+        description: "Executable launched for this stdio MCP connector",
+        control: cmdField.wrapper,
+      }),
+    );
+
+    appendDivider();
+    const argsField = createTextField({
+      value: formatCommandArgs(server.args),
+      placeholder: "-y @modelcontextprotocol/server-github",
+      mono: true,
+      ariaLabel: "Command arguments",
+      onInput: (val) => {
+        server.args = parseCommandArgs(val);
+      },
+    });
+    card.appendChild(
+      createSettingsRow({
+        title: "Arguments",
+        description: "Space-separated arguments passed to the command",
+        control: argsField.wrapper,
+      }),
+    );
+
+    appendDivider();
+    card.appendChild(
+      createSettingsRow({
+        title: "Environment Variables",
+        description: "API tokens and secrets passed to the connector process",
+        control: renderKeyValueEditor({
+          entries: server.env ?? {},
+          keyPlaceholder: "TELEGRAM_BOT_TOKEN",
+          emptyLabel: "No environment variables configured.",
+          addButtonLabel: "+ Add Variable",
+          onChange: (nextEnv) => {
+            server.env = nextEnv;
+          },
+        }),
+        alignStart: true,
+      }),
+    );
+  } else {
+    appendDivider();
+    const urlField = createTextField({
+      value: server.url ?? "",
+      placeholder: "http://localhost:3333/mcp",
+      mono: true,
+      ariaLabel: "MCP HTTP URL",
+      onInput: (val) => {
+        server.url = val.trim();
+      },
+    });
+    card.appendChild(
+      createSettingsRow({
+        title: "Endpoint URL",
+        description: "HTTP / Streamable MCP server URL",
+        control: urlField.wrapper,
+      }),
+    );
+
+    appendDivider();
+    card.appendChild(
+      createSettingsRow({
+        title: "HTTP Headers",
+        description: "Optional Authorization or custom headers",
+        control: renderKeyValueEditor({
+          entries: server.headers ?? {},
+          keyPlaceholder: "Authorization",
+          emptyLabel: "No custom headers configured.",
+          addButtonLabel: "+ Add Header",
+          onChange: (nextHeaders) => {
+            server.headers = nextHeaders;
+          },
+        }),
+        alignStart: true,
+      }),
+    );
+  }
+
+  // Optional Inbound Messages Allowlist Section
+  appendDivider();
+  const inboundEnabled = Boolean(server.inbound?.enabled);
+  card.appendChild(
+    createSettingsRow({
+      title: "Listen for Inbound Messages",
+      description:
+        "Route incoming connector push events from allowlisted senders into Work sessions",
+      control: createToggleSwitch({
+        checked: inboundEnabled,
+        ariaLabel: `Listen for inbound messages from ${serverId}`,
+        onChange: (checked) => {
+          server.inbound = {
+            enabled: checked,
+            allowlist: server.inbound?.allowlist ?? [],
+            workspace_dir: server.inbound?.workspace_dir ?? bundle.app.workspace.default_dir,
+          };
+          onRerender();
+        },
+      }),
+    }),
+  );
+
+  if (server.inbound?.enabled) {
+    const inboundCfg = server.inbound;
+
+    appendDivider();
+    const wsControl = document.createElement("div");
+    wsControl.className = "settings-path-control";
+    const wsField = createTextField({
+      value: inboundCfg.workspace_dir,
+      placeholder: bundle.app.workspace.default_dir || "~/.operon/workspace",
+      mono: true,
+      ariaLabel: `${serverId} inbound workspace directory`,
+      onInput: (val) => {
+        inboundCfg.workspace_dir = val.trim();
+      },
+    });
+    const browseBtn = document.createElement("button");
+    browseBtn.type = "button";
+    browseBtn.className = "settings-browse-icon-btn";
+    browseBtn.title = "Browse workspace folder";
+    browseBtn.setAttribute("aria-label", "Browse workspace folder");
+    const browseIcon = document.createElement("span");
+    browseIcon.className = "ui-icon icon-perm-directory";
+    browseIcon.setAttribute("aria-hidden", "true");
+    browseBtn.appendChild(browseIcon);
+    browseBtn.addEventListener("click", () => {
+      void pickDirectoryWithFallback({
+        title: "Select Connector Workspace Directory",
+        defaultPath: inboundCfg.workspace_dir || bundle.app.workspace.default_dir,
+      }).then((picked) => {
+        if (!picked) return;
+        wsField.input.value = picked;
+        inboundCfg.workspace_dir = picked;
+      });
+    });
+    wsControl.appendChild(wsField.wrapper);
+    wsControl.appendChild(browseBtn);
+
+    card.appendChild(
+      createSettingsRow({
+        title: "Inbound Workspace Directory",
+        description: "Default working folder for sessions created by inbound messages",
+        control: wsControl,
+      }),
+    );
+
+    appendDivider();
+    const allowWrap = document.createElement("div");
+    allowWrap.className = "connector-allowlist-wrap";
+
+    const addRow = document.createElement("div");
+    addRow.className = "connector-allowlist-input-row";
+    const allowInput = document.createElement("input");
+    allowInput.type = "text";
+    allowInput.className = "settings-input is-mono";
+    allowInput.placeholder = "e.g. +919876543210 or 123456789";
+    allowInput.autocomplete = "off";
+    allowInput.spellcheck = false;
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "settings-btn-secondary";
+    addBtn.textContent = "Add";
+
+    const chipsBox = document.createElement("div");
+    chipsBox.className = "connector-allowlist-box";
+
+    const renderAllowlistChips = () => {
+      chipsBox.replaceChildren();
+      if (inboundCfg.allowlist.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "settings-empty-inline";
+        empty.textContent = "No senders allowlisted (all inbound messages are dropped).";
+        chipsBox.appendChild(empty);
+        return;
+      }
+
+      for (const idVal of inboundCfg.allowlist) {
+        const chip = document.createElement("span");
+        chip.className = "connector-allowlist-chip";
+
+        const txt = document.createElement("span");
+        txt.textContent = idVal;
+
+        const rmBtn = document.createElement("button");
+        rmBtn.type = "button";
+        rmBtn.className = "connector-allowlist-remove";
+        rmBtn.title = `Remove ${idVal}`;
+        rmBtn.setAttribute("aria-label", `Remove ${idVal}`);
+        const rmIcon = document.createElement("span");
+        rmIcon.className = "ui-icon icon-settings-close";
+        rmIcon.setAttribute("aria-hidden", "true");
+        rmBtn.appendChild(rmIcon);
+        rmBtn.addEventListener("click", () => {
+          inboundCfg.allowlist = inboundCfg.allowlist.filter((entry) => entry !== idVal);
+          renderAllowlistChips();
+        });
+
+        chip.appendChild(txt);
+        chip.appendChild(rmBtn);
+        chipsBox.appendChild(chip);
+      }
+    };
+    renderAllowlistChips();
+
+    const handleAddAllowlist = () => {
+      const next = addAllowlistEntry(inboundCfg.allowlist, allowInput.value);
+      if (next !== inboundCfg.allowlist) {
+        inboundCfg.allowlist = next;
+        allowInput.value = "";
+        renderAllowlistChips();
+      }
+    };
+
+    addBtn.addEventListener("click", handleAddAllowlist);
+    allowInput.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        handleAddAllowlist();
+      }
+    });
+
+    addRow.appendChild(allowInput);
+    addRow.appendChild(addBtn);
+    allowWrap.appendChild(addRow);
+    allowWrap.appendChild(chipsBox);
+
+    card.appendChild(
+      createSettingsRow({
+        title: "Sender Allowlist",
+        description:
+          "Only verified sender IDs in this list can trigger sessions; unlisted senders are dropped.",
+        control: allowWrap,
+        alignStart: true,
+      }),
+    );
+  }
+
+  const statusMsg = document.createElement("div");
+  statusMsg.className = "settings-status-note";
+  card.appendChild(statusMsg);
+
+  appendDivider();
+  const actionsRow = document.createElement("div");
+  actionsRow.className = "settings-form-actions";
+
+  const deleteBtn = document.createElement("button");
+  deleteBtn.type = "button";
+  deleteBtn.className = "settings-btn-danger-outline";
+  deleteBtn.textContent = "Delete Connector";
+  deleteBtn.addEventListener("click", () => {
+    void showConfirmDialog({
+      title: "Delete Connector",
+      message: `Remove "${serverId}" from config/mcp.json?`,
+      confirmText: "Delete",
+      cancelText: "Cancel",
+      isDanger: true,
+      icon: "trash",
+    }).then(async (confirmed) => {
+      if (!confirmed) return;
+      delete mcp.servers[serverId];
+      const res = await persistMcpConfigIpc(mcp);
+      const current = settingsState.getBundle();
+      if (current) {
+        settingsState.setBundle({ ...current, mcp: res.mcp });
+      }
+      onBack();
+    });
+  });
+
+  const testBtn = document.createElement("button");
+  testBtn.type = "button";
+  testBtn.className = "settings-btn-secondary";
+  testBtn.textContent = "Test Connection";
+  testBtn.addEventListener("click", () => {
+    statusMsg.textContent = `Probing ${serverId}...`;
+    void testMcpConnectionIpc(serverId)
+      .then((res) => {
+        statusMsg.textContent = res.message;
+      })
+      .catch((err) => {
+        statusMsg.textContent = `Test failed: ${err instanceof Error ? err.message : String(err)}`;
+      });
+  });
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "settings-btn-primary";
+  saveBtn.textContent = "Save Connector";
+  saveBtn.addEventListener("click", () => {
+    void persistMcpConfigIpc(mcp)
+      .then((res) => {
+        const current = settingsState.getBundle();
+        if (current) {
+          settingsState.setBundle({ ...current, mcp: res.mcp });
+        }
+        statusMsg.textContent = `${serverId} configuration saved.`;
+      })
+      .catch((err) => {
+        statusMsg.textContent = `Save failed: ${err instanceof Error ? err.message : String(err)}`;
+      });
+  });
+
+  actionsRow.appendChild(deleteBtn);
+  actionsRow.appendChild(testBtn);
+  actionsRow.appendChild(saveBtn);
+  card.appendChild(actionsRow);
+
+  container.appendChild(card);
+}
+
+/** Renders the Unified MCP Connectors list or detail editor into `container`. */
+export function renderConnectorsPanel(
+  container: HTMLElement,
+  bundle: SettingsBundle,
+  host: HostKind,
+): void {
+  container.replaceChildren();
+
+  const mcp: McpConfig = structuredClone(bundle.mcp);
+  const badgeText = host !== "desktop" ? "Desktop only" : null;
+
+  container.appendChild(
+    createSettingsHeaderBanner({
+      iconClass: "icon-settings-connectors",
+      title: "Connectors",
+      description:
+        "Connect any prebuilt stdio or HTTP MCP server for tools and allowlisted inbound notifications.",
+      badgeText,
+    }),
+  );
+
+  if (host !== "desktop") {
+    const { card: noticeCard } = createSettingsCard();
+    const note = document.createElement("div");
+    note.className = "settings-info-banner";
+    note.textContent =
+      "MCP connectors execute locally inside the Operon Desktop daemon. You can inspect or edit synced configuration here; connectors run on Desktop.";
+    noticeCard.appendChild(note);
+    container.appendChild(noticeCard);
+  }
+
+  if (activeConnectorId !== null && mcp.servers[activeConnectorId]) {
+    renderConnectorDetailView({
+      container,
+      mcp,
+      serverId: activeConnectorId,
+      bundle,
+      host,
+      onBack: () => {
+        activeConnectorId = null;
+        renderConnectorsPanel(container, settingsState.getBundle() ?? bundle, host);
+      },
+      onRerender: () => {
+        renderConnectorsPanel(container, { ...bundle, mcp }, host);
+      },
+    });
+    return;
+  }
+
+  // Top toolbar with `+ Add Connector`
+  const toolbar = document.createElement("div");
+  toolbar.className = "connectors-toolbar";
+
+  const addBtn = document.createElement("button");
+  addBtn.id = "btn-add-connector";
+  addBtn.type = "button";
+  addBtn.className = "settings-btn-primary";
+  const plusIcon = document.createElement("span");
+  plusIcon.className = "ui-icon icon-settings-plus";
+  plusIcon.setAttribute("aria-hidden", "true");
+  const addLabel = document.createElement("span");
+  addLabel.textContent = "Add Connector";
+  addBtn.appendChild(plusIcon);
+  addBtn.appendChild(addLabel);
+
+  addBtn.addEventListener("click", () => {
+    void showPromptDialog({
+      title: "Add MCP Connector",
+      message: "Enter a unique identifier for this MCP connector (e.g. mcp_telegram, mcp_slack):",
+      placeholder: "mcp_custom",
+      confirmText: "Create",
+      icon: "info",
+    }).then(async (raw) => {
+      if (!raw) return;
+      const serverId = normalizeConnectorId(raw);
+      if (!serverId) return;
+      if (!mcp.servers[serverId]) {
+        mcp.servers[serverId] = createDefaultMcpServer("stdio");
+        const res = await persistMcpConfigIpc(mcp);
+        const current = settingsState.getBundle();
+        if (current) {
+          settingsState.setBundle({ ...current, mcp: res.mcp });
+        }
+      }
+      activeConnectorId = serverId;
+      renderConnectorsPanel(container, settingsState.getBundle() ?? { ...bundle, mcp }, host);
+    });
+  });
+
+  toolbar.appendChild(addBtn);
+  container.appendChild(toolbar);
+
+  const listWrap = document.createElement("div");
+  listWrap.className = "connectors-cards-list";
+
+  const entries = Object.entries(mcp.servers);
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "settings-empty-inline";
+    empty.textContent = "No MCP connectors configured. Click Add Connector to register one.";
+    listWrap.appendChild(empty);
+  } else {
+    for (const [serverId, cfg] of entries) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "connector-card";
+
+      const iconWrap = document.createElement("div");
+      iconWrap.className = "connector-icon-wrapper";
+      const icon = document.createElement("span");
+      icon.className = "ui-icon icon-settings-connectors connector-icon";
+      icon.setAttribute("aria-hidden", "true");
+      iconWrap.appendChild(icon);
+
+      const info = document.createElement("div");
+      info.className = "connector-info";
+      const label = document.createElement("div");
+      label.className = "connector-label";
+      label.textContent = serverId;
+      const sub = document.createElement("div");
+      sub.className = "connector-desc";
+      sub.textContent = summarizeServer(cfg);
+      info.appendChild(label);
+      info.appendChild(sub);
+
+      const action = document.createElement("div");
+      action.className = "connector-action";
+
+      if (cfg.inbound?.enabled) {
+        const inboundBadge = document.createElement("span");
+        inboundBadge.className = "connector-status-badge";
+        inboundBadge.textContent = "Inbound";
+        action.appendChild(inboundBadge);
+      }
+
+      const badge = document.createElement("span");
+      badge.className = `connector-status-badge ${cfg.enabled ? "is-enabled" : ""}`;
+      badge.textContent = cfg.enabled ? "Enabled" : "Disabled";
+
+      const chev = document.createElement("span");
+      chev.className = "ui-icon icon-settings-chevron-right connector-chevron";
+      chev.setAttribute("aria-hidden", "true");
+
+      action.appendChild(badge);
+      action.appendChild(chev);
+
+      card.appendChild(iconWrap);
+      card.appendChild(info);
+      card.appendChild(action);
+
+      card.addEventListener("click", () => {
+        activeConnectorId = serverId;
+        renderConnectorsPanel(container, settingsState.getBundle() ?? bundle, host);
+      });
+
+      listWrap.appendChild(card);
+    }
+  }
+
+  container.appendChild(listWrap);
+}

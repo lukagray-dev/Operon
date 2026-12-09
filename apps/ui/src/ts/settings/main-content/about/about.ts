@@ -76,7 +76,7 @@ export function renderAboutPanel(
       ? [
           caps.has_shell ? "Shell" : null,
           caps.has_browser ? "Browser" : null,
-          caps.has_channels ? "Channels" : null,
+          caps.has_connectors ? "Connectors" : null,
           caps.has_remote ? "Remote" : null,
         ]
           .filter(Boolean)

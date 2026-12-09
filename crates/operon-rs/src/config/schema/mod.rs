@@ -4,7 +4,6 @@
 //! - Loaded and saved via `config::loader::persistence` and synced via `sync::drive`.
 
 pub mod app;
-pub mod channels;
 pub mod cron;
 pub mod index;
 pub mod mcp;

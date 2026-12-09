@@ -5,7 +5,7 @@
 //! - Guarantees crash-safe atomic writes across concurrent Desktop, VS Code, and Chrome processes.
 //!
 //! How it connects:
-//! - Initializes on boot for `session`, `policy`, `sync`, `mcp`, `channels`, and `cron`.
+//! - Initializes on boot for `session`, `policy`, `sync`, `mcp`, and `cron`.
 //! - Emits `storage.changed` notifications via `events` when watched files change on disk.
 
 pub mod atomic;

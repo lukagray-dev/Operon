@@ -2,8 +2,8 @@
  * Permissions Settings Panel (`apps/ui/src/ts/settings/main-content/permissions/permissions.ts`).
  *
  * Strictly implements `docs/PERMISSION-and-TOOLS.md`:
- * - Profile Switcher (`Owner` | `External Guests`) + Master `tools_enabled` Kill Switch.
- * - Crimson Red (`--danger-base`) high-risk warnings for Guest tool access or `"allow"` on
+ * - Master `tools_enabled` Kill Switch.
+ * - Crimson Red (`--danger-base`) high-risk warnings for `"allow"` on
  *   `run_command`, `write_file`, `edit_file`, `browser_click`, `browser_fill`,
  *   `browser_navigate`, and destructive MCP tools.
  * - Canonical `allowed_directories` manager preserving cross-OS paths verbatim.
@@ -15,14 +15,11 @@ import type {
   HostKind,
   PermissionPolicyDecision,
   PermissionsConfig,
-  RolePermissionsProfile,
-  SessionRole,
   SettingsBundle,
   ToolGroupPolicy,
 } from "../../../shared/types.js";
 import {
   createDangerNoticeBanner,
-  createSegmentedControl,
   createSettingsCard,
   createSettingsHeaderBanner,
   createSettingsRow,
@@ -41,7 +38,6 @@ import {
   type ToolDescriptor,
 } from "./types.js";
 
-let activeRole: SessionRole = "owner";
 // Keep all permission categories collapsed by default until explicitly expanded.
 const expandedGroups = new Set<string>();
 
@@ -65,22 +61,13 @@ function isDestructiveMcpTool(toolName: string): boolean {
 }
 
 /**
- * Pure helper evaluating whether `profile` for `role` has high-risk exposures
+ * Pure helper evaluating whether `permissions` has high-risk exposures
  * requiring Crimson Red guardrail banners (`docs/PERMISSION-and-TOOLS.md`).
  */
-export function collectHighRiskPermissionWarnings(
-  profile: RolePermissionsProfile,
-  role: SessionRole,
-): string[] {
+export function collectHighRiskPermissionWarnings(permissions: PermissionsConfig): string[] {
   const warnings: string[] = [];
 
-  if (role === "guest" && profile.tools_enabled) {
-    warnings.push(
-      "External Guest tool execution is ENABLED. Remote messaging contacts may trigger permitted tools within guest allowlists.",
-    );
-  }
-
-  if (!profile.tools_enabled) {
+  if (!permissions.tools_enabled) {
     return warnings;
   }
 
@@ -106,12 +93,12 @@ export function collectHighRiskPermissionWarnings(
     }
   };
 
-  checkGroup(profile.fs_tools, FS_TOOL_DESCRIPTORS);
-  checkGroup(profile.global_tools, GLOBAL_TOOL_DESCRIPTORS);
-  if (role === "owner" && profile.browser_tools) {
-    checkGroup(profile.browser_tools, BROWSER_TOOL_DESCRIPTORS);
+  checkGroup(permissions.fs_tools, FS_TOOL_DESCRIPTORS);
+  checkGroup(permissions.global_tools, GLOBAL_TOOL_DESCRIPTORS);
+  if (permissions.browser_tools) {
+    checkGroup(permissions.browser_tools, BROWSER_TOOL_DESCRIPTORS);
   }
-  for (const serverPolicy of Object.values(profile.mcp_tools.servers)) {
+  for (const serverPolicy of Object.values(permissions.mcp_tools.servers)) {
     checkGroup(serverPolicy);
   }
 
@@ -172,7 +159,6 @@ export function renderPermissionsPanel(
   container.replaceChildren();
 
   const permissions: PermissionsConfig = structuredClone(bundle.permissions);
-  const profile = permissions.profiles[activeRole];
 
   const persistPermissions = async (rerender = true) => {
     try {
@@ -194,55 +180,32 @@ export function renderPermissionsPanel(
       iconClass: "icon-settings-permissions",
       title: "Permissions & Guardrails",
       description:
-        "Configure Owner and External Guest tool kill switches, directory allowlists, and 3-state execution rules.",
+        "Configure the master tool kill switch, directory allowlists, and 3-state tool execution rules.",
     }),
   );
 
-  // ── Profile Switcher (`Owner` | `External Guests`) + Master Kill Switch ─────
-  const { card: profileCard, appendDivider: appendProfDiv } = createSettingsCard();
-
-  profileCard.appendChild(
+  // ── Master Kill Switch ───────────────────────────────────────────────────────
+  const { card: masterCard } = createSettingsCard();
+  masterCard.appendChild(
     createSettingsRow({
-      title: "Security Profile",
-      description: "Switch between local Owner policies and external messaging Guest sandboxes",
-      control: createSegmentedControl<SessionRole>({
-        ariaLabel: "Security Profile",
-        selectedValue: activeRole,
-        options: [
-          { value: "owner", label: "Owner" },
-          { value: "guest", label: "External Guests" },
-        ],
-        onSelect: (nextRole) => {
-          activeRole = nextRole;
-          renderPermissionsPanel(container, bundle, host);
-        },
-      }),
-    }),
-  );
-
-  appendProfDiv();
-  profileCard.appendChild(
-    createSettingsRow({
-      title: activeRole === "owner" ? "Owner Tools Enabled" : "Guest Tools Enabled",
+      title: "Tools Enabled",
       description:
-        activeRole === "owner"
-          ? "Master kill switch for agentic tools during Owner sessions (ask_question remains exempt)"
-          : "Locked off by default so external WhatsApp/Telegram contacts stay strictly text-only",
+        "Master kill switch for agentic tools in Work and allowlisted Connector sessions (ask_question remains exempt)",
       control: createToggleSwitch({
         id: "toggle-perm-master-tools",
-        checked: profile.tools_enabled,
+        checked: permissions.tools_enabled,
         ariaLabel: "Master tools enabled toggle",
         onChange: (checked) => {
-          profile.tools_enabled = checked;
+          permissions.tools_enabled = checked;
           void persistPermissions(true);
         },
       }),
     }),
   );
-  container.appendChild(profileCard);
+  container.appendChild(masterCard);
 
   // ── High-Risk Crimson Red Warning Banner ────────────────────────────────────
-  const warnings = collectHighRiskPermissionWarnings(profile, activeRole);
+  const warnings = collectHighRiskPermissionWarnings(permissions);
   for (const warningText of warnings) {
     container.appendChild(
       createDangerNoticeBanner("High-Risk Permission Policy Active", warningText),
@@ -259,16 +222,13 @@ export function renderPermissionsPanel(
   const dirList = document.createElement("div");
   dirList.className = "perm-directories-list";
 
-  if (profile.allowed_directories.length === 0) {
+  if (permissions.allowed_directories.length === 0) {
     const empty = document.createElement("div");
     empty.className = "perm-empty-row";
-    empty.textContent =
-      activeRole === "guest"
-        ? "No directories permitted for Guests (fs_tools fail closed)."
-        : "No allowed directories configured.";
+    empty.textContent = "No allowed directories configured.";
     dirList.appendChild(empty);
   } else {
-    for (const dirPath of profile.allowed_directories) {
+    for (const dirPath of permissions.allowed_directories) {
       const row = document.createElement("div");
       row.className = "perm-dir-row";
 
@@ -287,7 +247,7 @@ export function renderPermissionsPanel(
       left.appendChild(icon);
       left.appendChild(pathEl);
 
-      if (dirPath === bundle.app.workspace.owner_default_dir) {
+      if (dirPath === bundle.app.workspace.default_dir) {
         const badge = document.createElement("span");
         badge.className = "perm-dir-workspace-badge";
         badge.textContent = "Default Workspace";
@@ -304,7 +264,9 @@ export function renderPermissionsPanel(
       rmIcon.setAttribute("aria-hidden", "true");
       removeBtn.appendChild(rmIcon);
       removeBtn.addEventListener("click", () => {
-        profile.allowed_directories = profile.allowed_directories.filter((d) => d !== dirPath);
+        permissions.allowed_directories = permissions.allowed_directories.filter(
+          (d) => d !== dirPath,
+        );
         void persistPermissions(true);
       });
 
@@ -341,12 +303,12 @@ export function renderPermissionsPanel(
   browseBtn.addEventListener("click", () => {
     void pickDirectoryWithFallback({
       title: "Select Allowed Directory",
-      defaultPath: addInput.value.trim() || bundle.app.workspace.owner_default_dir,
+      defaultPath: addInput.value.trim() || bundle.app.workspace.default_dir,
     }).then((picked) => {
       if (!picked) return;
       addInput.value = picked;
-      if (!profile.allowed_directories.includes(picked)) {
-        profile.allowed_directories.push(picked);
+      if (!permissions.allowed_directories.includes(picked)) {
+        permissions.allowed_directories.push(picked);
         void persistPermissions(true);
       }
     });
@@ -361,8 +323,8 @@ export function renderPermissionsPanel(
   const submitAddDir = () => {
     const val = addInput.value.trim();
     if (!val) return;
-    if (!profile.allowed_directories.includes(val)) {
-      profile.allowed_directories.push(val);
+    if (!permissions.allowed_directories.includes(val)) {
+      permissions.allowed_directories.push(val);
       void persistPermissions(true);
     }
     addInput.value = "";
@@ -524,7 +486,7 @@ export function renderPermissionsPanel(
     groupKey: "fs_tools",
     title: "Filesystem Tools (fs_tools)",
     subtitle: "Path-dependent tools scoped to allowed_directories",
-    policy: profile.fs_tools,
+    policy: permissions.fs_tools,
     tools: FS_TOOL_DESCRIPTORS,
   });
 
@@ -532,24 +494,24 @@ export function renderPermissionsPanel(
   renderGroupSection({
     groupKey: "global_tools",
     title: "Global Tools (global_tools)",
-    subtitle: "Web search/fetch, shell commands, subagents, and role-isolated memory",
-    policy: profile.global_tools,
+    subtitle: "Web search/fetch, shell commands, subagents, and persistent memory",
+    policy: permissions.global_tools,
     tools: GLOBAL_TOOL_DESCRIPTORS,
   });
 
-  if (activeRole === "owner" && profile.browser_tools) {
+  if (permissions.browser_tools) {
     appendGroupsDiv();
     renderGroupSection({
       groupKey: "browser_tools",
       title: "Browser Automation Tools (browser_tools)",
-      subtitle: "Owner-only tab, navigation, DOM snapshot, and form-filling tools",
-      policy: profile.browser_tools,
+      subtitle: "Tab, navigation, DOM snapshot, and form-filling tools",
+      policy: permissions.browser_tools,
       tools: BROWSER_TOOL_DESCRIPTORS,
       badgeText: host === "mobile" ? "Desktop only" : null,
     });
   }
 
-  for (const [serverId, serverPolicy] of Object.entries(profile.mcp_tools.servers)) {
+  for (const [serverId, serverPolicy] of Object.entries(permissions.mcp_tools.servers)) {
     appendGroupsDiv();
     const mcpTools: ToolDescriptor[] = Object.keys(serverPolicy)
       .filter((k) => k !== "mode")

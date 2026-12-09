@@ -2,7 +2,7 @@
 //!
 //! How it connects:
 //! - Registered by `tools::dispatcher::register` and invoked by `tools::dispatcher::dispatch`.
-//! - Also reused directly by `tools::memory::memory_search` scoped to `memory/{owner|guest}/`.
+//! - Also reused directly by `tools::memory::memory_search` scoped to `~/.operon/memory/`.
 
 pub mod args;
 pub mod error;

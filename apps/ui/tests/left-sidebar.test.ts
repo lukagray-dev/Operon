@@ -95,13 +95,12 @@ test("extractWorkspaceFolderName handles Windows and POSIX paths cleanly", () =>
   assert.equal(extractWorkspaceFolderName("/home/dev/operon/"), "operon");
 });
 
-test("buildSidebarRenderModel groups Research, Projects, Chats, and Channels accurately", () => {
+test("buildSidebarRenderModel groups Research, Projects, Chats, and Connectors accurately", () => {
   const sample: SessionSummary[] = [
     {
       id: "res_1",
       mode: "research",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Older Research",
       host: "desktop",
       workspace_dir: null,
@@ -115,8 +114,7 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Channels acc
     {
       id: "res_2",
       mode: "research",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Pinned Research",
       host: "mobile",
       workspace_dir: null,
@@ -130,8 +128,7 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Channels acc
     {
       id: "wrk_proj",
       mode: "work",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Build Left Sidebar",
       host: "vscode",
       workspace_dir: "D:\\Operon",
@@ -145,8 +142,7 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Channels acc
     {
       id: "wrk_chat",
       mode: "work",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Standalone Task",
       host: "desktop",
       workspace_dir: null,
@@ -158,11 +154,10 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Channels acc
       content_hash: "h4",
     },
     {
-      id: "chn_wa",
+      id: "chn_tg",
       mode: "work",
-      channel: "whatsapp",
-      role: "guest",
-      title: "Client WhatsApp",
+      connector_id: "mcp_telegram",
+      title: "Mobile Check-in (Telegram)",
       host: null,
       workspace_dir: null,
       created_at: "2026-12-02T12:00:00Z",
@@ -175,8 +170,7 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Channels acc
     {
       id: "wrk_archived",
       mode: "work",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Archived Item",
       host: "desktop",
       workspace_dir: null,
@@ -205,14 +199,14 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Channels acc
     ["wrk_chat"],
   );
   assert.deepEqual(
-    workModel.whatsapp.map((s) => s.id),
-    ["chn_wa"],
+    workModel.connectors.map((s) => s.id),
+    ["chn_tg"],
   );
 
   const searchModel = buildSidebarRenderModel(sample, "work", "operon");
   assert.equal(searchModel.projects.length, 1);
   assert.equal(searchModel.chats.length, 0);
-  assert.equal(searchModel.whatsapp.length, 0);
+  assert.equal(searchModel.connectors.length, 0);
 
   sidebarState.resetForTests();
 });

@@ -3,7 +3,7 @@
  *
  * Manages:
  * 1. Google Account & Cloud Drive Sync (`auth.*`, `sync.now`, `config.sync`).
- * 2. Default Workspaces (`config.workspace.owner_default_dir` & `guest_default_dir`).
+ * 2. Default Workspace (`config.workspace.default_dir`).
  * 3. Browser & Form Autofill (`profile.autofill` + custom fields for `browser_fill`).
  * 4. System & Window Behavior (Desktop-only badge on Mobile/VS Code/Chrome).
  * 5. Session & Chat Defaults (`global_auto_approve_default`, `auto_scroll_stream`, etc.).
@@ -268,11 +268,8 @@ export function renderGeneralPanel(
   );
   container.appendChild(syncCard);
 
-  // ── Section 2: Default Workspaces ──────────────────────────────────────────
-  const { card: wsCard, appendDivider: appendWsDiv } = createSettingsCard(
-    "Default Workspaces",
-    mobileOnlyBadge,
-  );
+  // ── Section 2: Default Workspace ───────────────────────────────────────────
+  const { card: wsCard } = createSettingsCard("Default Workspace", mobileOnlyBadge);
 
   const createWorkspacePathControl = (opts: {
     id: string;
@@ -324,37 +321,16 @@ export function renderGeneralPanel(
 
   wsCard.appendChild(
     createSettingsRow({
-      title: "Owner Default Directory",
-      description: "Working folder used for non-project Owner Work sessions",
+      title: "Default Workspace Directory",
+      description: "Working folder used for non-project Work sessions",
       control: createWorkspacePathControl({
-        id: "input-gen-owner-workspace",
-        value: app.workspace.owner_default_dir,
+        id: "input-gen-default-workspace",
+        value: app.workspace.default_dir,
         placeholder: "~/.operon/workspace",
-        ariaLabel: "Owner default workspace directory",
-        browseTitle: "Browse Owner Default Directory",
+        ariaLabel: "Default workspace directory",
+        browseTitle: "Browse Default Workspace Directory",
         onCommit: (val) => {
-          app.workspace.owner_default_dir = val.trim() || "~/.operon/workspace";
-          void persistApp();
-        },
-      }),
-    }),
-  );
-
-  appendWsDiv();
-  wsCard.appendChild(
-    createSettingsRow({
-      title: "Guest Default Directory",
-      description:
-        "Optional sandbox directory used when external channel Guests run permitted tools",
-      control: createWorkspacePathControl({
-        id: "input-gen-guest-workspace",
-        value: app.workspace.guest_default_dir ?? "",
-        placeholder: "Unset (blocks guest fs_tools)",
-        ariaLabel: "Guest default workspace directory",
-        browseTitle: "Browse Guest Default Directory",
-        onCommit: (val) => {
-          const trimmed = val.trim();
-          app.workspace.guest_default_dir = trimmed ? trimmed : null;
+          app.workspace.default_dir = val.trim() || "~/.operon/workspace";
           void persistApp();
         },
       }),
@@ -681,7 +657,7 @@ export function renderGeneralPanel(
     {
       id: "toggle-gen-notify-perm",
       title: "Notification on Permission Request",
-      desc: "Alert when an agent or channel guest action requires manual approval",
+      desc: "Alert when an agent tool action requires manual approval",
       get: () => app.behavior.notify_on_permission_request,
       set: (v) => {
         app.behavior.notify_on_permission_request = v;

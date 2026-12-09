@@ -174,16 +174,15 @@ export const MOCK_GOOGLE_ACCOUNT: GoogleAccountProfile = {
 
 /**
  * Builds the default `~/.operon/index.json` session manifest for `?mock=1` tests.
- * Covers all four required session shapes: AI Research (`res_`), Project Work (`wrk_`),
- * standalone Work (`wrk_`), and Guest Channel (`chn_`).
+ * Covers all four canonical session shapes: AI Research (`res_`), Project Work (`wrk_`),
+ * standalone Work (`wrk_`), and allowlisted MCP Connector (`chn_`).
  */
 export function createInitialManifest(): SessionSummary[] {
   return [
     {
       id: "res_01J9X8K2M4N6P8Q0R2S4T6V8W0",
       mode: "research",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Rust Tauri v2 Android IPC Benchmarks",
       host: "mobile",
       workspace_dir: null,
@@ -197,8 +196,7 @@ export function createInitialManifest(): SessionSummary[] {
     {
       id: "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
       mode: "work",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Implement operon-rs storage layer",
       host: "desktop",
       workspace_dir: "D:\\Operon",
@@ -212,8 +210,7 @@ export function createInitialManifest(): SessionSummary[] {
     {
       id: "wrk_01J9X9B1B2C3D4E5F6G7H8J9K1",
       mode: "work",
-      channel: null,
-      role: "owner",
+      connector_id: null,
       title: "Draft weekly release checklist",
       host: "desktop",
       workspace_dir: null,
@@ -227,11 +224,10 @@ export function createInitialManifest(): SessionSummary[] {
     {
       id: "chn_01J9XA00000000000000000001",
       mode: "work",
-      channel: "whatsapp",
-      role: "guest",
-      title: "Client inquiry (+9198...)",
+      connector_id: "mcp_telegram",
+      title: "Mobile Check-in (Telegram)",
       host: null,
-      workspace_dir: null,
+      workspace_dir: "~/.operon/workspace",
       created_at: "2026-12-02T09:00:00Z",
       updated_at: "2026-12-02T09:12:00Z",
       message_count: 2,

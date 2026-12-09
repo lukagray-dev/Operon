@@ -1,1 +1,1 @@
-//! Dispatches completed cron job summaries to configured `delivery.channel` and `delivery.target_id`.
+//! Dispatches completed cron job summaries via configured `delivery.connector_id` and `delivery.target_id`.

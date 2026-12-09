@@ -12,15 +12,15 @@ Every built-in tool in Operon belongs to one of three categories based on whethe
 
 1. **Filesystem Tools (`fs_tools`) — Path-Dependent (7 Tools):**
    * `read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`.
-   * Governed by `profiles[role].allowed_directories` in `~/.operon/config/permissions.json` (Step 2 of `PermissionEvaluator`), with implicit read/write access to the active session's own directory (`~/.operon/sessions/.../<session-id>/` for `PLAN.md`, `SUMMARY.md`, and `.media` files) and explicit blocks on `~/.operon/memory/` unless allowlisted.
+   * Governed by `allowed_directories` in `~/.operon/config/permissions.json` (Step 2 of `PermissionEvaluator`), with implicit read/write access to the active session's own directory (`~/.operon/sessions/.../<session-id>/` for `PLAN.md`, `SUMMARY.md`, and `.media` files) and explicit blocks on `~/.operon/memory/` unless allowlisted.
 
 2. **Global Tools (`global_tools`) — Path-Independent (14 Tools):**
    * `run_command`, `web_search`, `web_fetch`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`, `memory_list`, `memory_delete`, `subagent`, `todo_create`, `todo_update`, `todo_list`, and `ask_question`.
    * Do not take workspace directory paths as primary inputs (`todo_*` and `ask_question` remain exempt from per-tool `permissions.json` rules as defined in `docs/PERMISSION-and-TOOLS.md`).
 
-3. **Browser Tools (`browser_tools`) — Host-Bound, Owner-Only (6 Tools):**
+3. **Browser Tools (`browser_tools`) — Host-Bound (6 Tools):**
    * `browser_tabs`, `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_scroll`.
-   * Owner-only (`role == "owner"`; omitted on `guest` and `mobile`). Executed via `BrowserHost` over Chrome Native Messaging (`host == "chrome"`) or Desktop CDP / an attached Chrome bridge (`host == "desktop"`, `vscode`, etc.).
+   * Omitted on `mobile`. Executed via `BrowserHost` over Chrome Native Messaging (`host == "chrome"`) or Desktop CDP / an attached Chrome bridge (`host == "desktop"`, `vscode`, etc.).
 
 ### 1.2 Universal Raw-Text Format, Cross-Provider Schemas & Small-Model Ergonomics
 
@@ -48,9 +48,8 @@ Every tool failure (`is_error: true`) acts as a structured recovery prompt rathe
 * **Pre-Execution Schema Validation:** Malformed JSON arguments, missing required fields, wrong types, or out-of-range integers are intercepted in Rust before tool execution. Raw `serde_json` errors are never sent to the model; instead, the runtime returns `=== ERROR: Invalid Arguments (<tool_name>) ===` naming the exact field and showing a minimal valid JSON example.
 * **Zero Empty Outputs:** Commands and searches with empty results (`run_command`, `glob_search`, `grep_search`, `list_dir`, `memory_list`, `todo_list`) **never** return an empty string `""`. They always return an explicit `=== ... ===` status header (and a search-broadening hint when `0` matches are found).
 * **Recoverable vs. Terminal `PermissionEvaluator` Denials:**
-  * *Out-of-bounds path (Guest):* States that the path is outside `profiles.guest.allowed_directories` and advises operating inside `workspace_dir` or informing the user.
   * *Policy `"deny"`:* Explicitly states `DENIED BY POLICY: '<tool>' is disabled in permissions.json. Do NOT retry this tool; use an alternative approach or inform the user.`
-  * *Owner declined `"ask"`:* States `DECLINED BY OWNER: The user declined this action. Do not repeat the identical call; ask via ask_question or proceed differently.`
+  * *User declined `"ask"`:* States `DECLINED BY USER: The user declined this action. Do not repeat the identical call; ask via ask_question or proceed differently.`
 
 ---
 
@@ -589,18 +588,18 @@ Global tools do not take workspace directory paths and are evaluated under `prof
 
 ---
 
-### 3.4 Role-Isolated Memory Tools (`memory_*`)
+### 3.4 Persistent Memory Tools (`memory_*`)
 
-All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (when `session.role == "owner"`) or `~/.operon/memory/guest/` (when `session.role == "guest"`). Any path traversal (`..`) or subdirectory path is rejected immediately.
+All `memory_*` tools resolve paths strictly inside `~/.operon/memory/`. Any path traversal (`..`) or subdirectory path is rejected immediately.
 
 1. **`memory_list`**
    * **LLM Tool Description (`description`):**
-     > List all persistent Markdown memory files (`SOUL.md`, `MEMORY.md`, and `<topic>.md` notes) available in the current role's isolated memory store along with their file sizes.
+     > List all persistent Markdown memory files (`SOUL.md`, `MEMORY.md`, and `<topic>.md` notes) available in Operon's persistent memory store along with their file sizes.
    * **Input Schema:** `{ "type": "object", "properties": {} }`
    * **Raw-Text Output:**
 
      ```text
-     === Memory Files (owner) (3 items) ===
+     === Memory Files (3 items) ===
      [FILE] SOUL.md # 1.4KB
      [FILE] MEMORY.md # 3.8KB
      [FILE] project-operon.md # 2.1KB
@@ -608,7 +607,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
 
 2. **`memory_read`**
    * **LLM Tool Description (`description`):**
-     > Read one or multiple Markdown files from the current role's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Supports targeted `#start-end` and `#start-EOF` line suffixes just like `read_files`. Prefer reading multiple memory files together in one call.
+     > Read one or multiple Markdown files from Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Supports targeted `#start-end` and `#start-EOF` line suffixes just like `read_files`. Prefer reading multiple memory files together in one call.
    * **Input Schema:**
 
      ```json
@@ -630,7 +629,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
 
 3. **`memory_search`**
    * **LLM Tool Description (`description`):**
-     > Search across all Markdown files in the current role's persistent memory store using regex or keyword patterns (powered by Operon's internal `grep_search` engine). Use this to recall user preferences, project facts, or past notes before asking the user to repeat themselves.
+     > Search across all Markdown files in Operon's persistent memory store using regex or keyword patterns (powered by Operon's internal `grep_search` engine). Use this to recall user preferences, project facts, or past notes before asking the user to repeat themselves.
    * **Input Schema:**
 
      ```json
@@ -649,7 +648,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
 
 4. **`memory_write`**
    * **LLM Tool Description (`description`):**
-     > Create, overwrite, or append to one or multiple Markdown files in the current role's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Each operation requires `file`, `mode`, and `content`. Batch multiple memory writes together into `operations`. Use `memory_edit` instead when patching specific lines inside an existing memory file.
+     > Create, overwrite, or append to one or multiple Markdown files in Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Each operation requires `file`, `mode`, and `content`. Batch multiple memory writes together into `operations`. Use `memory_edit` instead when patching specific lines inside an existing memory file.
    * **Input Schema:**
 
      ```json
@@ -665,7 +664,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
              "properties": {
                "file": {
                  "type": "string",
-                 "description": "Target Markdown filename inside the role memory store (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
+                 "description": "Target Markdown filename inside ~/.operon/memory/ (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
                },
                "mode": {
                  "type": "string",
@@ -688,14 +687,14 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
    * **Raw-Text Output:**
 
      ```text
-     === Wrote 2 memory file(s) (owner) ===
+     === Wrote 2 memory file(s) ===
      [OK] MEMORY.md (appended: +4 lines, total 94 lines)
      [OK] project-operon.md (created: 18 lines, 620B)
      ```
 
 5. **`memory_edit`**
    * **LLM Tool Description (`description`):**
-     > Apply surgical `old_string` -> `new_string` search-and-replace edits to one or multiple existing Markdown files in the current role's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`). Read the file with `memory_read` first. Use `memory_write` to create, append to, or replace whole memory files.
+     > Apply surgical `old_string` -> `new_string` search-and-replace edits to one or multiple existing Markdown files in Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`). Read the file with `memory_read` first. Use `memory_write` to create, append to, or replace whole memory files.
    * **Input Schema:**
 
      ```json
@@ -711,7 +710,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
              "properties": {
                "file": {
                  "type": "string",
-                 "description": "Existing Markdown filename inside the role memory store (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
+                 "description": "Existing Markdown filename inside ~/.operon/memory/ (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
                },
                "edits": {
                  "type": "array",
@@ -738,13 +737,13 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
    * **Raw-Text Output:**
 
      ```text
-     === Edited 1 memory file(s) (owner) ===
+     === Edited 1 memory file(s) ===
      [OK] MEMORY.md (patched: 1 of 1 hunk applied)
      ```
 
 6. **`memory_delete`**
    * **LLM Tool Description (`description`):**
-     > Delete an obsolete `<topic>.md` file from the current role's persistent memory store. Core files `SOUL.md` and `MEMORY.md` are protected and cannot be deleted (use `memory_write` or `memory_edit` to update or clear them instead).
+     > Delete an obsolete `<topic>.md` file from Operon's persistent memory store. Core files `SOUL.md` and `MEMORY.md` are protected and cannot be deleted (use `memory_write` or `memory_edit` to update or clear them instead).
    * **Input Schema:**
 
      ```json
@@ -760,7 +759,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
      }
      ```
 
-   * **Raw-Text Output:** `=== Deleted memory/owner/old-notes.md ===` (or `is_error: true` if `SOUL.md` / `MEMORY.md` is targeted).
+   * **Raw-Text Output:** `=== Deleted memory/old-notes.md ===` (or `is_error: true` if `SOUL.md` / `MEMORY.md` is targeted).
 
 ---
 
@@ -789,7 +788,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/owner/` (wh
   ```
 
 * **Execution & Raw-Text Output:**
-  * Inherits `initial_snapshot`, `workspace_dir`, `role`, and `PermissionEvaluator` rules from the parent session (with `subagent` stripped from `loaded_tools` to prevent nested recursion).
+  * Inherits `initial_snapshot`, `workspace_dir`, and `PermissionEvaluator` rules from the parent session (with `subagent` stripped from `loaded_tools` to prevent nested recursion).
   * Persists to `~/.operon/sessions/.../<parent-session-id>/sub_<ULID>.json` and returns the subagent's distilled final response:
 
     ```text
@@ -916,9 +915,9 @@ Manages the live `session.todos` array persisted at the top level of `<session-i
 
 ---
 
-## 4. Browser Tools (`browser_tools` — Owner-Only, `crates/operon-rs`)
+## 4. Browser Tools (`browser_tools`, `crates/operon-rs`)
 
-Shared by **Operon for Chrome** (`host == "chrome"`) and **Operon Work** on Desktop (`host == "desktop"`, `vscode`, etc.) through the `BrowserHost` trait in `crates/operon-rs`. All 6 tools use stable snapshot element references (`[e1]`, `[e2]`, ...) rather than brittle CSS selectors, run strictly for `role == "owner"`, and return pure raw text.
+Shared by **Operon for Chrome** (`host == "chrome"`) and **Operon Work** on Desktop (`host == "desktop"`, `vscode`, etc.) through the `BrowserHost` trait in `crates/operon-rs`. All 6 tools use stable snapshot element references (`[e1]`, `[e2]`, ...) rather than brittle CSS selectors and return pure raw text.
 
 ### 4.1 `browser_tabs`
 

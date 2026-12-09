@@ -4,8 +4,8 @@
  * Responsibilities:
  * - Renders the `Operon Work >` / `Operon Research >` mode switcher dropdown
  *   (Work in gray, Research in blue, Operon in white) synced with `appState`.
- * - Renders `New conversation`, search input, `Automation` button, and grouped
- *   `Projects` / `Chats` / `WhatsApp` / `Telegram` sections from `session.list`.
+ * - Renders `New conversation`, search input, `Schedule` button, and grouped
+ *   `Projects` / `Chats` / `Connectors` sections from `session.list`.
  * - Implements the Google Auth / Profile footer (`Sign-In/Up with Google` when
  *   signed out, profile avatar + Liquid Glass dropup with `Settings` & red
  *   `Sign Out` when signed in).
@@ -138,7 +138,7 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
     .getElementById("btn-sidebar-connectors")
     ?.classList.toggle(
       "active",
-      snapshot.settingsOpen && snapshot.activeSettingsTab === "channels",
+      snapshot.settingsOpen && snapshot.activeSettingsTab === "connectors",
     );
 
   // Sync Google Sign-In/Up button vs Signed-In Profile footer.
@@ -238,7 +238,7 @@ function setupTopActions(): void {
   });
 
   document.getElementById("btn-sidebar-connectors")?.addEventListener("click", () => {
-    appState.openSettings("channels");
+    appState.openSettings("connectors");
     if (appState.getHostKind() !== "desktop") {
       appState.setSidebarOpen(false);
     }
@@ -341,11 +341,8 @@ function setupSectionCollapseToggles(): void {
   document.getElementById("header-chats")?.addEventListener("click", () => {
     sidebarState.toggleChatsCollapsed();
   });
-  document.getElementById("header-whatsapp")?.addEventListener("click", () => {
-    sidebarState.toggleWhatsAppCollapsed();
-  });
-  document.getElementById("header-telegram")?.addEventListener("click", () => {
-    sidebarState.toggleTelegramCollapsed();
+  document.getElementById("header-connectors")?.addEventListener("click", () => {
+    sidebarState.toggleConnectorsCollapsed();
   });
 }
 
@@ -605,7 +602,7 @@ function showSessionContextMenu(
     }),
   );
 
-  if (session.mode === "work" && session.channel === null) {
+  if (session.mode === "work" && session.connector_id === null) {
     menu.appendChild(
       createContextMenuItem("Move to...", "icon-sidebar-folder-input", false, () => {
         const options = [
@@ -846,23 +843,13 @@ export function renderSidebarSections(): void {
     model.projects,
   );
   renderSimpleSessionSection(
-    "section-whatsapp",
-    "whatsapp-items-container",
-    "whatsapp-count-badge",
-    model.whatsapp,
-    sidebarState.isWhatsAppCollapsed(),
+    "section-connectors",
+    "connectors-items-container",
+    "connectors-count-badge",
+    model.connectors,
+    sidebarState.isConnectorsCollapsed(),
     null,
-    null,
-    model.projects,
-  );
-  renderSimpleSessionSection(
-    "section-telegram",
-    "telegram-items-container",
-    "telegram-count-badge",
-    model.telegram,
-    sidebarState.isTelegramCollapsed(),
-    null,
-    null,
+    "icon-sidebar-connectors",
     model.projects,
   );
 }

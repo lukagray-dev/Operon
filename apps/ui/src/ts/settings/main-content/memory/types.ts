@@ -1,14 +1,13 @@
 /**
- * Pure filename & formatting helpers for Role-Isolated Markdown Memory Settings
+ * Pure filename & formatting helpers for Persistent Markdown Memory Settings
  * (`memory/types.ts`).
  */
 
-import type { MemoryFileEntry, SessionRole } from "../../../shared/types.js";
+import type { MemoryFileEntry } from "../../../shared/types.js";
 
 export type MemoryEditorViewMode = "preview" | "raw";
 
 export interface MemoryPanelState {
-  role: SessionRole;
   files: MemoryFileEntry[];
   selectedFilename: string | null;
   loadedContent: string;

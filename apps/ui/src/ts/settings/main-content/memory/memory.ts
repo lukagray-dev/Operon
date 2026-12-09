@@ -1,7 +1,7 @@
 /**
  * Memory Settings Panel (`apps/ui/src/ts/settings/main-content/memory/memory.ts`).
  *
- * Manages role-isolated Markdown files under `~/.operon/memory/{owner|guest}/`:
+ * Manages persistent Markdown files under `~/.operon/memory/`:
  * - `SOUL.md` & `MEMORY.md` (protected core files; editable, cannot be deleted)
  * - `<topic>.md` files (creatable, searchable, editable, and deletable from item cards)
  * - Icon-only `Preview` (eye) and `Raw` (code) view switcher at top of preview area
@@ -10,13 +10,8 @@
 
 import { renderMarkdownIntoElement } from "../../../main-content/messages/markdown/markdown.js";
 import { showConfirmDialog, showPromptDialog } from "../../../shared/dialog.js";
-import type { HostKind, SessionRole, SettingsBundle } from "../../../shared/types.js";
-import {
-  createSegmentedControl,
-  createSettingsCard,
-  createSettingsHeaderBanner,
-  createSettingsRow,
-} from "../../dom.js";
+import type { HostKind, SettingsBundle } from "../../../shared/types.js";
+import { createSettingsHeaderBanner } from "../../dom.js";
 import {
   deleteMemoryFileIpc,
   listMemoryFilesIpc,
@@ -30,7 +25,6 @@ import {
 } from "./types.js";
 
 const memState: MemoryPanelState = {
-  role: "owner",
   files: [],
   selectedFilename: null,
   loadedContent: "",
@@ -44,7 +38,7 @@ const memState: MemoryPanelState = {
 
 let activeContainer: HTMLElement | null = null;
 
-/** Reloads the file list (and active file content) for the current role. */
+/** Reloads the file list and active file content from `~/.operon/memory/`. */
 export async function refreshMemoryPanelData(container?: HTMLElement): Promise<void> {
   const target = container ?? activeContainer;
   if (!target) return;
@@ -53,7 +47,7 @@ export async function refreshMemoryPanelData(container?: HTMLElement): Promise<v
   renderMemoryView(target);
 
   try {
-    const listRes = await listMemoryFilesIpc(memState.role);
+    const listRes = await listMemoryFilesIpc();
     memState.files = listRes.files;
 
     const stillExists =
@@ -64,7 +58,7 @@ export async function refreshMemoryPanelData(container?: HTMLElement): Promise<v
       : (memState.files[0]?.filename ?? null);
 
     if (targetFile) {
-      const fileData = await readMemoryFileIpc(memState.role, targetFile);
+      const fileData = await readMemoryFileIpc(targetFile);
       memState.selectedFilename = fileData.filename;
       memState.loadedContent = fileData.content;
       memState.draftContent = fileData.content;
@@ -83,7 +77,7 @@ export async function refreshMemoryPanelData(container?: HTMLElement): Promise<v
 
 async function selectMemoryFile(container: HTMLElement, filename: string): Promise<void> {
   try {
-    const fileData = await readMemoryFileIpc(memState.role, filename);
+    const fileData = await readMemoryFileIpc(filename);
     memState.selectedFilename = fileData.filename;
     memState.loadedContent = fileData.content;
     memState.draftContent = fileData.content;
@@ -115,34 +109,9 @@ function renderMemoryView(container: HTMLElement): void {
     createSettingsHeaderBanner({
       iconClass: "icon-settings-memory",
       title: "Persistent Memory",
-      description:
-        "Inspect and edit role-isolated Markdown files in ~/.operon/memory/{owner|guest}/.",
+      description: "Inspect and edit persistent Markdown files in ~/.operon/memory/.",
     }),
   );
-
-  // Role Switcher Card
-  const { card: roleCard } = createSettingsCard();
-  roleCard.appendChild(
-    createSettingsRow({
-      title: "Memory Sandbox Role",
-      description: "Owner memory is isolated from external Guest channel memory",
-      control: createSegmentedControl<SessionRole>({
-        ariaLabel: "Memory sandbox role",
-        selectedValue: memState.role,
-        options: [
-          { value: "owner", label: "Owner Memory" },
-          { value: "guest", label: "Guest Memory" },
-        ],
-        onSelect: (nextRole) => {
-          memState.role = nextRole;
-          memState.selectedFilename = null;
-          memState.statusMessage = "";
-          void refreshMemoryPanelData(container);
-        },
-      }),
-    }),
-  );
-  container.appendChild(roleCard);
 
   // Toolbar (Search, + New Topic File, Refresh)
   const toolbar = document.createElement("div");
@@ -179,7 +148,7 @@ function renderMemoryView(container: HTMLElement): void {
   newFileBtn.addEventListener("click", () => {
     void showPromptDialog({
       title: "New Memory Topic File",
-      message: `Enter a Markdown filename inside memory/${memState.role}/ (e.g., coding-style.md):`,
+      message: "Enter a Markdown filename inside memory/ (e.g., coding-style.md):",
       placeholder: "topic-notes.md",
       confirmText: "Create",
       icon: "info",
@@ -192,7 +161,7 @@ function renderMemoryView(container: HTMLElement): void {
         return;
       }
       const initialContent = `# ${normalized.replace(/\.md$/i, "")}\n\n`;
-      await writeMemoryFileIpc(memState.role, normalized, initialContent);
+      await writeMemoryFileIpc(normalized, initialContent);
       memState.selectedFilename = normalized;
       memState.viewMode = "raw";
       memState.statusMessage = `Created ${normalized}.`;
@@ -303,14 +272,14 @@ function renderMemoryView(container: HTMLElement): void {
           event.stopPropagation();
           void showConfirmDialog({
             title: "Delete Memory File",
-            message: `Delete "memory/${memState.role}/${file.filename}" permanently?`,
+            message: `Delete "memory/${file.filename}" permanently?`,
             confirmText: "Delete",
             cancelText: "Cancel",
             isDanger: true,
             icon: "trash",
           }).then(async (confirmed) => {
             if (!confirmed) return;
-            await deleteMemoryFileIpc(memState.role, file.filename);
+            await deleteMemoryFileIpc(file.filename);
             if (memState.selectedFilename === file.filename) {
               memState.selectedFilename = null;
             }
@@ -457,7 +426,7 @@ function renderMemoryView(container: HTMLElement): void {
       memState.saving = true;
       saveBtn.disabled = true;
       saveBtn.textContent = "Saving...";
-      void writeMemoryFileIpc(memState.role, activeEntry.filename, memState.draftContent)
+      void writeMemoryFileIpc(activeEntry.filename, memState.draftContent)
         .then(() => {
           memState.loadedContent = memState.draftContent;
           memState.statusMessage = `Saved ${activeEntry.filename}.`;

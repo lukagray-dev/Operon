@@ -16,6 +16,5 @@ export interface SidebarRenderModel {
   mode: SessionMode;
   projects: SidebarProjectGroup[];
   chats: SessionSummary[];
-  whatsapp: SessionSummary[];
-  telegram: SessionSummary[];
+  connectors: SessionSummary[];
 }

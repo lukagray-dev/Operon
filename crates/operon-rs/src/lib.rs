@@ -11,8 +11,8 @@
 //! - `config` & `sync` & `policy` -> `~/.operon/` JSON/MD persistence, Drive sync, and security gates.
 //! - `context` -> canonical message types, provider wire adapters, sanitizer, token tracker, compaction.
 //! - `tools` & `mcp` -> built-in 21+ tools, 6 browser tools (`BrowserHost`), and MCP client.
-//! - `session` -> core `SessionRunner` loop + bundle store for Work, Channel, and AI Research.
-//! - `channels` & `cron` -> external WhatsApp/Telegram connectors and scheduled jobs (non-mobile).
+//! - `session` -> core `SessionRunner` loop + bundle store for Work, Connector, and AI Research.
+//! - `mcp` & `cron` -> external MCP servers/inbound connectors and scheduled jobs (non-mobile).
 
 pub mod config;
 pub mod context;
@@ -24,8 +24,6 @@ pub mod session;
 pub mod sync;
 pub mod tools;
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub mod channels;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod cron;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

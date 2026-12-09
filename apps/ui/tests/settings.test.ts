@@ -8,18 +8,20 @@ import {
   getSettingsBundleIpc,
   openSettingsHostTabIpc,
   saveAppConfigIpc,
-  saveChannelsConfigIpc,
+  saveMcpConfigIpc,
   savePermissionsConfigIpc,
   saveProfileConfigIpc,
   syncNowIpc,
 } from "../src/ts/settings/ipc.js";
 import { SETTINGS_CATEGORIES } from "../src/ts/settings/left-sidebar/categories.js";
+import { testMcpConnectionIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
 import {
-  requestWhatsAppPairingIpc,
-  testChannelConnectionIpc,
-} from "../src/ts/settings/main-content/channels/ipc.js";
-import { addOwnerAllowlistEntry } from "../src/ts/settings/main-content/channels/sharedForm.js";
-import { CHANNEL_DESCRIPTORS } from "../src/ts/settings/main-content/channels/types.js";
+  addAllowlistEntry,
+  createDefaultMcpServer,
+  formatCommandArgs,
+  normalizeConnectorId,
+  parseCommandArgs,
+} from "../src/ts/settings/main-content/connectors/types.js";
 import {
   deleteMemoryFileIpc,
   listMemoryFilesIpc,
@@ -43,7 +45,7 @@ import { detectInitialSettingsTab, detectViewKind } from "../src/ts/shared/host.
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
 import { appState, resolveUiFontAttributes } from "../src/ts/shared/state.js";
-import type { RolePermissionsProfile, StorageChangedNotification } from "../src/ts/shared/types.js";
+import type { PermissionsConfig, StorageChangedNotification } from "../src/ts/shared/types.js";
 
 test("detectViewKind and detectInitialSettingsTab parse query and dataset attributes", () => {
   assert.equal(detectViewKind({ search: "?host=chrome&view=settings" }), "settings");
@@ -52,8 +54,9 @@ test("detectViewKind and detectInitialSettingsTab parse query and dataset attrib
 
   assert.equal(detectInitialSettingsTab({ search: "?view=settings&tab=models" }), "models");
   assert.equal(detectInitialSettingsTab({ dataSettingsTab: "permissions" }), "permissions");
-  assert.equal(detectInitialSettingsTab({ search: "?tab=connectors" }), "channels");
-  assert.equal(detectInitialSettingsTab({ dataSettingsTab: "connectors" }), "channels");
+  assert.equal(detectInitialSettingsTab({ search: "?tab=connectors" }), "connectors");
+  assert.equal(detectInitialSettingsTab({ search: "?tab=channels" }), "connectors");
+  assert.equal(detectInitialSettingsTab({ dataSettingsTab: "connectors" }), "connectors");
   assert.equal(detectInitialSettingsTab({ search: "?tab=nonexistent" }), null);
 });
 
@@ -62,8 +65,8 @@ test("appState.openSettings & resolveUiFontAttributes map bundled fonts and tabs
   appState.openSettings("about");
   assert.equal(appState.getSettingsOpen(), true);
   assert.equal(appState.getActiveSettingsTab(), "about");
-  appState.openSettings("channels");
-  assert.equal(appState.getActiveSettingsTab(), "channels");
+  appState.openSettings("connectors");
+  assert.equal(appState.getActiveSettingsTab(), "connectors");
 
   assert.deepEqual(
     resolveUiFontAttributes({
@@ -81,13 +84,13 @@ test("appState.openSettings & resolveUiFontAttributes map bundled fonts and tabs
 
 test("Settings categories and Desktop-only capability badges", () => {
   assert.equal(SETTINGS_CATEGORIES.length, 7);
-  const connectorsCat = SETTINGS_CATEGORIES.find((cat) => cat.id === "channels");
+  const connectorsCat = SETTINGS_CATEGORIES.find((cat) => cat.id === "connectors");
   assert.equal(connectorsCat?.label, "Connectors");
 
-  assert.equal(getCategoryAvailability("channels", "desktop").desktopOnly, false);
-  assert.equal(getCategoryAvailability("channels", "mobile").badgeLabel, "Desktop only");
-  assert.equal(getCategoryAvailability("channels", "vscode").badgeLabel, "Desktop only");
-  assert.equal(getCategoryAvailability("channels", "chrome").badgeLabel, "Desktop only");
+  assert.equal(getCategoryAvailability("connectors", "desktop").desktopOnly, false);
+  assert.equal(getCategoryAvailability("connectors", "mobile").badgeLabel, "Desktop only");
+  assert.equal(getCategoryAvailability("connectors", "vscode").badgeLabel, "Desktop only");
+  assert.equal(getCategoryAvailability("connectors", "chrome").badgeLabel, "Desktop only");
 
   settingsState.resetForTests();
   settingsState.setActiveTab("appearance");
@@ -96,8 +99,9 @@ test("Settings categories and Desktop-only capability badges", () => {
   assert.equal(settingsState.getMobileView(), "detail");
 });
 
-test("collectHighRiskPermissionWarnings detects Guest exposure and Allow on sensitive tools", () => {
-  const safeOwner: RolePermissionsProfile = {
+test("collectHighRiskPermissionWarnings detects Allow on sensitive built-in and MCP tools", () => {
+  const safePerms: PermissionsConfig = {
+    version: 1,
     tools_enabled: true,
     allowed_directories: ["~/.operon/workspace"],
     fs_tools: { mode: "custom", read_files: "allow", write_file: "ask", edit_file: "ask" },
@@ -107,25 +111,17 @@ test("collectHighRiskPermissionWarnings detects Guest exposure and Allow on sens
       servers: { mcp_github: { mode: "custom", search_issues: "allow", delete_repo: "deny" } },
     },
   };
-  assert.equal(collectHighRiskPermissionWarnings(safeOwner, "owner").length, 0);
+  assert.equal(collectHighRiskPermissionWarnings(safePerms).length, 0);
 
-  const riskyOwner: RolePermissionsProfile = {
-    ...safeOwner,
+  const riskyPerms: PermissionsConfig = {
+    ...safePerms,
     global_tools: { mode: "allow_all" },
     mcp_tools: { servers: { mcp_github: { mode: "custom", delete_repo: "allow" } } },
   };
-  const ownerWarnings = collectHighRiskPermissionWarnings(riskyOwner, "owner");
-  assert.equal(ownerWarnings.length, 1);
-  assert.match(ownerWarnings[0], /run_command/);
-  assert.match(ownerWarnings[0], /delete_repo/);
-
-  const enabledGuest: RolePermissionsProfile = {
-    ...safeOwner,
-    tools_enabled: true,
-  };
-  const guestWarnings = collectHighRiskPermissionWarnings(enabledGuest, "guest");
-  assert.equal(guestWarnings.length, 1);
-  assert.match(guestWarnings[0], /External Guest tool execution is ENABLED/);
+  const warnings = collectHighRiskPermissionWarnings(riskyPerms);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /run_command/);
+  assert.match(warnings[0], /delete_repo/);
 
   assert.equal(
     resolveEffectiveToolDecision({ mode: "ask_all", write_file: "allow" }, "write_file"),
@@ -139,15 +135,19 @@ test("collectHighRiskPermissionWarnings detects Guest exposure and Allow on sens
   assert.equal(formatFriendlyToolName("create-event"), "Create Event");
 });
 
-test("Channel descriptors and pure memory/allowlist validators behave deterministically", () => {
-  assert.deepEqual(
-    CHANNEL_DESCRIPTORS.map((c) => c.id),
-    ["whatsapp", "telegram", "discord", "slack", "feishu"],
-  );
+test("MCP connector helpers and pure memory/allowlist validators behave deterministically", () => {
+  assert.equal(normalizeConnectorId("  MCP Telegram  "), "mcp_telegram");
+  assert.equal(normalizeConnectorId("!!!"), null);
+  assert.deepEqual(parseCommandArgs(" -y   @modelcontextprotocol/server-github "), [
+    "-y",
+    "@modelcontextprotocol/server-github",
+  ]);
+  assert.equal(formatCommandArgs(["-y", "pkg"]), "-y pkg");
+  assert.equal(createDefaultMcpServer("http").transport, "http");
 
   const initial = ["+919876543210"];
-  assert.deepEqual(addOwnerAllowlistEntry(initial, " +919876543210 "), initial);
-  assert.deepEqual(addOwnerAllowlistEntry(initial, " 12345 "), ["+919876543210", "12345"]);
+  assert.deepEqual(addAllowlistEntry(initial, " +919876543210 "), initial);
+  assert.deepEqual(addAllowlistEntry(initial, " 12345 "), ["+919876543210", "12345"]);
 
   assert.equal(normalizeMemoryTopicFilename("rust-notes"), "rust-notes.md");
   assert.equal(normalizeMemoryTopicFilename("style.md"), "style.md");
@@ -156,7 +156,7 @@ test("Channel descriptors and pure memory/allowlist validators behave determinis
   assert.equal(normalizeMemoryTopicFilename("   "), null);
 });
 
-test("Settings IPC integrates end-to-end with mockTransport across config, channels, models, and memory", async () => {
+test("Settings IPC integrates end-to-end with mockTransport across config, connectors, models, and memory", async () => {
   const client = new RpcClient(createMockTransport("desktop"));
   resetRpcForTests(client);
 
@@ -169,11 +169,8 @@ test("Settings IPC integrates end-to-end with mockTransport across config, chann
     const bundle = await getSettingsBundleIpc();
     assert.equal(bundle.app.version, 1);
     assert.equal(bundle.app.ui.mono_font, "KodeMono");
-    assert.equal(bundle.channels.whatsapp.id, "whatsapp");
-    assert.equal(bundle.channels.telegram.id, "telegram");
-    assert.equal(bundle.channels.discord.id, "discord");
-    assert.equal(bundle.channels.slack.id, "slack");
-    assert.equal(bundle.channels.feishu.id, "feishu");
+    assert.ok(bundle.mcp.servers.mcp_github);
+    assert.ok(bundle.mcp.servers.mcp_telegram);
 
     // Save AppConfig & verify persistence
     bundle.app.ui.mono_font = "JetBrains Mono";
@@ -191,30 +188,33 @@ test("Settings IPC integrates end-to-end with mockTransport across config, chann
     assert.ok(discovered.models.some((m) => m.id === "gemini-2.5-pro"));
 
     // Save Permissions
-    bundle.permissions.profiles.owner.tools_enabled = false;
+    bundle.permissions.tools_enabled = false;
     await savePermissionsConfigIpc(bundle.permissions);
 
-    // Save Channels (all 5 treated uniformly) & test/pair helpers
-    bundle.channels.discord.enabled = true;
-    bundle.channels.discord.owner_allowlist = ["99887766"];
-    await saveChannelsConfigIpc(bundle.channels);
-    const testRes = await testChannelConnectionIpc("discord");
+    // Save Unified MCP Connectors (with optional inbound allowlist) & test probe
+    bundle.mcp.servers.mcp_telegram.enabled = true;
+    bundle.mcp.servers.mcp_telegram.inbound = {
+      enabled: true,
+      allowlist: ["99887766"],
+      workspace_dir: "~/.operon/workspace",
+    };
+    await saveMcpConfigIpc(bundle.mcp);
+    const testRes = await testMcpConnectionIpc("mcp_telegram");
     assert.equal(testRes.ok, true);
-    const pairCode = await requestWhatsAppPairingIpc("code");
-    assert.equal(pairCode.pairing_code, "OPRN-8429");
+    assert.ok(testRes.tools.length > 0);
 
-    // Role-isolated Markdown memory CRUD & protected core file guard
-    const ownerList = await listMemoryFilesIpc("owner");
-    assert.ok(ownerList.files.some((f) => f.filename === "SOUL.md" && f.protected));
-    const soulContent = await readMemoryFileIpc("owner", "SOUL.md");
-    assert.match(soulContent.content, /Operon Owner Persona/);
+    // Markdown memory CRUD & protected core file guard
+    const memList = await listMemoryFilesIpc();
+    assert.ok(memList.files.some((f) => f.filename === "SOUL.md" && f.protected));
+    const soulContent = await readMemoryFileIpc("SOUL.md");
+    assert.match(soulContent.content, /Operon Persona/);
 
-    await assert.rejects(() => deleteMemoryFileIpc("owner", "SOUL.md"), /RPC -32001/);
+    await assert.rejects(() => deleteMemoryFileIpc("SOUL.md"), /RPC -32001/);
 
-    await writeMemoryFileIpc("owner", "notes.md", "# Notes\n\nVerified.\n");
-    const notesContent = await readMemoryFileIpc("owner", "notes.md");
+    await writeMemoryFileIpc("notes.md", "# Notes\n\nVerified.\n");
+    const notesContent = await readMemoryFileIpc("notes.md");
     assert.match(notesContent.content, /Verified/);
-    await deleteMemoryFileIpc("owner", "notes.md");
+    await deleteMemoryFileIpc("notes.md");
 
     // Sync & host tab fallback
     const syncRes = await syncNowIpc();
@@ -230,8 +230,9 @@ test("Settings IPC integrates end-to-end with mockTransport across config, chann
     // Reload bundle and verify mutations stuck
     const reloaded = await getSettingsBundleIpc();
     assert.equal(reloaded.app.ui.mono_font, "JetBrains Mono");
-    assert.equal(reloaded.permissions.profiles.owner.tools_enabled, false);
-    assert.equal(reloaded.channels.discord.enabled, true);
+    assert.equal(reloaded.permissions.tools_enabled, false);
+    assert.equal(reloaded.mcp.servers.mcp_telegram.enabled, true);
+    assert.deepEqual(reloaded.mcp.servers.mcp_telegram.inbound?.allowlist, ["99887766"]);
 
     await Promise.resolve();
     assert.ok(changedScopes.some((s) => s.includes("config")));

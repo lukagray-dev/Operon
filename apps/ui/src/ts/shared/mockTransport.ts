@@ -176,9 +176,8 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     id: summary.id,
     title: summary.title,
     mode: summary.mode,
-    role: summary.role,
     host: summary.host,
-    channel: summary.channel,
+    connector_id: summary.connector_id,
     forked_from: sessionForkedFrom.get(summary.id) ?? null,
     workspace_dir: summary.workspace_dir,
     provider:
@@ -377,7 +376,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
                   request_id: reqId,
                   tool,
                   path,
-                  reason: "Path is outside profiles.owner.allowed_directories",
+                  reason: "Path is outside allowed_directories",
                   args_json: JSON.stringify({ paths: [path] }),
                 }
               : {
@@ -517,7 +516,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           capabilities: {
             has_shell: host !== "mobile",
             has_browser: host === "desktop" || host === "chrome",
-            has_channels: host === "desktop",
+            has_connectors: host !== "mobile",
             has_remote: true,
           },
         });
@@ -670,8 +669,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         const session: SessionSummary = {
           id: nextId(mode === "research" ? "res" : "wrk"),
           mode,
-          channel: null,
-          role: "owner",
+          connector_id: null,
           title: typed.title?.trim() || (mode === "research" ? "New Research" : "New Conversation"),
           host,
           workspace_dir: mode === "research" ? null : (typed.workspace_dir ?? null),

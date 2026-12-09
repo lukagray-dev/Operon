@@ -16,8 +16,8 @@ Operon serves a single static TypeScript + HTML/CSS frontend (`apps/ui/src/`) wh
 | **Chrome** | `chrome` | Left sidebar triggers -> `shell.open_settings` | Dedicated browser extension tab (`index.html?host=chrome&view=settings&tab=<id>`) with `100%` viewport shell |
 
 - Clicking `#btn-sidebar-settings` in [sidebar.ts](../../apps/ui/src/ts/left-sidebar/sidebar.ts) opens Settings (`"general"` by default on Desktop/Mobile, or delegates via `shell.open_settings` on VS Code/Chrome).
-- Clicking `#btn-sidebar-connectors` in [sidebar.ts](../../apps/ui/src/ts/left-sidebar/sidebar.ts) opens Settings directly to the **Connectors** page (`tab = "channels"`).
-- On VS Code and Chrome, [detectInitialSettingsTab](../../apps/ui/src/ts/shared/host.ts) resolves `?tab=connectors` (as well as `?tab=channels`) to the `"channels"` panel ID so deep-links work seamlessly.
+- Clicking `#btn-sidebar-connectors` in [sidebar.ts](../../apps/ui/src/ts/left-sidebar/sidebar.ts) opens Settings directly to the **Connectors** page (`tab = "connectors"`).
+- On VS Code and Chrome, [detectInitialSettingsTab](../../apps/ui/src/ts/shared/host.ts) resolves `?tab=connectors` (as well as legacy `?tab=channels`) to the `"connectors"` panel ID so deep-links work seamlessly.
 
 ---
 
@@ -34,8 +34,8 @@ apps/ui/src/
 │       ├── general.css                 # Google account card, sync controls, autofill KV list
 │       ├── appearance.css              # Code/table theme grids, font sample cards, 60fps orbs
 │       ├── models.css                  # Provider list, discovery results, brand SVG classes
-│       ├── permissions.css             # Role switcher, expandable groups, 3-state Allow/Ask/Deny
-│       ├── channels.css                # Connector cards, allowlist chips, pairing modal, icons
+│       ├── permissions.css             # Expandable tool groups, allowlist dirs, 3-state Allow/Ask/Deny
+│       ├── connectors.css              # MCP connector cards, stdio/HTTP forms, inbound allowlist chips
 │       ├── memory.css                  # Dual-pane Markdown file list, Preview/Raw view switcher
 │       └── about.css                   # Runtime spec rows, repo README Markdown viewport
 └── ts/settings/
@@ -51,9 +51,9 @@ apps/ui/src/
         ├── general/                    # Google Drive sync, workspaces, autofill, system, defaults
         ├── appearance/                 # Bundled fonts, code/table themes, 60fps Thinking Orbs
         ├── models/                     # Research/Work defaults + 13 BYOK providers & discovery
-        ├── permissions/                # Owner/Guest sandboxes, allowed_directories, tool groups
-        ├── channels/                   # Uniform 5-connector suite (WhatsApp/Telegram/Discord/Slack/Feishu)
-        ├── memory/                     # Owner/Guest ~/.operon/memory/*.md manager
+        ├── permissions/                # Tool kill switch, allowed_directories, tool groups
+        ├── connectors/                 # Unified MCP connectors suite (stdio/HTTP + inbound allowlist)
+        ├── memory/                     # ~/.operon/memory/*.md manager
         └── about/                      # system.info specs, README.md preview, external links
 ```
 
@@ -68,7 +68,7 @@ apps/ui/src/
   2. `Appearance` (`appearance`)
   3. `Models` (`models`)
   4. `Permissions` (`permissions`)
-  5. `Connectors` (`channels`) — displays a `Desktop only` badge on Mobile, VS Code, and Chrome
+  5. `Connectors` (`connectors`) — displays a `Desktop only` badge on Mobile, VS Code, and Chrome
   6. `Memory` (`memory`)
   7. `About` (`about`)
 
@@ -100,9 +100,8 @@ Stores changes across `config.json` (`settings.save_app`) and `profile.json` (`s
      - `Sync Chat Sessions` (`sync_sessions`)
      - `Sync Memory Files` (`sync_memory`)
      - `Sync Media Attachments` (`sync_media`) + segmented `Max Media File Size` (`max_media_file_size_bytes`: `5 MB`, `10 MB`, `25 MB`, `50 MB`).
-2. **Default Workspaces (`config.workspace`)**
-   - `Owner Default Workspace` (`owner_default_dir`) — path input + OS-native folder browse button (`Browse Owner Default Workspace`).
-   - `Guest Default Workspace` (`guest_default_dir`) — path input + OS-native folder browse button (`Browse Guest Default Workspace`).
+2. **Default Workspace (`config.workspace`)**
+   - `Default Workspace` (`default_dir`) — path input + OS-native folder browse button (`Browse Default Workspace`).
 3. **Browser & Form Autofill (`profile.autofill`)**
    - Structured inputs for `Full Name`, `Email`, `Phone`, `City / Location`, `Country`, `GitHub URL`, `LinkedIn URL`, `Portfolio / Website`, persisted on blur.
    - **Custom Fields (`profile.autofill.custom_fields`):** Dynamic key-value pairs for `browser_fill`, editable inline with `+ Add Custom Field` and per-row danger remove buttons.
@@ -150,45 +149,40 @@ Manages `profile.json` (`profile.defaults` & `profile.providers`) and invokes `p
    - **Live Model Discovery (`provider.discover`):** Queries live endpoints or local Ollama models, supports live text search filtering, renders model capability badges (`Tools`, `Vision`, `Reasoning`, context window e.g. `1M` / `200K`), and provides single-click **Set Research** / **Set Work** default buttons.
 
 ### 4.4 Permissions (`main-content/permissions/permissions.ts`)
-Implements role-scoped tool policies matching `docs/PERMISSION-and-TOOLS.md` and persists `permissions.json` via `settings.save_permissions`:
+Implements single-owner tool policies matching `docs/PERMISSION-and-TOOLS.md` and persists `permissions.json` via `settings.save_permissions`:
 
-1. **Profile Switcher & Master Kill Switch:**
-   - Switches between `Owner` (`owner`) and `External Guests` (`guest`).
-   - Master `tools_enabled` toggle; completely shuts down tool execution for that role when disabled.
+1. **Master Kill Switch:**
+   - Top `tools_enabled` toggle; completely shuts down tool execution when disabled (`ask_question` remains exempt).
 2. **Crimson Red Risk Guardrails (`collectHighRiskPermissionWarnings`):**
-   - Renders high-visibility `.settings-danger-banner` warnings whenever **External Guest** `tools_enabled` is `true`, or whenever sensitive tools (`run_command`, `write_file`, `edit_file`, `browser_click`, `browser_fill`, `browser_navigate`, or destructive MCP tools matching `delete|remove|drop|destroy`) are set to `allow`.
+   - Renders high-visibility `.settings-danger-banner` warnings whenever sensitive tools (`run_command`, `write_file`, `edit_file`, `browser_click`, `browser_fill`, `browser_navigate`, or destructive MCP tools matching `delete|remove|drop|destroy`) are set to `allow`.
 3. **Allowed Directories (`allowed_directories`):**
-   - Text input paired with the OS-native folder browse button (`#btn-perm-browse-dir`) and `Add Folder` action. Preserves canonical cross-OS paths verbatim (Windows drive paths, POSIX `/...`, `~/...`) with per-chip removal buttons.
+   - Text input paired with the OS-native folder browse button (`#btn-perm-browse-dir`) and `+ Add Directory` action. Preserves canonical cross-OS paths verbatim (Windows drive paths, POSIX `/...`, `~/...`) with per-chip removal buttons.
 4. **Expandable Tool Groups (Collapsed by Default):**
-   - Categories: **Filesystem Tools** (`fs_tools`), **System & Web Tools** (`global_tools`), **Browser Automation Tools** (`browser_tools`), plus each discovered **MCP Server** (`mcp_tools.servers[id]`).
+   - Categories: **Filesystem Tools** (`fs_tools`), **Global Tools** (`global_tools`), **Browser Automation Tools** (`browser_tools`), plus each discovered **MCP Connector** (`mcp_tools.servers[id]`).
    - Header 3-state control (`Allow All`, `Ask All`, `Deny All`, auto-switching to `Custom` when individual child tools diverge).
    - Per-tool 3-state segmented buttons (`Allow`, `Ask`, `Deny`) with high-risk badges on sensitive tools and instant cascade recalculation.
 
-### 4.5 Connectors (`main-content/channels/channels.ts`, `sharedForm.ts`)
-Previously labeled "Channels"; **all 5 messaging connectors are modeled and rendered uniformly** with identical capabilities and per-connector subviews backed by `channels.json` (`settings.save_channels`):
+### 4.5 Connectors (`main-content/connectors/connectors.ts`)
+Unified **MCP Connectors** manager backed directly by `config/mcp.json` (`settings.save_mcp` & `mcp.test`)—Operon does not ship hardcoded platform channel SDKs; users connect any prebuilt `stdio` or `http` MCP server:
 
-- **Supported Connectors (`CHANNEL_DESCRIPTORS`):**
-  1. `WhatsApp` (`whatsapp`) — multi-device QR/pairing bridge (`channels.whatsapp_pair`) + E.164 phone allowlist
-  2. `Telegram` (`telegram`) — Bot Token + Telegram numeric user/chat ID allowlist
-  3. `Discord` (`discord`) — Bot Token + optional Guild ID restriction + Discord snowflake allowlist
-  4. `Slack` (`slack`) — Bot Token + App-Level Socket Token (`xapp-`) + Slack member ID allowlist
-  5. `Feishu / Lark` (`feishu`) — App ID + App Secret + Region (`feishu` vs `lark`) + Open ID allowlist
+- **Connectors List View:**
+  - `+ Add Connector` action to register a new MCP server (`server_id`, `stdio` or `http`).
+  - Lists every configured entry in `mcp.servers` with status (`Enabled` / `Disabled`), transport badge (`stdio` / `http`), and an `Inbound` badge when `inbound.enabled` is active.
 - **Connector Subview Controls:**
-  - `<- Back to Connectors` navigation button
-  - `Enabled` toggle, platform credential fields (with password reveal toggles), `Owner Allowlist` chip adder/remover (preventing duplicates cleanly via `addOwnerAllowlistEntry`), `Test Connection` (`channels.test`), and explicit `Save Connector` action (`settings.save_channels`).
-  - Non-desktop surfaces (`mobile`, `vscode`, `chrome`) retain inspect/edit access to synced configuration while displaying a `Desktop only` badge and banner clarifying that daemon bridges execute on Desktop.
+  - `<- Back` navigation button, `Enabled` toggle, transport switcher (`stdio` command/args/env vs. `http` endpoint/headers), optional **Inbound Allowlist** toggle + sender ID chip editor + workspace path picker, `Test Connection` (`mcp.test`), `Delete Connector`, and explicit `Save Connector` (`settings.save_mcp`).
+  - Non-desktop surfaces (`mobile`, `vscode`, `chrome`) retain inspect/edit access to synced configuration while displaying a `Desktop only` badge and banner clarifying that MCP connector processes execute on Desktop.
 
 ### 4.6 Memory (`main-content/memory/memory.ts`)
-Role-isolated Markdown memory workspace mapped to `~/.operon/memory/{owner|guest}/*.md`:
+Persistent Markdown memory workspace mapped to `~/.operon/memory/*.md`:
 
-1. **Top Toolbar:** Role segmented switcher (`Owner` | `External Guests`), file search filter (`Search files...`), and `+ New Topic File` creation button (validated cleanly via `normalizeMemoryTopicFilename`, rejecting path traversal `..` or `/` and ensuring `.md` suffix).
+1. **Top Toolbar:** File search filter (`Filter memory files...`), `+ New Topic` creation button (validated cleanly via `normalizeMemoryTopicFilename`, rejecting path traversal `..` or `/` and ensuring `.md` suffix), and refresh button.
 2. **Left File List:** Lists all files with sizes (`formatMemoryFileSize`), highlighting protected core files (`SOUL.md`, `MEMORY.md`) whose delete button is disabled and guarded by RPC `-32001` on the backend.
 3. **Right Viewer / Editor:**
    - Top header switcher toggling between **Preview** (rendered via Operon's shared Markdown engine) and **Raw** (`<textarea>` Markdown editor).
-   - Bottom-docked dirty status indicator + **Save** button (`memory.write`), plus per-item confirmation delete dialog (`memory.delete`) for non-protected topic files.
+   - Bottom-docked dirty status indicator + **Save** button (`settings.memory_write`), plus per-item confirmation delete dialog (`settings.memory_delete`) for non-protected topic files.
 
 ### 4.7 About (`main-content/about/about.ts`)
-1. **Runtime & Capabilities (`system.info`):** Displays `Version`, `Host Surface`, `Operating System`, `Data Directory` (`operon_home`), `Surface Capabilities` (`Shell`, `Browser`, `Channels`, `Remote`), and `UI Architecture`.
+1. **Runtime & Capabilities (`system.info`):** Displays `Version`, `Host Surface`, `Operating System`, `Data Directory` (`operon_home`), `Surface Capabilities` (`Shell`, `Browser`, `Connectors`, `Remote`), and `UI Architecture`.
 2. **Repository README Preview:** Fetches upstream `README.md` (`lukagray-dev/Operon`) with automatic fallback to bundled `readmeData.ts` so strict-CSP VS Code/Chrome WebViews or offline devices still render rich Markdown documentation.
 3. **External Links:** `GitHub`, `Documentation`, and `Report Issue` buttons invoking `shell.open_external` (validated `https://` URLs on Desktop/VS Code/Chrome).
 
@@ -198,15 +192,16 @@ Role-isolated Markdown memory workspace mapped to `~/.operon/memory/{owner|guest
 
 | Method / Notification | Direction | Purpose |
 | :--- | :--- | :--- |
-| `settings.get_bundle` | UI -> Host/Daemon | Loads initial `{ app, profile_redacted, permissions, channels }` bundle |
-| `settings.save_app` | UI -> Host/Daemon | Persists `config.json` (sync flags, workspaces, behavior, UI fonts/themes/orbs) |
+| `settings.get` | UI -> Host/Daemon | Loads initial `{ app, profile_redacted, permissions, mcp, cron }` bundle |
+| `settings.save_app` | UI -> Host/Daemon | Persists `config.json` (sync flags, default workspace, behavior, UI fonts/themes/orbs) |
 | `settings.save_profile` | UI -> Host/Daemon | Persists `profile.json` (autofill fields, provider configs, defaults); returns redacted profile |
-| `settings.save_permissions` | UI -> Host/Daemon | Persists `permissions.json` (`owner` and `guest` role policies) |
-| `settings.save_channels` | UI -> Host/Daemon | Persists `channels.json` for all 5 uniform connectors |
+| `settings.save_permissions` | UI -> Host/Daemon | Persists `permissions.json` (single-owner tool policies & directory allowlists) |
+| `settings.save_mcp` | UI -> Host/Daemon | Persists `mcp.json` (MCP server definitions & optional inbound allowlists) |
+| `settings.save_cron` | UI -> Host/Daemon | Persists `cron.json` (scheduled tasks & connector delivery targets) |
+| `mcp.test` | UI -> Host/Daemon | Probes an MCP connector (`initialize` + `tools/list`) and returns discovered tools |
 | `provider.list` / `provider.discover` | UI -> Host/Daemon | Lists configured providers and probes live model catalogs |
-| `auth.sign_in_google` / `auth.sign_out` / `sync.now` | UI -> Host/Daemon | Zero-server Google OAuth + Drive `appDataFolder` sync trigger |
-| `channels.test` / `channels.whatsapp_pair` | UI -> Host/Daemon | Tests connector credentials / generates WhatsApp QR or 8-char pairing code |
-| `memory.list` / `memory.read` / `memory.write` / `memory.delete` | UI -> Host/Daemon | Role-isolated Markdown CRUD (`-32001` on deleting protected `SOUL.md`/`MEMORY.md`) |
+| `auth.signin` / `auth.signout` / `sync.now` | UI -> Host/Daemon | Zero-server Google OAuth + Drive `appDataFolder` sync trigger |
+| `settings.memory_list` / `settings.memory_read` / `settings.memory_write` / `settings.memory_delete` | UI -> Host/Daemon | Persistent Markdown CRUD (`-32001` on deleting protected `SOUL.md`/`MEMORY.md`) |
 | `system.info` / `shell.open_external` | UI -> Host/Daemon | Reads runtime capabilities and safely opens external HTTPS URLs |
 | `shell.open_settings` | UI -> Host | Opens Settings in a dedicated VS Code `WebviewPanel` or Chrome tab (`{ tab }`) |
 | `shell.pick_directory` | UI -> Host | Launches native OS folder dialog on Desktop & VS Code (`{ supported, path }`) |

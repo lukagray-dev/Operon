@@ -309,7 +309,7 @@ html[data-host="vscode"] .btn-sidebar-schedule {
 }
 
 /* ----------------------------------------------------------------------------
- * Scrollable Middle Sections (Projects, Chats, Channels)
+ * Scrollable Middle Sections (Projects, Chats, Connectors)
  * ---------------------------------------------------------------------------- */
 .sidebar-scroll-content {
   flex: 1;
@@ -587,14 +587,11 @@ html[data-host="mobile"] .item-more-btn {
   margin-left: 12px;
 }
 
-/* Surface Rules for Projects & Messaging Channels */
+/* Surface Rules for Projects & Inbound Connectors */
 html[data-host="mobile"] #section-projects,
-html[data-host="mobile"] #section-whatsapp,
-html[data-host="mobile"] #section-telegram,
-html[data-host="vscode"] #section-whatsapp,
-html[data-host="vscode"] #section-telegram,
-html[data-host="chrome"] #section-whatsapp,
-html[data-host="chrome"] #section-telegram {
+html[data-host="mobile"] #section-connectors,
+html[data-host="vscode"] #section-connectors,
+html[data-host="chrome"] #section-connectors {
   display: none;
 }
 
@@ -1061,20 +1058,4 @@ html[data-host="mobile"] .key-badge {
 .icon-sidebar-sign-out {
   -webkit-mask-image: url("../../assets/icons/left-sidebar/sign-out.svg");
   mask-image: url("../../assets/icons/left-sidebar/sign-out.svg");
-}
-
-.icon-sidebar-whatsapp {
-  background-color: transparent;
-  background-image: url("../../assets/icons/left-sidebar/connector-whatsapp.svg");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
-}
-
-.icon-sidebar-telegram {
-  background-color: transparent;
-  background-image: url("../../assets/icons/left-sidebar/connector-telegram.svg");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
 }
