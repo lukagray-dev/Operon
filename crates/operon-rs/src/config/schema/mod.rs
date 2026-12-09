@@ -9,3 +9,25 @@ pub mod index;
 pub mod mcp;
 pub mod permissions;
 pub mod profile;
+
+pub use app::{
+    APP_CONFIG_SCHEMA_VERSION, AppBehaviorConfig, AppConfig, AppSyncConfig, AppUiPreferences,
+    AppWorkspaceConfig, AssistantFontName, CloseButtonAction, CodeBlockThemeId,
+    DEFAULT_MAX_MEDIA_SYNC_BYTES, DEFAULT_WORKSPACE_DIR, MonoFontName, TableThemeId,
+    ThinkingOrbStyleId, UiFontName,
+};
+pub use cron::{CRON_SCHEMA_VERSION, CronConfig, CronDeliveryConfig, CronJobConfig};
+pub use index::{
+    HostKind, INDEX_SCHEMA_VERSION, IndexManifest, SessionMode, SessionSummary,
+    compute_content_hash,
+};
+pub use mcp::{MCP_SCHEMA_VERSION, McpConfig, McpInboundConfig, McpServerConfig, McpTransport};
+pub use permissions::{
+    BROWSER_TOOL_NAMES, DEFAULT_ALLOWED_WORKSPACE, FS_TOOL_NAMES, GLOBAL_TOOL_NAMES,
+    McpToolsPolicy, PERMISSIONS_SCHEMA_VERSION, PermissionGroupMode, PermissionPolicyDecision,
+    PermissionsConfig, ToolGroupPolicy,
+};
+pub use profile::{
+    AutofillLinks, AutofillProfile, GoogleAccountProfile, PROFILE_SCHEMA_VERSION, ProfileConfig,
+    ProviderConfigEntry, ProviderListDefaults,
+};

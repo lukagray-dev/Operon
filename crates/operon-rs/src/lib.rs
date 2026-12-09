@@ -28,3 +28,17 @@ pub mod tools;
 pub mod cron;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod mcp;
+
+/// Commonly imported Phase 1+ primitives re-exported for `operon-bridge` and integration tests.
+pub mod prelude {
+    pub use crate::config::{
+        BootstrapReport, ConfigStore, OperonPaths, OperonWatcher, PathLockRegistry, SettingsBundle,
+        bootstrap_operon_dir,
+    };
+    pub use crate::error::{OperonError, Result};
+    pub use crate::events::{SessionCommand, SessionEvent, StorageChangedEvent, StorageScope};
+    pub use crate::providers::{
+        ApiCredentials, AuthStyle, ModelCatalogEntry, ModelConfig, ModelSpec, Provider,
+        ProviderCapabilities, SUPPORTED_PROVIDERS, SecretString, WireFamily,
+    };
+}

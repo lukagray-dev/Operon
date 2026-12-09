@@ -13,3 +13,8 @@ pub mod loader;
 pub mod paths;
 pub mod schema;
 pub mod watcher;
+
+pub use atomic::{PathLockRegistry, atomic_write_bytes, atomic_write_json, atomic_write_str};
+pub use loader::{BootstrapReport, ConfigStore, SettingsBundle, bootstrap_operon_dir};
+pub use paths::OperonPaths;
+pub use watcher::OperonWatcher;

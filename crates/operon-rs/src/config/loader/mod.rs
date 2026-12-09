@@ -5,3 +5,6 @@
 
 pub mod bootstrap;
 pub mod persistence;
+
+pub use bootstrap::{BootstrapReport, bootstrap_operon_dir};
+pub use persistence::{ConfigStore, SettingsBundle};
