@@ -9,7 +9,11 @@
 
 use crate::config::schema::{PermissionPolicyDecision, PermissionsConfig, SessionMode};
 use crate::context::types::LoadedTool;
-use crate::policy::static_tool_decision;
+use crate::policy::{is_browser_tool, static_tool_decision};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::browser::{
+    browser_click, browser_fill, browser_navigate, browser_scroll, browser_snapshot, browser_tabs,
+};
 use crate::tools::fs::{
     edit_file, glob_search, grep_search, list_dir, read_files, view_media, write_file,
 };
@@ -83,8 +87,8 @@ pub fn create_plan_loaded_tool() -> LoadedTool {
     )
 }
 
-/// Returns every Work-mode built-in tool descriptor (excluding turn-scoped `create_plan`
-/// and Phase 6 `browser_*` tools) paired with its current static permission decision.
+/// Returns every Work-mode built-in tool descriptor (including non-mobile `browser_*` tools
+/// and excluding turn-scoped `create_plan`) paired with its current static permission decision.
 fn work_catalog(permissions: &PermissionsConfig) -> Vec<LoadedTool> {
     let mut specs: Vec<(&str, &str, serde_json::Value)> = vec![
         (
@@ -190,11 +194,43 @@ fn work_catalog(permissions: &PermissionsConfig) -> Vec<LoadedTool> {
     ];
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    specs.push((
-        "run_command",
-        run_command::args::tool_description(),
-        run_command::args::tool_input_schema(),
-    ));
+    specs.extend([
+        (
+            "run_command",
+            run_command::args::tool_description(),
+            run_command::args::tool_input_schema(),
+        ),
+        (
+            "browser_tabs",
+            browser_tabs::args::tool_description(),
+            browser_tabs::args::tool_input_schema(),
+        ),
+        (
+            "browser_navigate",
+            browser_navigate::args::tool_description(),
+            browser_navigate::args::tool_input_schema(),
+        ),
+        (
+            "browser_snapshot",
+            browser_snapshot::args::tool_description(),
+            browser_snapshot::args::tool_input_schema(),
+        ),
+        (
+            "browser_click",
+            browser_click::args::tool_description(),
+            browser_click::args::tool_input_schema(),
+        ),
+        (
+            "browser_fill",
+            browser_fill::args::tool_description(),
+            browser_fill::args::tool_input_schema(),
+        ),
+        (
+            "browser_scroll",
+            browser_scroll::args::tool_description(),
+            browser_scroll::args::tool_input_schema(),
+        ),
+    ]);
 
     specs
         .into_iter()
@@ -233,15 +269,75 @@ pub fn build_loaded_tools_for_session(
 }
 
 /// Builds the active turn's tool list, dynamically appending `create_plan` when `/plan`
-/// mode is active in Work mode (`tools_enabled == true`).
+/// mode is active in Work mode (`tools_enabled == true`) and filtering/adding `browser_*`
+/// tools based on live `BrowserHost` availability and `permissions.json`.
 #[must_use]
-pub fn build_turn_tools(
+pub fn build_turn_tools_with_host(
     base_loaded_tools: &[LoadedTool],
     mode: SessionMode,
     permissions: &PermissionsConfig,
     plan_mode: bool,
+    browser_host_available: bool,
 ) -> Vec<LoadedTool> {
     let mut tools = base_loaded_tools.to_vec();
+
+    if mode == SessionMode::Work {
+        if !browser_host_available || !permissions.tools_enabled {
+            tools.retain(|t| !is_browser_tool(&t.name));
+        } else {
+            // Re-evaluate live browser tool decisions so toggling settings or resuming a
+            // mobile-created session on Desktop/Chrome updates available browser tools cleanly.
+            tools.retain(|t| {
+                !is_browser_tool(&t.name)
+                    || static_tool_decision(permissions, &t.name) != PermissionPolicyDecision::Deny
+            });
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let browser_specs: [(&str, &str, serde_json::Value); 6] = [
+                    (
+                        "browser_tabs",
+                        browser_tabs::args::tool_description(),
+                        browser_tabs::args::tool_input_schema(),
+                    ),
+                    (
+                        "browser_navigate",
+                        browser_navigate::args::tool_description(),
+                        browser_navigate::args::tool_input_schema(),
+                    ),
+                    (
+                        "browser_snapshot",
+                        browser_snapshot::args::tool_description(),
+                        browser_snapshot::args::tool_input_schema(),
+                    ),
+                    (
+                        "browser_click",
+                        browser_click::args::tool_description(),
+                        browser_click::args::tool_input_schema(),
+                    ),
+                    (
+                        "browser_fill",
+                        browser_fill::args::tool_description(),
+                        browser_fill::args::tool_input_schema(),
+                    ),
+                    (
+                        "browser_scroll",
+                        browser_scroll::args::tool_description(),
+                        browser_scroll::args::tool_input_schema(),
+                    ),
+                ];
+                for (name, desc, schema) in browser_specs {
+                    let decision = static_tool_decision(permissions, name);
+                    if decision != PermissionPolicyDecision::Deny
+                        && !tools.iter().any(|t| t.name == name)
+                    {
+                        tools.push(builtin_tool(name, decision, desc, schema));
+                    }
+                }
+            }
+        }
+    }
+
     if mode == SessionMode::Work
         && permissions.tools_enabled
         && plan_mode
@@ -250,6 +346,17 @@ pub fn build_turn_tools(
         tools.push(create_plan_loaded_tool());
     }
     tools
+}
+
+/// Builds the active turn's tool list without an attached `BrowserHost` backend.
+#[must_use]
+pub fn build_turn_tools(
+    base_loaded_tools: &[LoadedTool],
+    mode: SessionMode,
+    permissions: &PermissionsConfig,
+    plan_mode: bool,
+) -> Vec<LoadedTool> {
+    build_turn_tools_with_host(base_loaded_tools, mode, permissions, plan_mode, false)
 }
 
 #[cfg(test)]
@@ -309,11 +416,17 @@ mod tests {
         }
         assert!(work_enabled.iter().any(|t| t.name == "read_files"));
         assert!(work_enabled.iter().any(|t| t.name == "todo_create"));
+        assert!(work_enabled.iter().any(|t| t.name == "browser_tabs"));
         assert!(!work_enabled.iter().any(|t| t.name == "memory_delete"));
         assert!(!work_enabled.iter().any(|t| t.name == "create_plan"));
 
-        // `/plan` turn dynamically injects `create_plan`.
-        let plan_turn = build_turn_tools(&work_enabled, SessionMode::Work, &perms, true);
+        // Without BrowserHost, `browser_*` tools are filtered out on the turn.
+        let no_browser_turn = build_turn_tools_with_host(&work_enabled, SessionMode::Work, &perms, false, false);
+        assert!(!no_browser_turn.iter().any(|t| t.name == "browser_tabs"));
+
+        // With BrowserHost + `/plan`, both `browser_*` and `create_plan` are present.
+        let plan_turn = build_turn_tools_with_host(&work_enabled, SessionMode::Work, &perms, true, true);
         assert!(plan_turn.iter().any(|t| t.name == "create_plan"));
+        assert!(plan_turn.iter().any(|t| t.name == "browser_snapshot"));
     }
 }

@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::Arc;
 
 use chrono::{Local, Utc};
 use serde_json::Value;
@@ -21,7 +23,9 @@ use crate::context::types::{
 use crate::events::{SessionCommand, SessionEvent};
 use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient};
 use crate::session::store::SessionStore;
-use crate::tools::dispatcher::{ToolDispatcher, build_turn_tools};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::browser::BrowserHost;
+use crate::tools::dispatcher::{ToolDispatcher, build_turn_tools_with_host};
 use crate::tools::session_tools::subagent;
 
 use super::commands::poll_cancelled;
@@ -60,6 +64,9 @@ pub struct SubagentRunParams<'a> {
     pub event_tx: &'a mpsc::Sender<SessionEvent>,
     /// Parent command receiver (cooperative `Cancel` and forwarded user responses).
     pub cmd_rx: &'a mut mpsc::Receiver<SessionCommand>,
+    /// Optional inherited browser automation backend.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub browser_host: Option<&'a Arc<dyn BrowserHost>>,
 }
 
 /// Outcome returned from [`run_subagent_turn`].
@@ -203,7 +210,18 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
             .as_ref()
             .map(|s| s.loaded_tools.as_slice())
             .unwrap_or(&[]);
-        let turn_tools = build_turn_tools(base_tools, sub_bundle.mode, &perms, false);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let browser_host_available = params.browser_host.is_some();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let browser_host_available = false;
+
+        let turn_tools = build_turn_tools_with_host(
+            base_tools,
+            sub_bundle.mode,
+            &perms,
+            false,
+            browser_host_available,
+        );
 
         let sanitized = sanitize_for_provider(&sub_bundle.messages, params.provider);
         let chat_req = match build_chat_request(&ChatRequestParams {
@@ -351,6 +369,8 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
                 auto_approve: params.auto_approve,
                 plan_mode: false,
                 subagent_id: Some(&sub_id),
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                browser_host: params.browser_host,
             },
             params.event_tx,
             params.cmd_rx,

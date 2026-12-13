@@ -10,4 +10,4 @@ pub mod register;
 
 pub use dispatch::{ToolDispatchContext, ToolDispatcher, ToolExecutionOutcome, format_tool_error};
 pub use ledger::{ReadLedger, ReadRange};
-pub use register::{build_loaded_tools_for_session, build_turn_tools};
+pub use register::{build_loaded_tools_for_session, build_turn_tools, build_turn_tools_with_host};

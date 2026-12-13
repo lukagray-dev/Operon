@@ -36,6 +36,16 @@ export function formatApprovalDisplayInfo(
         target = first.split(/[/\\]/).pop() || first;
       } else if (typeof parsed.path === "string") {
         target = parsed.path.split(/[/\\]/).pop() || parsed.path;
+      } else if (typeof parsed.url === "string" && parsed.url.trim().length > 0) {
+        target = parsed.url.trim();
+      } else if (typeof parsed.ref === "string" && parsed.ref.trim().length > 0) {
+        target = `[${parsed.ref.trim().replace(/^\[|\]$/g, "")}]`;
+      } else if (Array.isArray(parsed.fields)) {
+        target = `${parsed.fields.length} field${parsed.fields.length === 1 ? "" : "s"}`;
+      } else if (typeof parsed.action === "string" && parsed.action.trim().length > 0) {
+        target = parsed.action.trim();
+      } else if (typeof parsed.direction === "string" && parsed.direction.trim().length > 0) {
+        target = parsed.direction.trim();
       }
     } catch {
       // Ignore malformed JSON.

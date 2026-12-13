@@ -23,7 +23,8 @@
     "service_worker": "src/background.js",
     "type": "module"
   },
-  "permissions": ["sidePanel", "nativeMessaging", "activeTab"],
+  "permissions": ["sidePanel", "nativeMessaging", "activeTab", "tabs", "scripting"],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": {
     "extension_pages": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self';"
   }

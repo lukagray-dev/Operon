@@ -14,6 +14,9 @@ pub mod subagent;
 pub mod tool_dispatch;
 pub mod work_spans;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -22,6 +25,8 @@ use crate::context::types::ReasoningEffort;
 use crate::events::{SessionCommand, SessionEvent};
 use crate::providers::ProviderHttpClient;
 use crate::session::store::SessionStore;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::browser::BrowserHost;
 
 /// Attachment payload supplied by `session.send`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,17 +64,41 @@ pub struct TurnRequest {
 }
 
 /// Stateless runner facade spawning isolated async session turn tasks.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SessionRunner {
     store: SessionStore,
     http: ProviderHttpClient,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    browser_host: Option<Arc<dyn BrowserHost>>,
+}
+
+impl std::fmt::Debug for SessionRunner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionRunner")
+            .field("store", &self.store)
+            .field("http", &self.http)
+            .finish_non_exhaustive()
+    }
 }
 
 impl SessionRunner {
     /// Creates a [`SessionRunner`] backed by `store` and a pooled [`ProviderHttpClient`].
     #[must_use]
     pub fn new(store: SessionStore, http: ProviderHttpClient) -> Self {
-        Self { store, http }
+        Self {
+            store,
+            http,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            browser_host: None,
+        }
+    }
+
+    /// Attaches a non-mobile [`BrowserHost`] backend (`ReverseRpcBrowserHost` or `DesktopCdpBrowserHost`).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[must_use]
+    pub fn with_browser_host(mut self, browser_host: Option<Arc<dyn BrowserHost>>) -> Self {
+        self.browser_host = browser_host;
+        self
     }
 
     /// Spawns a streaming turn on Tokio, returning `(event_rx, cmd_tx, task_handle)`.
@@ -86,8 +115,14 @@ impl SessionRunner {
         let (cmd_tx, cmd_rx) = mpsc::channel(32);
         let store = self.store.clone();
         let http = self.http.clone();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let browser_host = self.browser_host.clone();
 
         let handle = tokio::spawn(async move {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            loop_impl::execute_turn_with_browser(&store, &http, req, browser_host, event_tx, cmd_rx)
+                .await;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             loop_impl::execute_turn(&store, &http, req, event_tx, cmd_rx).await;
         });
 
@@ -789,5 +824,230 @@ mod tests {
         assert_eq!(sub_bundle.parent_session_id.as_deref(), Some(created.id.as_str()));
         let sub_tools = &sub_bundle.initial_snapshot.unwrap().loaded_tools;
         assert!(!sub_tools.iter().any(|t| t.name == "subagent"));
+    }
+
+    #[tokio::test]
+    async fn work_turn_with_browser_host_injects_context_attaches_screenshot_and_fills_form() {
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::sync::Arc;
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
+        use tokio::sync::Mutex as AsyncMutex;
+        use crate::tools::browser::{
+            BrowserClickRequest, BrowserClickResult, BrowserErrorKind, BrowserFillField,
+            BrowserFillFieldOutcome, BrowserFillResult, BrowserFuture, BrowserHost,
+            BrowserHostError, BrowserNavigateAction, BrowserNavigateResult, BrowserScrollRequest,
+            BrowserScrollResult, BrowserSnapshotElement, BrowserSnapshotRequest,
+            BrowserSnapshotResult, BrowserTabInfo, BrowserTabsAction, BrowserTabsResult,
+        };
+
+        struct MockChromeHost {
+            filled: AsyncMutex<Vec<BrowserFillField>>,
+        }
+        impl BrowserHost for MockChromeHost {
+            fn tabs(&self, _: BrowserTabsAction) -> BrowserFuture<'_, Result<BrowserTabsResult, BrowserHostError>> {
+                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            }
+            fn navigate(&self, _: Option<i64>, _: BrowserNavigateAction) -> BrowserFuture<'_, Result<BrowserNavigateResult, BrowserHostError>> {
+                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            }
+            fn snapshot(&self, req: BrowserSnapshotRequest) -> BrowserFuture<'_, Result<BrowserSnapshotResult, BrowserHostError>> {
+                Box::pin(async move {
+                    Ok(BrowserSnapshotResult {
+                        tab_id: 104,
+                        title: "Apply — Operon".into(),
+                        url: "https://jobs.example.com/apply".into(),
+                        elements: vec![BrowserSnapshotElement {
+                            r#ref: "e1".into(),
+                            role: "textbox".into(),
+                            name: "Full Name".into(),
+                            value: Some("".into()),
+                            checked: None,
+                            required: true,
+                            disabled: false,
+                            options: vec![],
+                        }],
+                        page_text: "Application Form".into(),
+                        truncated: false,
+                        screenshot_base64: req.include_screenshot.then(|| STANDARD.encode(b"\x89PNG\r\n\x1a\nshot")),
+                        screenshot_mime_type: req.include_screenshot.then(|| "image/png".to_string()),
+                    })
+                })
+            }
+            fn click(&self, _: BrowserClickRequest) -> BrowserFuture<'_, Result<BrowserClickResult, BrowserHostError>> {
+                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            }
+            fn fill(&self, _: Option<i64>, fields: Vec<BrowserFillField>) -> BrowserFuture<'_, Result<BrowserFillResult, BrowserHostError>> {
+                Box::pin(async move {
+                    *self.filled.lock().await = fields.clone();
+                    Ok(BrowserFillResult {
+                        tab_id: 104,
+                        outcomes: fields
+                            .into_iter()
+                            .map(|f| BrowserFillFieldOutcome {
+                                r#ref: f.r#ref,
+                                role: "textbox".into(),
+                                label: "Full Name".into(),
+                                ok: true,
+                                selected_value: None,
+                                error: None,
+                            })
+                            .collect(),
+                    })
+                })
+            }
+            fn scroll(&self, _: BrowserScrollRequest) -> BrowserFuture<'_, Result<BrowserScrollResult, BrowserHostError>> {
+                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            }
+            fn active_tab_summary(&self) -> Pin<Box<dyn Future<Output = Option<BrowserTabInfo>> + Send + '_>> {
+                Box::pin(async {
+                    Some(BrowserTabInfo {
+                        id: 104,
+                        title: "Apply — Operon".into(),
+                        url: "https://jobs.example.com/apply".into(),
+                        active: true,
+                    })
+                })
+            }
+        }
+
+        let env = TempRunnerEnv::new("browser-runner");
+        let captured_prompts = Arc::new(AsyncMutex::new(Vec::<String>::new()));
+        let captured_ref = Arc::clone(&captured_prompts);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seq = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let seq_c = Arc::clone(&seq);
+                let cap_c = Arc::clone(&captured_ref);
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut buf = [0_u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0_usize;
+                    loop {
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 { break; }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none() && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let hend = pos + 4;
+                            header_end = Some(hend);
+                            for line in String::from_utf8_lossy(&raw[..hend]).lines() {
+                                if let Some((k, v)) = line.split_once(':') && k.trim().eq_ignore_ascii_case("content-length") {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end && raw.len() >= hend + content_len { break; }
+                    }
+                    let req_head = String::from_utf8_lossy(&raw);
+                    if req_head.starts_with("GET ") {
+                        let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").await;
+                        return;
+                    }
+                    if let Some(hend) = header_end {
+                        cap_c.lock().await.push(String::from_utf8_lossy(&raw[hend..]).into_owned());
+                    }
+                    let idx = seq_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let body = match idx {
+                        0 => concat!(
+                            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_bsnap\",\"type\":\"function\",\"function\":{\"name\":\"browser_snapshot\",\"arguments\":\"{\\\"include_screenshot\\\":true}\"}}]}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        ),
+                        1 => concat!(
+                            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_bfill\",\"type\":\"function\",\"function\":{\"name\":\"browser_fill\",\"arguments\":\"{\\\"fields\\\":[{\\\"ref\\\":\\\"e1\\\",\\\"value\\\":\\\"Alex Mercer\\\"}]}\"}}]}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        ),
+                        _ => concat!(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"Filled Full Name on Apply — Operon.\"}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        ),
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let mut profile = env.store.config().load_profile_raw().await.unwrap();
+        let entry = profile.providers.get_mut("openai").unwrap();
+        entry.api_key = SecretString::new("sk-browser-test");
+        entry.base_url = format!("http://{addr}/v1");
+        entry.enabled = true;
+        profile.defaults.work_provider = "openai".into();
+        profile.defaults.work_model = "gpt-4o".into();
+        profile.autofill.full_name = "Alex Mercer".into();
+        env.store.config().save_profile(profile).await.unwrap();
+
+        let created = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Work,
+                host: Some(HostKind::Chrome),
+                workspace_dir: None,
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+
+        let mock_host = Arc::new(MockChromeHost {
+            filled: AsyncMutex::new(Vec::new()),
+        });
+        let runner = SessionRunner::new(env.store.clone(), ProviderHttpClient::new())
+            .with_browser_host(Some(mock_host.clone()));
+        let (mut ev_rx, cmd_tx, handle) = runner.spawn_turn(TurnRequest {
+            session_id: created.id.clone(),
+            text: "Fill my name in the open form".into(),
+            attachments: vec![],
+            provider: Some("openai".into()),
+            model: Some("gpt-4o".into()),
+            reasoning_effort: Some(ReasoningEffort::Off),
+            auto_approve: Some(false),
+            plan_mode: None,
+        });
+
+        let mut saw_fill_approval = false;
+        let mut saw_done = false;
+        while let Some(ev) = ev_rx.recv().await {
+            match &ev {
+                SessionEvent::ApprovalRequired { request_id, tool, .. } => {
+                    if tool == "browser_fill" {
+                        saw_fill_approval = true;
+                    }
+                    cmd_tx
+                        .send(SessionCommand::Approve {
+                            request_id: request_id.clone(),
+                        })
+                        .await
+                        .unwrap();
+                }
+                SessionEvent::Done => saw_done = true,
+                _ => {}
+            }
+        }
+        handle.await.unwrap();
+
+        assert!(saw_fill_approval);
+        assert!(saw_done);
+        assert_eq!(mock_host.filled.lock().await[0].value, "Alex Mercer");
+
+        let reqs = captured_prompts.lock().await;
+        assert!(reqs[0].contains("=== BROWSER CO-PILOT CONTEXT ==="));
+        assert!(reqs[0].contains("Apply — Operon"));
+        assert!(reqs[0].contains("full_name: Alex Mercer"));
+
+        let reloaded = env.store.load_bundle(&created.id).await.unwrap();
+        assert!(reloaded.messages.iter().any(|m| {
+            m.content
+                .iter()
+                .any(|b| matches!(b, crate::context::types::ContentBlock::MediaRef { mime_type, .. } if mime_type == "image/png"))
+        }));
     }
 }

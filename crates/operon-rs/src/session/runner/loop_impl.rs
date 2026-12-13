@@ -24,12 +24,16 @@ use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient
 use crate::session::lifecycle::LifecycleState;
 use crate::session::store::SessionStore;
 use crate::session::store::media::{load_media_base64_map, save_media_attachment};
-use crate::tools::dispatcher::{ToolDispatcher, build_turn_tools};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::browser::BrowserHost;
+use crate::tools::dispatcher::{ToolDispatcher, build_turn_tools_with_host};
 
 use super::citations::finalize_citations;
 use super::commands::poll_cancelled;
 use super::compaction::{CompactionRunContext, maybe_compact_before_turn_with_ledger};
 use super::http::{StreamOutcome, stream_chat_request_with_http};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use super::prompt::build_turn_browser_context;
 use super::tool_dispatch::{ToolBatchContext, ToolBatchOutcome, execute_tool_batch};
 use super::work_spans::WorkSpanTracker;
 use super::{TurnAttachment, TurnRequest};
@@ -47,7 +51,38 @@ pub async fn execute_turn(
     event_tx: mpsc::Sender<SessionEvent>,
     mut cmd_rx: mpsc::Receiver<SessionCommand>,
 ) {
-    if let Err(err) = execute_turn_inner(store, http, req, &event_tx, &mut cmd_rx).await {
+    if let Err(err) = execute_turn_inner(
+        store,
+        http,
+        req,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        None,
+        &event_tx,
+        &mut cmd_rx,
+    )
+    .await
+    {
+        let _ = event_tx
+            .send(SessionEvent::Error {
+                message: err.to_string(),
+            })
+            .await;
+    }
+}
+
+/// Executes a single user prompt turn with an attached non-mobile [`BrowserHost`] backend.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub async fn execute_turn_with_browser(
+    store: &SessionStore,
+    http: &ProviderHttpClient,
+    req: TurnRequest,
+    browser_host: Option<Arc<dyn BrowserHost>>,
+    event_tx: mpsc::Sender<SessionEvent>,
+    mut cmd_rx: mpsc::Receiver<SessionCommand>,
+) {
+    if let Err(err) =
+        execute_turn_inner(store, http, req, browser_host, &event_tx, &mut cmd_rx).await
+    {
         let _ = event_tx
             .send(SessionEvent::Error {
                 message: err.to_string(),
@@ -70,6 +105,8 @@ async fn execute_turn_inner(
     store: &SessionStore,
     http: &ProviderHttpClient,
     req: TurnRequest,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    browser_host: Option<Arc<dyn BrowserHost>>,
     event_tx: &mpsc::Sender<SessionEvent>,
     cmd_rx: &mut mpsc::Receiver<SessionCommand>,
 ) -> Result<()> {
@@ -220,7 +257,7 @@ async fn execute_turn_inner(
             .active_from_message_index
             .min(bundle.messages.len());
         let sanitized = sanitize_for_provider(&bundle.messages[active_start..], provider);
-        let system_prompt = bundle
+        let base_system_prompt = bundle
             .initial_snapshot
             .as_ref()
             .map(|s| s.system_prompt.as_str())
@@ -231,7 +268,37 @@ async fn execute_turn_inner(
             .map(|s| s.loaded_tools.as_slice())
             .unwrap_or(&[]);
         let perms = store.config().load_permissions().await?;
-        let turn_tools = build_turn_tools(base_tools, bundle.mode, &perms, effective_plan_mode);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let browser_host_available = browser_host.is_some();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let browser_host_available = false;
+
+        let turn_tools = build_turn_tools_with_host(
+            base_tools,
+            bundle.mode,
+            &perms,
+            effective_plan_mode,
+            browser_host_available,
+        );
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let dynamic_browser_ctx = build_turn_browser_context(
+            store,
+            bundle.mode,
+            bundle.host,
+            &perms,
+            browser_host.as_ref(),
+        )
+        .await;
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let dynamic_browser_ctx: Option<String> = None;
+
+        let effective_system_prompt = match dynamic_browser_ctx {
+            Some(ctx) if !base_system_prompt.is_empty() => format!("{base_system_prompt}\n\n{ctx}"),
+            Some(ctx) => ctx,
+            None => base_system_prompt.to_string(),
+        };
+        let system_prompt = effective_system_prompt.as_str();
 
         let chat_req = build_chat_request(&ChatRequestParams {
             creds: &creds,
@@ -472,6 +539,8 @@ async fn execute_turn_inner(
                 auto_approve,
                 plan_mode: effective_plan_mode,
                 subagent_id: None,
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                browser_host: browser_host.as_ref(),
             },
             event_tx,
             cmd_rx,

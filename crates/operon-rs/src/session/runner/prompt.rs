@@ -13,13 +13,22 @@
 
 use std::fs;
 use std::path::PathBuf;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::Arc;
 
 use chrono::{Local, Utc};
 
 use crate::config::OperonPaths;
-use crate::config::schema::{PermissionsConfig, SessionMode};
+use crate::config::schema::{
+    BROWSER_TOOL_NAMES, HostKind, PermissionPolicyDecision, PermissionsConfig, SessionMode,
+};
 use crate::context::sanitizer::timestamp::format_local_date_time;
 use crate::context::types::InitialSnapshot;
+use crate::policy::static_tool_decision;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::session::store::SessionStore;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::browser::BrowserHost;
 use crate::tools::dispatcher::build_loaded_tools_for_session;
 
 const WORK_MASTER_INSTRUCTIONS: &str = "\
@@ -126,6 +135,82 @@ pub fn build_initial_snapshot(
         system_prompt: sections.join("\n\n"),
         loaded_tools: build_loaded_tools_for_session(mode, permissions),
     }
+}
+
+/// Builds per-turn dynamic Browser Co-Pilot context (active tab metadata + `profile.json`
+/// `autofill` summary) appended to the turn's effective system prompt without mutating
+/// the immutable `initial_snapshot` on disk.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub async fn build_turn_browser_context(
+    store: &SessionStore,
+    mode: SessionMode,
+    host: Option<HostKind>,
+    permissions: &PermissionsConfig,
+    browser_host: Option<&Arc<dyn BrowserHost>>,
+) -> Option<String> {
+    if mode != SessionMode::Work || !permissions.tools_enabled {
+        return None;
+    }
+
+    let bh = browser_host?;
+
+    let any_browser_tool_enabled = BROWSER_TOOL_NAMES
+        .iter()
+        .any(|name| static_tool_decision(permissions, name) != PermissionPolicyDecision::Deny);
+    if !any_browser_tool_enabled && host != Some(HostKind::Chrome) {
+        return None;
+    }
+
+    let mut lines = Vec::new();
+    lines.push("=== BROWSER CO-PILOT CONTEXT ===".to_string());
+
+    if let Some(tab) = bh.active_tab_summary().await {
+        let title = if tab.title.trim().is_empty() {
+            tab.url.as_str()
+        } else {
+            tab.title.trim()
+        };
+        lines.push(format!("> Active Browser Tab: [{}] {title} | {}", tab.id, tab.url));
+    } else if host == Some(HostKind::Chrome) {
+        lines.push("> Active Browser Tab: (no active HTTP/HTTPS tab detected)".to_string());
+    }
+
+    if let Ok(profile) = store.config().load_profile_raw().await {
+        let a = &profile.autofill;
+        let mut entries: Vec<String> = Vec::new();
+        for (k, v) in [
+            ("full_name", a.full_name.trim()),
+            ("email", a.email.trim()),
+            ("phone", a.phone.trim()),
+            ("location", a.location.trim()),
+            ("github", a.links.github.trim()),
+            ("linkedin", a.links.linkedin.trim()),
+            ("portfolio", a.links.portfolio.trim()),
+        ] {
+            if !v.is_empty() {
+                entries.push(format!("- {k}: {v}"));
+            }
+        }
+        for (k, v) in &a.custom_fields {
+            let kt = k.trim();
+            let vt = v.trim();
+            if !kt.is_empty() && !vt.is_empty() {
+                entries.push(format!("- {kt}: {vt}"));
+            }
+        }
+
+        if entries.is_empty() {
+            lines.push(
+                "> Owner Autofill Profile (`config/profile.json`): (empty; ask via `ask_question` if personal form values are required)"
+                    .to_string(),
+            );
+        } else {
+            lines.push("> Owner Autofill Profile (for `browser_fill`):".to_string());
+            lines.extend(entries);
+        }
+    }
+
+    Some(lines.join("\n"))
 }
 
 fn load_project_instructions(

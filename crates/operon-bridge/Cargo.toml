@@ -36,3 +36,4 @@ ulid.workspace = true
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tokio = { workspace = true, features = ["io-std"] }
 tracing-subscriber.workspace = true
+reqwest.workspace = true

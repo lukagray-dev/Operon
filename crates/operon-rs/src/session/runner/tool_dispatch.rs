@@ -3,6 +3,8 @@
 //! `ask_question` / `approval.respond` turn suspension.
 
 use std::path::Path;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -19,6 +21,8 @@ use crate::policy::{
 };
 use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient};
 use crate::session::store::SessionStore;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::browser::BrowserHost;
 use crate::tools::dispatcher::{ToolDispatchContext, ToolDispatcher, format_tool_error};
 use crate::tools::session_tools::{ask_question, subagent};
 use crate::tools::shared::check_malformed_tool_args;
@@ -57,6 +61,9 @@ pub struct ToolBatchContext<'a> {
     pub plan_mode: bool,
     /// Present (`Some(sub_<ULID>)`) when running inside a child subagent turn.
     pub subagent_id: Option<&'a str>,
+    /// Optional browser automation backend (`ReverseRpcBrowserHost` or `DesktopCdpBrowserHost`).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub browser_host: Option<&'a Arc<dyn BrowserHost>>,
 }
 
 /// Completed outputs produced by a batch of `ToolUse` blocks.
@@ -262,6 +269,8 @@ where
                         auto_approve: ctx.auto_approve,
                         event_tx,
                         cmd_rx,
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        browser_host: ctx.browser_host,
                     }))
                     .await;
                     match run_res {
@@ -386,12 +395,17 @@ where
         }
     };
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let browser_host_available = ctx.browser_host.is_some();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let browser_host_available = false;
+
     let eval = evaluate_tool_call(
         ctx.store.paths(),
         &perms,
         bundle.workspace_dir.as_deref(),
         ctx.plan_mode,
-        false, // BrowserHost arrives in Phase 6
+        browser_host_available,
         tool_name,
         input,
     );
@@ -679,6 +693,8 @@ async fn execute_single_non_interactive(
                             workspace_dir: ws_owned.as_deref(),
                             model_cfg: ctx.model_cfg,
                             todos: &mut bundle.todos,
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            browser_host: ctx.browser_host,
                         },
                         other,
                         input,
@@ -698,6 +714,8 @@ async fn execute_single_non_interactive(
                     workspace_dir: ws_owned.as_deref(),
                     model_cfg: ctx.model_cfg,
                     todos: &mut bundle.todos,
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    browser_host: ctx.browser_host,
                 },
                 tool_name,
                 input,

@@ -21,15 +21,25 @@ pub mod remote;
 pub mod transport;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock as StdRwLock};
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use operon_rs::config::schema::HostKind;
 use operon_rs::config::{ConfigStore, OperonPaths, OperonWatcher, bootstrap_operon_dir};
 use operon_rs::error::{OperonError, Result as EngineResult};
 use operon_rs::events::{SessionCommand, StorageChangedEvent};
 use operon_rs::providers::{ModelCatalogEntry, ProviderHttpClient};
 use operon_rs::session::SessionStore;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use operon_rs::tools::browser::BrowserHost;
 use serde_json::Value;
 use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::host::browser_bridge::ReverseRpcBrowserHost;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::host::desktop_cdp::DesktopCdpBrowserHost;
 
 use crate::protocol::{
     ERR_INVALID_REQUEST, ERR_PARSE, InboundRpcEnvelope, RpcError, RpcResponse, rpc_id_key,
@@ -55,6 +65,11 @@ pub struct BridgeState {
     pub discovered_models_cache: Arc<RwLock<HashMap<String, Vec<ModelCatalogEntry>>>>,
     /// Attached outbound notification sink (`LineSink`, `NativeMessagingSink`, or `CallbackSink`).
     pub rpc_sink: Arc<StdRwLock<Option<Arc<dyn RpcSink>>>>,
+    /// Whether this bridge connection is running over Chrome Native Messaging (`--native-messaging`).
+    pub native_messaging: AtomicBool,
+    /// Shared Desktop/VS Code Chromium CDP backend (omitted on Mobile).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub desktop_cdp: Arc<DesktopCdpBrowserHost>,
 }
 
 impl std::fmt::Debug for BridgeState {
@@ -72,14 +87,23 @@ impl BridgeState {
         bootstrap_operon_dir(&paths)?;
         let config = ConfigStore::new(paths);
         let session_store = SessionStore::new(config.clone());
+        let provider_http = ProviderHttpClient::new();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let desktop_cdp = Arc::new(DesktopCdpBrowserHost::new(
+            config.paths().root(),
+            provider_http.clone(),
+        ));
         Ok(Arc::new(Self {
             config,
             session_store,
-            provider_http: ProviderHttpClient::new(),
+            provider_http,
             active_sessions: Arc::new(RwLock::new(HashMap::new())),
             pending_reverse_calls: Arc::new(Mutex::new(HashMap::new())),
             discovered_models_cache: Arc::new(RwLock::new(HashMap::new())),
             rpc_sink: Arc::new(StdRwLock::new(None)),
+            native_messaging: AtomicBool::new(false),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            desktop_cdp,
         }))
     }
 
@@ -94,6 +118,39 @@ impl BridgeState {
     #[must_use]
     pub fn sink(&self) -> Option<Arc<dyn RpcSink>> {
         self.rpc_sink.read().ok().and_then(|g| g.clone())
+    }
+
+    /// Marks whether this bridge instance is serving Chrome Native Messaging.
+    pub fn set_native_messaging(&self, enabled: bool) {
+        self.native_messaging.store(enabled, Ordering::SeqCst);
+    }
+
+    /// Returns `true` when running over Chrome Native Messaging (`--native-messaging`).
+    #[must_use]
+    pub fn is_native_messaging(&self) -> bool {
+        self.native_messaging.load(Ordering::SeqCst)
+    }
+
+    /// Selects the [`BrowserHost`] backend for a session (`ReverseRpcBrowserHost` for Chrome
+    /// Native Messaging / `host == "chrome"`, or `DesktopCdpBrowserHost` for Desktop / VS Code).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[must_use]
+    pub fn browser_host_for_session(
+        &self,
+        session_host: Option<HostKind>,
+    ) -> Option<Arc<dyn BrowserHost>> {
+        if self.is_native_messaging() || session_host == Some(HostKind::Chrome) {
+            if let Some(sink) = self.sink() {
+                return Some(Arc::new(ReverseRpcBrowserHost::new(
+                    Arc::clone(&self.pending_reverse_calls),
+                    sink,
+                )));
+            }
+            if self.is_native_messaging() {
+                return None;
+            }
+        }
+        Some(Arc::clone(&self.desktop_cdp) as Arc<dyn BrowserHost>)
     }
 
     /// Starts the 150ms debounced filesystem watcher over `paths` and returns the
@@ -1045,5 +1102,238 @@ mod tests {
 
         assert!(handled_oob);
         assert!(handled_ask_perm);
+    }
+
+    #[tokio::test]
+    async fn router_drives_chrome_reverse_rpc_browser_snapshot_and_fill() {
+        use crate::transport::LineSink;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let tmp = TempRoot::new("chrome-rev-rpc");
+        let router = RpcRouter::with_paths(OperonPaths::from_root(tmp.0.join("dot-operon")))
+            .expect("router");
+        let (writer, mut reader) = tokio::io::duplex(64 * 1024);
+        let sink: Arc<dyn RpcSink> = Arc::new(LineSink::new(writer));
+        router.set_sink(sink);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let turn_seq = Arc::new(AtomicUsize::new(0));
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let seq = Arc::clone(&turn_seq);
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut buf = [0_u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0_usize;
+                    loop {
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            let hend = pos + 4;
+                            header_end = Some(hend);
+                            for line in String::from_utf8_lossy(&raw[..hend]).lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_len
+                        {
+                            break;
+                        }
+                    }
+                    let req_head = String::from_utf8_lossy(&raw);
+                    if req_head.starts_with("GET ") {
+                        let _ = sock
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                            .await;
+                        return;
+                    }
+                    let idx = seq.fetch_add(1, Ordering::SeqCst);
+                    let body = if idx == 0 {
+                        concat!(
+                            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_snap\",\"type\":\"function\",\"function\":{\"name\":\"browser_snapshot\",\"arguments\":\"{}\"}}]}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        )
+                    } else {
+                        concat!(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"Inspected active Chrome tab cleanly.\"}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        )
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let settings: Value = serde_json::from_str(
+            &router
+                .handle_json_str(r#"{"jsonrpc":"2.0","id":1,"method":"settings.get","params":{}}"#)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let mut profile = settings["result"]["profile_redacted"].clone();
+        profile["providers"]["openai"]["api_key"] = serde_json::json!("sk-chrome-test");
+        profile["providers"]["openai"]["base_url"] = serde_json::json!(format!("http://{addr}/v1"));
+        profile["providers"]["openai"]["enabled"] = serde_json::json!(true);
+        profile["defaults"]["work_provider"] = serde_json::json!("openai");
+        profile["defaults"]["work_model"] = serde_json::json!("gpt-4o");
+
+        let _ = router
+            .handle_json_str(
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "settings.save_profile",
+                    "params": { "profile": profile }
+                })
+                .to_string(),
+            )
+            .await
+            .unwrap();
+
+        let create_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    r#"{"jsonrpc":"2.0","id":3,"method":"session.create","params":{"mode":"work","host":"chrome"}}"#,
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let session_id = create_resp["result"]["session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let send_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "session.send",
+                        "params": {
+                            "session_id": session_id,
+                            "text": "Snapshot active tab",
+                            "provider": "openai",
+                            "model": "gpt-4o",
+                            "auto_approve": true
+                        }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(send_resp["result"]["accepted"], true);
+
+        let mut line_buf = String::new();
+        let mut tmp_chunk = [0_u8; 4096];
+        let mut saw_browser_call = false;
+        let mut saw_done = false;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+
+        while !saw_done {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            assert!(!remaining.is_zero(), "timed out waiting for reverse-RPC / Done");
+            let n = tokio::time::timeout(remaining, reader.read(&mut tmp_chunk))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 0);
+            line_buf.push_str(&String::from_utf8_lossy(&tmp_chunk[..n]));
+
+            while let Some(pos) = line_buf.find('\n') {
+                let line = line_buf[..pos].trim().to_string();
+                line_buf.drain(..=pos);
+                if line.is_empty() {
+                    continue;
+                }
+                let msg: Value = serde_json::from_str(&line).unwrap();
+                if msg.get("method").and_then(Value::as_str) == Some("browser.call") {
+                    let rev_id = msg["id"].as_str().unwrap().to_string();
+                    assert!(rev_id.starts_with("rev_"));
+                    let tool = msg["params"]["tool"].as_str().unwrap();
+                    let result_payload = if tool == "active_tab_summary" {
+                        serde_json::json!({
+                            "id": 104,
+                            "title": "Chrome Form",
+                            "url": "https://example.com/form",
+                            "active": true
+                        })
+                    } else {
+                        saw_browser_call = true;
+                        assert_eq!(tool, "browser_snapshot");
+                        serde_json::json!({
+                            "tab_id": 104,
+                            "title": "Chrome Form",
+                            "url": "https://example.com/form",
+                            "elements": [{
+                                "ref": "e1",
+                                "role": "textbox",
+                                "name": "Email",
+                                "value": "",
+                                "checked": null,
+                                "required": true,
+                                "disabled": false,
+                                "options": []
+                            }],
+                            "page_text": "Sign up",
+                            "truncated": false
+                        })
+                    };
+                    let reply_frame = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": rev_id,
+                        "result": result_payload
+                    });
+                    assert!(router.handle_json_str(&reply_frame.to_string()).await.is_none());
+                } else if msg.get("method").and_then(Value::as_str) == Some("session.event")
+                    && msg["params"]["event"]["type"] == "Done"
+                {
+                    saw_done = true;
+                }
+            }
+        }
+
+        assert!(saw_browser_call);
+        let get_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 5,
+                        "method": "session.get",
+                        "params": { "session_id": session_id }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let serialized = serde_json::to_string(&get_resp).unwrap();
+        assert!(serialized.contains("Chrome Form"));
+        assert!(serialized.contains("[e1] textbox"));
     }
 }

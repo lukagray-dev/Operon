@@ -12,6 +12,11 @@ use crate::config::paths::OperonPaths;
 use crate::config::schema::SessionMode;
 use crate::context::types::{ContentBlock, TodoItem};
 use crate::providers::{ModelConfig, ProviderHttpClient};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::browser::{
+    BrowserHost, browser_click, browser_fill, browser_navigate, browser_scroll, browser_snapshot,
+    browser_tabs,
+};
 use crate::tools::fs::{
     edit_file, glob_search, grep_search, list_dir, read_files, view_media, write_file,
 };
@@ -58,6 +63,9 @@ pub struct ToolDispatchContext<'a> {
     pub model_cfg: &'a ModelConfig,
     /// Mutable reference to `bundle.todos` updated by `todo_create` / `todo_update`.
     pub todos: &'a mut Option<Vec<TodoItem>>,
+    /// Optional browser automation backend (omitted on Mobile targets).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub browser_host: Option<&'a Arc<dyn BrowserHost>>,
 }
 
 /// Formats a tool failure into Operon's canonical 3-part self-correcting error banner
@@ -356,6 +364,91 @@ impl ToolDispatcher {
                 outcome_with_flag(started, res.content, res.is_error)
             }
 
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "browser_tabs" => {
+                let args = match browser_tabs::args::parse_args(input) {
+                    Ok(p) => p,
+                    Err((w, f)) => {
+                        return invalid_args_outcome(started, "browser_tabs", &w, &f);
+                    }
+                };
+                let res = browser_tabs::executor::execute(ctx.browser_host, &args).await;
+                outcome_with_flag(started, res.content, res.is_error)
+            }
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "browser_navigate" => {
+                let args = match browser_navigate::args::parse_args(input) {
+                    Ok(p) => p,
+                    Err((w, f)) => {
+                        return invalid_args_outcome(started, "browser_navigate", &w, &f);
+                    }
+                };
+                let res = browser_navigate::executor::execute(ctx.browser_host, &args).await;
+                outcome_with_flag(started, res.content, res.is_error)
+            }
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "browser_snapshot" => {
+                let args = match browser_snapshot::args::parse_args(input) {
+                    Ok(p) => p,
+                    Err((w, f)) => {
+                        return invalid_args_outcome(started, "browser_snapshot", &w, &f);
+                    }
+                };
+                let res = browser_snapshot::executor::execute(
+                    ctx.browser_host,
+                    ctx.locks,
+                    ctx.session_dir,
+                    ctx.model_cfg,
+                    &args,
+                )
+                .await;
+                ToolExecutionOutcome {
+                    content: res.content,
+                    is_error: res.is_error,
+                    duration_ms: elapsed_ms(started),
+                    assigned_source_indices: None,
+                    media_refs: res.media_refs,
+                }
+            }
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "browser_click" => {
+                let args = match browser_click::args::parse_args(input) {
+                    Ok(p) => p,
+                    Err((w, f)) => {
+                        return invalid_args_outcome(started, "browser_click", &w, &f);
+                    }
+                };
+                let res = browser_click::executor::execute(ctx.browser_host, &args).await;
+                outcome_with_flag(started, res.content, res.is_error)
+            }
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "browser_fill" => {
+                let args = match browser_fill::args::parse_args(input) {
+                    Ok(p) => p,
+                    Err((w, f)) => {
+                        return invalid_args_outcome(started, "browser_fill", &w, &f);
+                    }
+                };
+                let res = browser_fill::executor::execute(ctx.browser_host, &args).await;
+                outcome_with_flag(started, res.content, res.is_error)
+            }
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "browser_scroll" => {
+                let args = match browser_scroll::args::parse_args(input) {
+                    Ok(p) => p,
+                    Err((w, f)) => {
+                        return invalid_args_outcome(started, "browser_scroll", &w, &f);
+                    }
+                };
+                let res = browser_scroll::executor::execute(ctx.browser_host, &args).await;
+                outcome_with_flag(started, res.content, res.is_error)
+            }
+
             "todo_create" => {
                 let args = match todo_create::args::parse_args(input) {
                     Ok(p) => p,
@@ -511,6 +604,8 @@ mod tests {
                     workspace_dir: None,
                     model_cfg: &model_cfg,
                     todos: &mut todos,
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    browser_host: None,
                 },
                 "web_search",
                 &json!({ "query": "   ", "max_results": 99 }),
@@ -529,6 +624,8 @@ mod tests {
                     workspace_dir: None,
                     model_cfg: &model_cfg,
                     todos: &mut todos,
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    browser_host: None,
                 },
                 "read_files",
                 &json!({ "paths": ["Cargo.toml"] }),

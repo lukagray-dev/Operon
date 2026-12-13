@@ -219,7 +219,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
     }
 
     // Verify the session bundle exists before returning `{ accepted: true }`.
-    state
+    let bundle = state
         .session_store
         .load_bundle(&session_id)
         .await
@@ -231,6 +231,8 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
     }
 
     let runner = SessionRunner::new(state.session_store.clone(), state.provider_http.clone());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let runner = runner.with_browser_host(state.browser_host_for_session(bundle.host));
     let (mut ev_rx, cmd_tx, runner_handle) = runner.spawn_turn(TurnRequest {
         session_id: session_id.clone(),
         text: req.text,

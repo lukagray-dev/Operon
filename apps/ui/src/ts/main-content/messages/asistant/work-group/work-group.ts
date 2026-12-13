@@ -50,7 +50,13 @@ export function isSearchTool(name: string): boolean {
 
 export function isWebTool(name: string): boolean {
   const n = name.toLowerCase();
-  return n === "web_search" || n === "web_fetch";
+  return (
+    n === "web_search" ||
+    n === "web_fetch" ||
+    n === "browser_tabs" ||
+    n === "browser_navigate" ||
+    n === "browser_snapshot"
+  );
 }
 
 export function getItemIconClass(name: string): string {
@@ -143,6 +149,38 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
 
   if (n === "subagent") {
     return typeof args.title === "string" ? `Subagent: ${args.title}` : "Running subagent";
+  }
+
+  if (n === "browser_tabs") {
+    const action = typeof args.action === "string" ? args.action : "list";
+    if (action === "open" && typeof args.url === "string") return `Opening tab ${args.url}`;
+    if (action === "switch") return `Switching browser tab`;
+    if (action === "close") return `Closing browser tab`;
+    return "Listing browser tabs";
+  }
+
+  if (n === "browser_navigate") {
+    const action = typeof args.action === "string" ? args.action : "goto";
+    if (action === "goto" && typeof args.url === "string") return `Navigating to ${args.url}`;
+    return `Browser ${action}`;
+  }
+
+  if (n === "browser_snapshot") {
+    return args.include_screenshot ? "Snapshotting page (with screenshot)" : "Snapshotting page";
+  }
+
+  if (n === "browser_click") {
+    return typeof args.ref === "string" ? `Clicking [${args.ref.replace(/^\[|\]$/g, "")}]` : "Clicking element";
+  }
+
+  if (n === "browser_fill") {
+    const count = Array.isArray(args.fields) ? args.fields.length : 0;
+    return count > 0 ? `Filling ${count} form field${count === 1 ? "" : "s"}` : "Filling form fields";
+  }
+
+  if (n === "browser_scroll") {
+    const dir = typeof args.direction === "string" ? args.direction : "down";
+    return `Scrolling ${dir}`;
   }
 
   return `Running ${name}`;

@@ -346,6 +346,28 @@ test("Myers diff utilities, WorkGroup titles, and Permission labels behave accur
       displayTarget: "npm test",
     },
   );
+  assert.deepEqual(
+    formatApprovalDisplayInfo(
+      "browser_navigate",
+      null,
+      JSON.stringify({ action: "goto", url: "https://example.com" }),
+    ),
+    {
+      displayAction: "control browser via",
+      displayTarget: "https://example.com",
+    },
+  );
+  assert.equal(
+    getToolFriendlyTitle(
+      "browser_fill",
+      JSON.stringify({ fields: [{ ref: "e1", value: "Alex" }, { ref: "e2", value: "a@b.com" }] }),
+    ),
+    "Filling 2 form fields",
+  );
+  assert.equal(
+    getToolFriendlyTitle("browser_click", JSON.stringify({ ref: "[e5]" })),
+    "Clicking [e5]",
+  );
 });
 
 test("resolveDevToolFileIcon and collapsed tool edit stats resolve real SVGs and diff totals", () => {
