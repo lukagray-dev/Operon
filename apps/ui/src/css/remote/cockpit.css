@@ -1,0 +1,272 @@
+/* ============================================================================
+ * Mobile Remote Cockpit (`apps/ui/src/css/remote/cockpit.css`)
+ * Strict OLED monochrome + Liquid Glass controls with zero emojis
+ * ============================================================================ */
+
+.remote-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  margin: 0 12px 6px;
+  border-radius: var(--radius-md);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+}
+
+.remote-status-bar[hidden] {
+  display: none;
+}
+
+.remote-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.remote-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  flex-shrink: 0;
+}
+
+.remote-banner-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.remote-disconnect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.remote-cockpit-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  max-width: 780px;
+  margin: auto;
+  padding: 20px 16px;
+}
+
+.remote-cockpit-panel[hidden] {
+  display: none;
+}
+
+.remote-cockpit-card {
+  width: 100%;
+  padding: 22px;
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.remote-cockpit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.remote-cockpit-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.remote-cockpit-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.remote-cockpit-desc {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.remote-cockpit-error {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 13px;
+}
+
+.remote-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.remote-refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.remote-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: #ffffff;
+  color: #000000;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.remote-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.remote-device-empty {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.remote-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.remote-device-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.remote-device-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.remote-device-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.remote-device-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.remote-connect-btn {
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: #ffffff;
+  color: #000000;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.remote-connect-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.icon-remote-cloud {
+  width: 20px;
+  height: 20px;
+  background-color: var(--text-primary);
+  mask: url("../../assets/icons/settings/cloud.svg") no-repeat center / contain;
+  -webkit-mask: url("../../assets/icons/settings/cloud.svg") no-repeat center / contain;
+}
+
+.icon-remote-desktop {
+  width: 18px;
+  height: 18px;
+  background-color: var(--text-primary);
+  mask: url("../../assets/icons/main-content/topbar/app-window.svg") no-repeat center / contain;
+  -webkit-mask: url("../../assets/icons/main-content/topbar/app-window.svg") no-repeat center / contain;
+}
+
+.icon-remote-vscode {
+  width: 18px;
+  height: 18px;
+  background-color: var(--text-primary);
+  mask: url("../../assets/icons/main-content/topbar/vscode.svg") no-repeat center / contain;
+  -webkit-mask: url("../../assets/icons/main-content/topbar/vscode.svg") no-repeat center / contain;
+}
+
+.icon-remote-refresh {
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  mask: url("../../assets/icons/settings/refresh.svg") no-repeat center / contain;
+  -webkit-mask: url("../../assets/icons/settings/refresh.svg") no-repeat center / contain;
+}
+
+.icon-remote-power {
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  mask: url("../../assets/icons/settings/power.svg") no-repeat center / contain;
+  -webkit-mask: url("../../assets/icons/settings/power.svg") no-repeat center / contain;
+}

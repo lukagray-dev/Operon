@@ -49,6 +49,13 @@ pub mod prelude {
         TurnRequest, WorkspaceBranchesResult, WorkspaceCheckoutResult, fork_session,
         rollback_session, set_message_feedback,
     };
+    pub use crate::sync::device::{LocalDeviceIdentity, load_or_init_device_identity};
+    pub use crate::sync::drive::{DriveEndpoints, DriveSyncEngine, SyncNowResult};
+    pub use crate::sync::oauth::{
+        AuthStatus, GoogleAuthManager, GoogleOAuthEndpoints, OAuthBrowserLauncher,
+        OAuthClientOverride, TokenStore, VerifiedIdTokenClaims, verify_google_id_token,
+        verify_id_token_with_client,
+    };
     pub use crate::tools::memory::{
         MemoryFileContent, MemoryFileEntry, delete_memory_file, list_memory_files,
         read_memory_file, write_memory_file,

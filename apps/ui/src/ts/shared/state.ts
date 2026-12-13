@@ -14,6 +14,7 @@ import type {
   HostKind,
   MonoFontName,
   ReasoningEffort,
+  RemoteDeviceInfo,
   SessionMode,
   SettingsTabId,
   UiFontName,
@@ -30,6 +31,14 @@ export interface SelectedModelConfig {
 
 /** Identifiers matching the five top-level Desktop titlebar menus (`data-menu="..."`). */
 export type TitlebarMenuId = "file" | "view" | "mode" | "window" | "help";
+
+/** Mobile Remote Cockpit pairing status held in shared UI state. */
+export interface RemoteCockpitState {
+  connected: boolean;
+  deviceId: string | null;
+  device: RemoteDeviceInfo | null;
+  devices: RemoteDeviceInfo[];
+}
 
 /** Immutable snapshot of the shared UI state exposed to subscribers. */
 export interface AppStateSnapshot {
@@ -58,6 +67,7 @@ export interface AppStateSnapshot {
   uiPreferences: AppUiPreferences;
   selectedModelByMode: Record<SessionMode, SelectedModelConfig>;
   authAccount: GoogleAccountProfile | null;
+  remoteStatus: RemoteCockpitState;
 }
 
 type StateChangeListener = (snapshot: AppStateSnapshot) => void;
@@ -151,6 +161,15 @@ function createDefaultSelectedModels(): Record<SessionMode, SelectedModelConfig>
   };
 }
 
+function createDefaultRemoteStatus(): RemoteCockpitState {
+  return {
+    connected: false,
+    deviceId: null,
+    device: null,
+    devices: [],
+  };
+}
+
 const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   hostKind: "desktop",
   viewKind: "workspace",
@@ -177,18 +196,16 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   uiPreferences: createDefaultUiPreferences(),
   selectedModelByMode: createDefaultSelectedModels(),
   authAccount: null,
+  remoteStatus: createDefaultRemoteStatus(),
 };
 
 /**
  * Resolves whether `host` can currently switch into `targetMode`.
  *
- * Mobile runs strictly in AI Research locally; switching to Work on Mobile will
- * later show the Remote Cockpit connection view, and is currently a no-op.
+ * Mobile runs AI Research locally and uses Work mode as the Remote Cockpit
+ * controlling paired Desktop / VS Code hosts over WebSocket (`remote.*`).
  */
-export function canSwitchModeOnHost(host: HostKind, targetMode: SessionMode): boolean {
-  if (host === "mobile" && targetMode === "work") {
-    return false;
-  }
+export function canSwitchModeOnHost(_host: HostKind, _targetMode: SessionMode): boolean {
   return true;
 }
 
@@ -216,6 +233,7 @@ export class AppStateManager {
     ...DEFAULT_SNAPSHOT,
     uiPreferences: createDefaultUiPreferences(),
     selectedModelByMode: createDefaultSelectedModels(),
+    remoteStatus: createDefaultRemoteStatus(),
   };
   private readonly listeners = new Set<StateChangeListener>();
 
@@ -526,6 +544,37 @@ export class AppStateManager {
     this.update({ authAccount: account });
   }
 
+  public getRemoteStatus(): RemoteCockpitState {
+    return {
+      ...this.state.remoteStatus,
+      devices: [...this.state.remoteStatus.devices],
+    };
+  }
+
+  public setRemoteStatus(next: {
+    connected: boolean;
+    deviceId: string | null;
+    device?: RemoteDeviceInfo | null;
+  }): void {
+    this.update({
+      remoteStatus: {
+        ...this.state.remoteStatus,
+        connected: next.connected,
+        deviceId: next.deviceId,
+        device: next.device ?? null,
+      },
+    });
+  }
+
+  public setRemoteDevices(devices: RemoteDeviceInfo[]): void {
+    this.update({
+      remoteStatus: {
+        ...this.state.remoteStatus,
+        devices: [...devices],
+      },
+    });
+  }
+
   /** Registers a listener invoked synchronously whenever any tracked field changes. */
   public subscribe(listener: StateChangeListener): () => void {
     this.listeners.add(listener);
@@ -540,6 +589,7 @@ export class AppStateManager {
       ...DEFAULT_SNAPSHOT,
       uiPreferences: createDefaultUiPreferences(),
       selectedModelByMode: createDefaultSelectedModels(),
+      remoteStatus: createDefaultRemoteStatus(),
     };
     this.notify();
   }

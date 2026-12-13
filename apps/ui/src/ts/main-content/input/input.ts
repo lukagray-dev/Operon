@@ -14,6 +14,7 @@
 
 import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
 import { sidebarState } from "../../left-sidebar/state.js";
+import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import { getRpc } from "../../shared/rpc.js";
 import { appState } from "../../shared/state.js";
 import { notifyUserPromptSubmitted } from "../messages/messages.js";
@@ -152,6 +153,11 @@ function renderAttachments(): void {
 
 function renderInputPanel(): void {
   const model = getDisplayModel();
+
+  const inputRegion = document.getElementById("main-input-region");
+  if (inputRegion) {
+    inputRegion.hidden = isMobileRemoteDisconnected(appState.getSnapshot());
+  }
 
   const shell = document.getElementById("input-shell");
   const contextBar = document.getElementById("input-context-bar");

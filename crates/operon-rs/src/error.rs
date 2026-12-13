@@ -61,6 +61,10 @@ pub enum OperonError {
     #[error("authentication required: {0}")]
     AuthRequired(String),
 
+    /// Paired Desktop/VS Code device is offline or unreachable on the remote relay.
+    #[error("remote host offline: {0}")]
+    RemoteOffline(String),
+
     /// Tool or directory request was blocked by `PermissionEvaluator`.
     #[error("permission denied: {0}")]
     PermissionDenied(String),
@@ -127,6 +131,7 @@ impl OperonError {
             | Self::ProtectedFile(_)
             | Self::PathOutsideRoot { .. } => -32001,
             Self::AuthRequired(_) => -32002,
+            Self::RemoteOffline(_) => -32004,
             Self::Provider { .. } | Self::Http(_) => -32003,
             Self::Io { .. }
             | Self::Json { .. }

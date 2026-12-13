@@ -9,13 +9,19 @@
 
 #[cfg(not(mobile))]
 mod daemon;
+#[cfg(target_os = "android")]
+mod mobile_auth;
 
 #[cfg(mobile)]
 use std::sync::Arc;
 #[cfg(mobile)]
-use operon_bridge::RpcRouter;
-#[cfg(mobile)]
 use operon_bridge::transport::{CallbackSink, RpcSink};
+#[cfg(mobile)]
+use operon_bridge::{BridgeState, RpcRouter, spawn_periodic_drive_sync};
+#[cfg(target_os = "android")]
+use operon_rs::config::OperonPaths;
+#[cfg(target_os = "android")]
+use operon_rs::sync::oauth::GoogleOAuthEndpoints;
 #[cfg(mobile)]
 use tauri::{Emitter, Manager, State};
 
@@ -31,10 +37,55 @@ use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowB
 #[cfg(not(mobile))]
 static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
-/// Mobile IPC command: invokes the embedded async `RpcRouter` directly in-process.
+/// Mobile IPC command: invokes the embedded async `RpcRouter` directly in-process
+/// (handling Mobile `shell.open_external` via Android `Intent.ACTION_VIEW` when applicable).
 #[cfg(mobile)]
 #[tauri::command]
 async fn rpc_call(router: State<'_, RpcRouter>, payload: String) -> Result<String, String> {
+    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&payload)
+        && parsed.get("method").and_then(serde_json::Value::as_str) == Some("shell.open_external")
+    {
+        let id = parsed.get("id").cloned().unwrap_or(serde_json::Value::Null);
+        let raw_url = parsed
+            .get("params")
+            .and_then(|p| p.get("url"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        match validate_external_https_url(raw_url) {
+            Ok(url) => {
+                #[cfg(target_os = "android")]
+                let launch_res = mobile_auth::open_android_external_url(&url);
+                #[cfg(not(target_os = "android"))]
+                let launch_res: Result<(), String> = {
+                    let _ = url;
+                    Err("shell.open_external is not implemented on this mobile OS".to_string())
+                };
+                return Ok(match launch_res {
+                    Ok(()) => serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "ok": true }
+                    })
+                    .to_string(),
+                    Err(err) => serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32603, "message": err }
+                    })
+                    .to_string(),
+                });
+            }
+            Err(err) => {
+                return Ok(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": { "code": -32602, "message": err }
+                })
+                .to_string());
+            }
+        }
+    }
+
     router
         .handle_json_str(&payload)
         .await
@@ -42,8 +93,7 @@ async fn rpc_call(router: State<'_, RpcRouter>, payload: String) -> Result<Strin
 }
 
 /// Validates that an external URL uses `https://` and contains no whitespace or
-/// Windows shell metacharacters before launching the OS browser.
-#[cfg(not(mobile))]
+/// shell metacharacters before launching the OS browser.
 fn validate_external_https_url(raw_url: &str) -> Result<String, String> {
     let trimmed = raw_url.trim();
     if !trimmed.starts_with("https://") || trimmed.len() <= "https://".len() {
@@ -558,6 +608,24 @@ pub fn run() {
             .path()
             .app_data_dir()
             .map_err(|e| format!("failed to resolve mobile app_data_dir: {e}"))?;
+
+        #[cfg(target_os = "android")]
+        let router = {
+            let paths = OperonPaths::from_root(&data_dir);
+            let token_store = Arc::new(mobile_auth::AndroidKeystoreTokenStore::new(
+                paths.mobile_keystore_token_file(),
+            ));
+            let browser = Arc::new(mobile_auth::AndroidBrowserLauncher);
+            let state = BridgeState::init_with_oauth(
+                paths,
+                token_store,
+                browser,
+                GoogleOAuthEndpoints::default(),
+            )
+            .map_err(|e| format!("failed to initialize mobile engine state: {e}"))?;
+            RpcRouter::new(state)
+        };
+        #[cfg(not(target_os = "android"))]
         let router = RpcRouter::with_data_dir(data_dir)
             .map_err(|e| format!("failed to initialize mobile engine state: {e}"))?;
 
@@ -575,9 +643,13 @@ pub fn run() {
         // whereas `start_storage_pump` internally calls `tokio::spawn`. Ensure a Tokio
         // runtime is entered via `tauri::async_runtime::block_on` when none is active.
         let pump_result = if tokio::runtime::Handle::try_current().is_ok() {
+            let _sync_task = spawn_periodic_drive_sync(Arc::clone(router.state()));
             router.start_storage_pump(sink)
         } else {
-            tauri::async_runtime::block_on(async { router.start_storage_pump(sink) })
+            tauri::async_runtime::block_on(async {
+                let _sync_task = spawn_periodic_drive_sync(Arc::clone(router.state()));
+                router.start_storage_pump(sink)
+            })
         };
         if let Ok((watcher, _pump)) = pump_result {
             app.manage(watcher);

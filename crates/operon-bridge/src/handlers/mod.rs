@@ -12,6 +12,7 @@
 
 pub mod approval;
 pub mod provider;
+pub mod remote;
 pub mod session;
 pub mod settings;
 pub mod sync;
@@ -70,6 +71,12 @@ pub async fn dispatch_method(
         m if m == "ask.respond" || m == "approval.respond" => {
             approval::handle(state, m, params).await
         }
+
+        m if m.starts_with("auth.") || m.starts_with("sync.") => {
+            sync::handle(state, m, params).await
+        }
+
+        m if m.starts_with("remote.") => remote::handle(state, m, params).await,
 
         _ => Err(RpcError::new(
             ERR_METHOD_NOT_FOUND,

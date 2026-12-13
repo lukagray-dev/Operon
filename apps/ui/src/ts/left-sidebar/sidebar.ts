@@ -77,6 +77,37 @@ function syncPopoverClasses(): void {
 
 /** Reloads the session manifest (`session.list`) and Google auth state (`auth.status`). */
 export async function refreshSidebarContent(): Promise<void> {
+  const isRemoteMobile =
+    appState.getHostKind() === "mobile" && appState.getRemoteStatus().connected;
+
+  if (isRemoteMobile) {
+    const [researchRes, workRes, authResult] = await Promise.allSettled([
+      listSessionsIpc("research"),
+      listSessionsIpc("work"),
+      getAuthStatusIpc(),
+    ]);
+
+    const merged: SessionSummary[] = [];
+    const seen = new Set<string>();
+    for (const res of [workRes, researchRes]) {
+      if (res.status === "fulfilled") {
+        for (const item of res.value) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+      }
+    }
+    if (researchRes.status === "fulfilled" || workRes.status === "fulfilled") {
+      sidebarState.setSessions(merged);
+    }
+    if (authResult.status === "fulfilled") {
+      appState.setAuthAccount(authResult.value.signed_in ? authResult.value.account : null);
+    }
+    return;
+  }
+
   const [sessionsResult, authResult] = await Promise.allSettled([
     listSessionsIpc(),
     getAuthStatusIpc(),
@@ -188,8 +219,16 @@ function setupModeDropdown(): void {
   const handleSelectMode = (targetMode: SessionMode) => {
     modeDropdownOpen = false;
     syncPopoverClasses();
-    // On Mobile, `setActiveMode("work")` returns false and intentionally stays in Research.
-    appState.setActiveMode(targetMode);
+    const prevMode = appState.getActiveMode();
+    if (appState.setActiveMode(targetMode) && prevMode !== targetMode) {
+      const activeId = appState.getActiveSessionId();
+      if (activeId) {
+        const belongsToResearch = activeId.startsWith("res_");
+        if ((targetMode === "work" && belongsToResearch) || (targetMode === "research" && !belongsToResearch)) {
+          appState.selectSession(null, null);
+        }
+      }
+    }
   };
 
   workOpt?.addEventListener("click", () => handleSelectMode("work"));

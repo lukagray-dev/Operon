@@ -12,6 +12,7 @@ import { initEmptyState } from "./main-content/empty-state/emptyState.js";
 import { initInputPanel } from "./main-content/input/input.js";
 import { initMessages } from "./main-content/messages/messages.js";
 import { initTopbar } from "./main-content/topbar/topbar.js";
+import { initRemoteCockpit } from "./remote/cockpit.js";
 import { initSettings } from "./settings/settings.js";
 import {
   applyHostAttribute,
@@ -50,6 +51,7 @@ function bootstrap(): void {
   initEmptyState(host);
   initMessages(host);
   initInputPanel(host);
+  initRemoteCockpit(host);
   initSettings(host, viewKind);
   initTooltips();
 }

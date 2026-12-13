@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="./css/main-content/messages/asistant/work-group/diff-viewer.css" />
     <link rel="stylesheet" href="./css/main-content/permission/permission.css" />
     <link rel="stylesheet" href="./css/main-content/input/input.css" />
+    <link rel="stylesheet" href="./css/remote/cockpit.css" />
     <link rel="stylesheet" href="./css/settings/settings.css" />
     <link rel="stylesheet" href="./css/settings/left-sidebar/sidebar.css" />
     <link rel="stylesheet" href="./css/settings/main-content/panels.css" />
@@ -691,12 +692,14 @@
 
           <!-- Central Workspace Stage (Scrollable Message Area + Bottom-Docked Input Panel) -->
           <div id="main-workspace-stage" class="main-workspace-stage">
+            <div id="remote-status-bar" class="remote-status-bar" hidden></div>
             <div id="main-messages-area" class="main-messages-area">
               <div id="messages-list" class="messages-container" hidden></div>
               <div id="empty-state" class="empty-state" aria-live="polite">
                 <h2 id="empty-state-title" class="empty-state-title"></h2>
                 <p id="empty-state-body" class="empty-state-body"></p>
               </div>
+              <div id="remote-cockpit-panel" class="remote-cockpit-panel" hidden></div>
             </div>
 
             <div id="main-input-region" class="main-input-region" aria-label="Prompt input region">

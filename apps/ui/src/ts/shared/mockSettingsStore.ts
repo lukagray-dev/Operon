@@ -249,6 +249,10 @@ function createInitialAppConfig(): AppConfig {
     sync: {
       drive_enabled: true,
       max_media_sync_bytes: 10485760,
+      google_client_id: "",
+      google_client_secret: "",
+      remote_enabled: true,
+      remote_relay_url: "wss://relay.operon.dev",
     },
     behavior: {
       autostart_enabled: false,

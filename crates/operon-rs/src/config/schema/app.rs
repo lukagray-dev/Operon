@@ -186,13 +186,30 @@ impl Default for AppWorkspaceConfig {
     }
 }
 
-/// Google Drive `appDataFolder` sync settings stored under `config.json -> sync`.
+/// Default setting for whether Desktop/VS Code exposes Remote Control when signed in.
+const fn default_remote_enabled() -> bool {
+    true
+}
+
+/// Google Drive `appDataFolder` sync & Remote Control settings stored under `config.json -> sync`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSyncConfig {
     /// Whether automatic Google Drive `appDataFolder` sync is enabled.
     pub drive_enabled: bool,
     /// Maximum `.media` attachment size (bytes) eligible for Drive sync.
     pub max_media_sync_bytes: u64,
+    /// Optional Google OAuth 2.0 Client ID overriding compile-time defaults (if `OPERON_GOOGLE_CLIENT_ID` env is unset).
+    #[serde(default)]
+    pub google_client_id: String,
+    /// Optional Google OAuth 2.0 Client Secret for Desktop/Installed OAuth clients that expect one.
+    #[serde(default)]
+    pub google_client_secret: String,
+    /// Whether Desktop / VS Code connects outbound to the Remote Control relay when signed in.
+    #[serde(default = "default_remote_enabled")]
+    pub remote_enabled: bool,
+    /// WebSocket URL (`wss://...` or `ws://...`) of the stateless `operon-relay` server.
+    #[serde(default)]
+    pub remote_relay_url: String,
 }
 
 impl Default for AppSyncConfig {
@@ -200,6 +217,10 @@ impl Default for AppSyncConfig {
         Self {
             drive_enabled: true,
             max_media_sync_bytes: DEFAULT_MAX_MEDIA_SYNC_BYTES,
+            google_client_id: String::new(),
+            google_client_secret: String::new(),
+            remote_enabled: true,
+            remote_relay_url: String::new(),
         }
     }
 }

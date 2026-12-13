@@ -219,7 +219,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
     }
 
     // Verify the session bundle exists before returning `{ accepted: true }`.
-    let bundle = state
+    let _bundle = state
         .session_store
         .load_bundle(&session_id)
         .await
@@ -232,7 +232,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
 
     let runner = SessionRunner::new(state.session_store.clone(), state.provider_http.clone());
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let runner = runner.with_browser_host(state.browser_host_for_session(bundle.host));
+    let runner = runner.with_browser_host(state.browser_host_for_session(_bundle.host));
     let (mut ev_rx, cmd_tx, runner_handle) = runner.spawn_turn(TurnRequest {
         session_id: session_id.clone(),
         text: req.text,
@@ -260,6 +260,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
     };
 
     let active_map = state.active_sessions.clone();
+    let drive_sync = state.drive_sync.clone();
     tokio::spawn(async move {
         let _ = runner_handle.await;
         if let Some(pump) = pump_handle {
@@ -271,6 +272,8 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         {
             guard.remove(&session_id);
         }
+        drop(guard);
+        let _ = drive_sync.sync_if_enabled().await;
     });
 
     Ok(json!({ "accepted": true }))

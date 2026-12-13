@@ -143,7 +143,14 @@ export function renderGeneralPanel(
       renderGeneralPanel(container, bundle, host);
       void syncNowIpc()
         .then((res) => {
-          syncStatusMessage = `Last synced at ${new Date(res.synced_at).toLocaleTimeString()}`;
+          const timeText = new Date(res.synced_at).toLocaleTimeString();
+          const hasStats =
+            typeof res.uploaded === "number" ||
+            typeof res.downloaded === "number" ||
+            typeof res.conflicts === "number";
+          syncStatusMessage = hasStats
+            ? `Last synced at ${timeText} (${res.uploaded ?? 0} uploaded, ${res.downloaded ?? 0} downloaded, ${res.conflicts ?? 0} conflicts)`
+            : `Last synced at ${timeText}`;
         })
         .catch((err) => {
           syncStatusMessage = `Sync failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -264,6 +271,66 @@ export function renderGeneralPanel(
           void persistApp();
         },
       }),
+    }),
+  );
+
+  if (host === "desktop" || host === "vscode") {
+    appendSyncDiv();
+    syncCard.appendChild(
+      createSettingsRow({
+        title: "Remote Control Host",
+        description:
+          "Allow paired Operon Mobile devices sharing your Google account to control Work sessions over the relay",
+        control: createToggleSwitch({
+          id: "toggle-gen-remote-host",
+          checked: app.sync.remote_enabled ?? true,
+          ariaLabel: "Toggle Remote Control Host",
+          onChange: (checked) => {
+            app.sync.remote_enabled = checked;
+            void persistApp();
+          },
+        }),
+      }),
+    );
+  }
+
+  appendSyncDiv();
+  const relayUrlField = createTextField({
+    id: "input-gen-relay-url",
+    value: app.sync.remote_relay_url ?? "",
+    placeholder: "wss://relay.operon.dev",
+    mono: true,
+    ariaLabel: "Remote Control Relay URL",
+    onBlur: (val) => {
+      app.sync.remote_relay_url = val.trim();
+      void persistApp();
+    },
+  });
+  syncCard.appendChild(
+    createSettingsRow({
+      title: "Remote Relay URL",
+      description: "WebSocket URL (wss:// or ws://) of your stateless operon-relay server",
+      control: relayUrlField.wrapper,
+    }),
+  );
+
+  appendSyncDiv();
+  const clientIdField = createTextField({
+    id: "input-gen-google-client-id",
+    value: app.sync.google_client_id ?? "",
+    placeholder: "123456-abc.apps.googleusercontent.com",
+    mono: true,
+    ariaLabel: "Google OAuth Client ID",
+    onBlur: (val) => {
+      app.sync.google_client_id = val.trim();
+      void persistApp();
+    },
+  });
+  syncCard.appendChild(
+    createSettingsRow({
+      title: "Google OAuth Client ID",
+      description: "Optional Desktop OAuth 2.0 Client ID override when OPERON_GOOGLE_CLIENT_ID is unset",
+      control: clientIdField.wrapper,
     }),
   );
   container.appendChild(syncCard);

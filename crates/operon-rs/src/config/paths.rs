@@ -125,6 +125,24 @@ impl OperonPaths {
         self.config_dir().join("cron.json")
     }
 
+    /// Returns `~/.operon/device.local.json` (local-only machine device ID, never synced to Drive).
+    #[must_use]
+    pub fn device_local_json(&self) -> PathBuf {
+        self.root.join("device.local.json")
+    }
+
+    /// Returns `~/.operon/.sync-state.local.json` (local-only Drive 3-way hash state, never synced).
+    #[must_use]
+    pub fn sync_state_local_json(&self) -> PathBuf {
+        self.root.join(".sync-state.local.json")
+    }
+
+    /// Returns `~/.operon/auth.keystore.enc` (local-only Android Keystore-wrapped refresh token).
+    #[must_use]
+    pub fn mobile_keystore_token_file(&self) -> PathBuf {
+        self.root.join("auth.keystore.enc")
+    }
+
     /// Returns `~/.operon/memory/`.
     #[must_use]
     pub fn memory_dir(&self) -> PathBuf {

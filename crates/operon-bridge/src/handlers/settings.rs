@@ -89,6 +89,7 @@ pub async fn handle(
                 .save_app(req.app)
                 .await
                 .map_err(|e| RpcError::from_operon(&e))?;
+            state.remote_wake_notify().notify_waiters();
             Ok(json!({ "ok": true, "app": app }))
         }
 

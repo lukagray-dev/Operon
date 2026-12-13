@@ -21,6 +21,10 @@ path = "src/lib.rs"
 name = "operon"
 path = "src/bin/operon.rs"
 
+[[bin]]
+name = "operon-relay"
+path = "src/bin/operon_relay.rs"
+
 [dependencies]
 operon-rs.workspace = true
 serde.workspace = true

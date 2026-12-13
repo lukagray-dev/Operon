@@ -12,13 +12,14 @@
 //! - Consumed by `host::event_pump` (to push streaming `SessionEvent`s and `storage.changed`)
 //!   and `bin/operon.rs` / `apps/tauri`.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock as StdRwLock};
 
 use serde::Serialize;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 
 /// Maximum Chrome Native Messaging payload size (1 MiB per Chromium host spec).
 pub const MAX_NATIVE_MSG_BYTES: usize = 1024 * 1024;
@@ -160,5 +161,104 @@ where
 {
     fn send_frame<'a>(&'a self, json: &'a str) -> SinkFuture<'a> {
         Box::pin(async move { (self.callback)(json) })
+    }
+}
+
+/// Fan-out [`RpcSink`] combining the primary host transport (`LineSink`, `NativeMessagingSink`,
+/// or `CallbackSink`) with zero or more attached remote-control notification sinks.
+///
+/// Why this exists:
+/// - Attaching a Mobile Remote Cockpit session to Desktop must stream `session.event` and
+///   `storage.changed` notifications to Mobile WITHOUT overwriting Desktop's local `LineSink`.
+/// - Secondary sinks only receive JSON-RPC notifications (never host-local `rev_*` reverse-RPC
+///   browser calls).
+#[derive(Default)]
+pub struct BroadcastSink {
+    primary: StdRwLock<Option<Arc<dyn RpcSink>>>,
+    remotes: RwLock<HashMap<String, Arc<dyn RpcSink>>>,
+}
+
+impl BroadcastSink {
+    /// Creates an empty [`BroadcastSink`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets or replaces the primary host transport sink.
+    pub fn set_primary(&self, sink: Arc<dyn RpcSink>) {
+        if let Ok(mut guard) = self.primary.write() {
+            *guard = Some(sink);
+        }
+    }
+
+    /// Returns a cloned handle to the primary sink, if set.
+    #[must_use]
+    pub fn primary(&self) -> Option<Arc<dyn RpcSink>> {
+        self.primary.read().ok().and_then(|g| g.clone())
+    }
+
+    /// Registers or replaces a named secondary sink (e.g. `"remote_host"`).
+    pub async fn set_remote_sink(&self, key: impl Into<String>, sink: Arc<dyn RpcSink>) {
+        self.remotes.write().await.insert(key.into(), sink);
+    }
+
+    /// Removes a secondary sink when its connection closes.
+    pub async fn remove_remote_sink(&self, key: &str) {
+        self.remotes.write().await.remove(key);
+    }
+
+    /// Returns `true` when either a primary sink or at least one remote sink is registered.
+    #[must_use]
+    pub fn has_any_sink(&self) -> bool {
+        if self.primary().is_some() {
+            return true;
+        }
+        self.remotes
+            .try_read()
+            .map(|guard| !guard.is_empty())
+            .unwrap_or(false)
+    }
+}
+
+impl RpcSink for BroadcastSink {
+    fn send_frame<'a>(&'a self, json: &'a str) -> SinkFuture<'a> {
+        Box::pin(async move {
+            let primary = self.primary();
+            let mut primary_err = None;
+            if let Some(sink) = primary
+                && let Err(err) = sink.send_frame(json).await
+            {
+                primary_err = Some(err);
+            }
+
+            // Forward only unsolicited notifications (`method` present, no `id`) to remote sinks.
+            let is_notification = serde_json::from_str::<serde_json::Value>(json)
+                .ok()
+                .is_some_and(|v| {
+                    v.get("method").and_then(|m| m.as_str()).is_some()
+                        && v.get("id").is_none_or(serde_json::Value::is_null)
+                });
+
+            if is_notification {
+                let targets: Vec<(String, Arc<dyn RpcSink>)> = {
+                    let guard = self.remotes.read().await;
+                    guard
+                        .iter()
+                        .map(|(k, v)| (k.clone(), Arc::clone(v)))
+                        .collect()
+                };
+                for (key, sink) in targets {
+                    if sink.send_frame(json).await.is_err() {
+                        self.remotes.write().await.remove(&key);
+                    }
+                }
+            }
+
+            match primary_err {
+                Some(err) => Err(err),
+                None => Ok(()),
+            }
+        })
     }
 }

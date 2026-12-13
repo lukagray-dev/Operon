@@ -63,10 +63,10 @@ test("resolveHostDefaults and initHostDefaults configure surface-specific mode a
   assert.equal(appState.getSidebarOpen(), false);
   assert.equal(appState.getActiveMode(), "research");
 
-  // Switching to Work on Mobile intentionally does nothing until Remote Cockpit is built.
-  assert.equal(canSwitchModeOnHost("mobile", "work"), false);
-  assert.equal(appState.setActiveMode("work"), false);
-  assert.equal(appState.getActiveMode(), "research");
+  // Switching to Work on Mobile enters the Remote Cockpit view.
+  assert.equal(canSwitchModeOnHost("mobile", "work"), true);
+  assert.equal(appState.setActiveMode("work"), true);
+  assert.equal(appState.getActiveMode(), "work");
 
   // Desktop can freely switch from default Research into Work and back.
   appState.initHostDefaults("desktop");

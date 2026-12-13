@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep JNI-invoked OAuth / Android Keystore bridge methods on MainActivity in release builds.
+-keepclassmembers class dev.operon.client.MainActivity {
+    public void openExternalUrl(java.lang.String);
+    public java.lang.String keystoreEncrypt(java.lang.String);
+    public java.lang.String keystoreDecrypt(java.lang.String);
+}

@@ -2727,7 +2727,10 @@ dependencies = [
 name = "operon-tauri"
 version = "0.1.0"
 dependencies = [
+ "jni 0.21.1",
+ "ndk-context",
  "operon-bridge",
+ "operon-rs",
  "serde_json",
  "tauri",
  "tauri-build",

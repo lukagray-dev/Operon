@@ -6,6 +6,7 @@
  * are deterministically unit-tested in Node.
  */
 
+import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import type { AppStateSnapshot } from "../../shared/state.js";
 import type { SessionSummary } from "../../shared/types.js";
 import type { EmptyStateDisplayModel, EmptyStateQuote } from "./types.js";
@@ -57,6 +58,10 @@ export function shouldShowEmptyState(
   snapshot: AppStateSnapshot,
   sessions: readonly SessionSummary[],
 ): boolean {
+  if (isMobileRemoteDisconnected(snapshot)) {
+    return false;
+  }
+
   if (snapshot.activeSessionId === null) {
     return true;
   }

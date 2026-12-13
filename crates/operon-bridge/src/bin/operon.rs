@@ -16,9 +16,11 @@ use std::io;
 use std::process;
 use std::sync::Arc;
 
-use operon_bridge::RpcRouter;
 use operon_bridge::host::event_pump::spawn_storage_event_pump;
+use operon_bridge::remote::host::spawn_remote_host_loop;
 use operon_bridge::transport::{LineSink, MAX_NATIVE_MSG_BYTES, NativeMessagingSink, RpcSink};
+use operon_bridge::{RpcRouter, spawn_periodic_drive_sync};
+use operon_rs::config::schema::HostKind;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, BufReader};
 use tokio::task::JoinSet;
 use tracing_subscriber::EnvFilter;
@@ -192,6 +194,14 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
         }
     };
 
+    // Start background periodic Drive sync and (for Desktop/VS Code `--stdio`) outbound Remote Control host.
+    let sync_handle = spawn_periodic_drive_sync(Arc::clone(router.state()));
+    let remote_host_handle = if mode == FramingMode::StdioLines {
+        Some(spawn_remote_host_loop(router.clone(), HostKind::Desktop))
+    } else {
+        None
+    };
+
     let stdin = tokio::io::stdin();
     let result = match mode {
         FramingMode::StdioLines => {
@@ -202,6 +212,10 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
         }
     };
 
+    sync_handle.abort();
+    if let Some(handle) = remote_host_handle {
+        handle.abort();
+    }
     if let Some(handle) = pump_handle {
         handle.abort();
     }

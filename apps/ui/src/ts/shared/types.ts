@@ -541,6 +541,10 @@ export interface AppConfig {
   sync: {
     drive_enabled: boolean;
     max_media_sync_bytes: number;
+    google_client_id?: string;
+    google_client_secret?: string;
+    remote_enabled?: boolean;
+    remote_relay_url?: string;
   };
   behavior: AppBehaviorConfig;
 }
@@ -672,6 +676,39 @@ export interface MemoryFileContent {
 export interface SyncNowResult {
   ok: boolean;
   synced_at: string;
+  uploaded?: number;
+  downloaded?: number;
+  conflicts?: number;
+  deleted?: number;
+}
+
+/** Paired Desktop / VS Code host descriptor returned by `remote.devices`. */
+export interface RemoteDeviceInfo {
+  device_id: string;
+  name: string;
+  host: HostKind;
+  workspace_dir?: string | null;
+  online: boolean;
+}
+
+/** Result returned by `remote.devices`. */
+export interface RemoteDevicesResult {
+  devices: RemoteDeviceInfo[];
+}
+
+/** Result returned by `remote.status`. */
+export interface RemoteStatusResult {
+  connected: boolean;
+  device_id: string | null;
+  device?: RemoteDeviceInfo | null;
+  relay_configured?: boolean;
+}
+
+/** Result returned by `remote.connect`. */
+export interface RemoteConnectResult {
+  connected: boolean;
+  device_id: string;
+  device: RemoteDeviceInfo;
 }
 
 /** Parameters accepted by `shell.open_settings`. */

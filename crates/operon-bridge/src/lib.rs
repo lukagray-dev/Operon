@@ -22,7 +22,7 @@ pub mod transport;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock as StdRwLock};
+use std::sync::Arc;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use operon_rs::config::schema::HostKind;
@@ -31,10 +31,14 @@ use operon_rs::error::{OperonError, Result as EngineResult};
 use operon_rs::events::{SessionCommand, StorageChangedEvent};
 use operon_rs::providers::{ModelCatalogEntry, ProviderHttpClient};
 use operon_rs::session::SessionStore;
+use operon_rs::sync::drive::DriveSyncEngine;
+use operon_rs::sync::oauth::{
+    GoogleAuthManager, GoogleOAuthEndpoints, OAuthBrowserLauncher, TokenStore,
+};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use operon_rs::tools::browser::BrowserHost;
 use serde_json::Value;
-use tokio::sync::{Mutex, RwLock, mpsc, oneshot};
+use tokio::sync::{Mutex, Notify, RwLock, mpsc, oneshot};
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::host::browser_bridge::ReverseRpcBrowserHost;
@@ -44,7 +48,8 @@ use crate::host::desktop_cdp::DesktopCdpBrowserHost;
 use crate::protocol::{
     ERR_INVALID_REQUEST, ERR_PARSE, InboundRpcEnvelope, RpcError, RpcResponse, rpc_id_key,
 };
-use crate::transport::RpcSink;
+use crate::remote::client::RemoteClientManager;
+use crate::transport::{BroadcastSink, RpcSink};
 
 /// Map of pending reverse-RPC calls (`rev_<ULID>`) awaiting host replies.
 pub type PendingReverseCalls = Arc<Mutex<HashMap<String, oneshot::Sender<Result<Value, RpcError>>>>>;
@@ -57,14 +62,22 @@ pub struct BridgeState {
     pub session_store: SessionStore,
     /// Shared HTTP client wrapper inside `operon-rs` for provider discovery/metadata & SSE.
     pub provider_http: ProviderHttpClient,
+    /// Google OAuth 2.0 PKCE coordinator & token refresh manager.
+    pub auth: Arc<GoogleAuthManager>,
+    /// Google Drive `appDataFolder` bidirectional sync engine.
+    pub drive_sync: Arc<DriveSyncEngine>,
+    /// Mobile Remote Cockpit WebSocket relay client manager.
+    pub remote_client: Arc<RemoteClientManager>,
     /// Per-session inbound command channels keyed by `session_id`.
     pub active_sessions: Arc<RwLock<HashMap<String, mpsc::Sender<SessionCommand>>>>,
     /// Pending bridge-initiated reverse-RPC calls (`rev_<ULID>`) awaiting host replies.
     pub pending_reverse_calls: PendingReverseCalls,
     /// In-memory cache of live discovered models per provider ID.
     pub discovered_models_cache: Arc<RwLock<HashMap<String, Vec<ModelCatalogEntry>>>>,
-    /// Attached outbound notification sink (`LineSink`, `NativeMessagingSink`, or `CallbackSink`).
-    pub rpc_sink: Arc<StdRwLock<Option<Arc<dyn RpcSink>>>>,
+    /// Fan-out outbound notification sink (`primary` + active remote host sinks).
+    pub broadcast_sink: Arc<BroadcastSink>,
+    /// Signal waking the background `remote::host` connector when auth or settings change.
+    remote_wake: Arc<Notify>,
     /// Whether this bridge connection is running over Chrome Native Messaging (`--native-messaging`).
     pub native_messaging: AtomicBool,
     /// Shared Desktop/VS Code Chromium CDP backend (omitted on Mobile).
@@ -86,8 +99,46 @@ impl BridgeState {
     pub fn init(paths: OperonPaths) -> EngineResult<Arc<Self>> {
         bootstrap_operon_dir(&paths)?;
         let config = ConfigStore::new(paths);
-        let session_store = SessionStore::new(config.clone());
         let provider_http = ProviderHttpClient::new();
+        let auth = Arc::new(GoogleAuthManager::with_defaults(
+            config.clone(),
+            provider_http.clone(),
+        ));
+        Self::finish_init(config, provider_http, auth)
+    }
+
+    /// Initializes `BridgeState` with explicit OAuth `TokenStore` & `OAuthBrowserLauncher`
+    /// adapters (used by Android Tauri Keystore/Intent bridges and isolated tests).
+    pub fn init_with_oauth(
+        paths: OperonPaths,
+        token_store: Arc<dyn TokenStore>,
+        browser_launcher: Arc<dyn OAuthBrowserLauncher>,
+        endpoints: GoogleOAuthEndpoints,
+    ) -> EngineResult<Arc<Self>> {
+        bootstrap_operon_dir(&paths)?;
+        let config = ConfigStore::new(paths);
+        let provider_http = ProviderHttpClient::new();
+        let auth = Arc::new(GoogleAuthManager::new(
+            config.clone(),
+            provider_http.clone(),
+            token_store,
+            browser_launcher,
+            endpoints,
+        ));
+        Self::finish_init(config, provider_http, auth)
+    }
+
+    fn finish_init(
+        config: ConfigStore,
+        provider_http: ProviderHttpClient,
+        auth: Arc<GoogleAuthManager>,
+    ) -> EngineResult<Arc<Self>> {
+        let session_store = SessionStore::new(config.clone());
+        let drive_sync = Arc::new(DriveSyncEngine::with_defaults(
+            config.clone(),
+            Arc::clone(&auth),
+            provider_http.clone(),
+        ));
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let desktop_cdp = Arc::new(DesktopCdpBrowserHost::new(
             config.paths().root(),
@@ -97,10 +148,14 @@ impl BridgeState {
             config,
             session_store,
             provider_http,
+            auth,
+            drive_sync,
+            remote_client: Arc::new(RemoteClientManager::new()),
             active_sessions: Arc::new(RwLock::new(HashMap::new())),
             pending_reverse_calls: Arc::new(Mutex::new(HashMap::new())),
             discovered_models_cache: Arc::new(RwLock::new(HashMap::new())),
-            rpc_sink: Arc::new(StdRwLock::new(None)),
+            broadcast_sink: Arc::new(BroadcastSink::new()),
+            remote_wake: Arc::new(Notify::new()),
             native_messaging: AtomicBool::new(false),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             desktop_cdp,
@@ -109,15 +164,23 @@ impl BridgeState {
 
     /// Registers the active outbound [`RpcSink`] used by streaming `session.event` pumps.
     pub fn set_sink(&self, sink: Arc<dyn RpcSink>) {
-        if let Ok(mut guard) = self.rpc_sink.write() {
-            *guard = Some(sink);
+        self.broadcast_sink.set_primary(sink);
+    }
+
+    /// Returns a cloned handle to the fan-out [`RpcSink`], if any primary or remote sink is active.
+    #[must_use]
+    pub fn sink(&self) -> Option<Arc<dyn RpcSink>> {
+        if self.broadcast_sink.has_any_sink() {
+            Some(Arc::clone(&self.broadcast_sink) as Arc<dyn RpcSink>)
+        } else {
+            None
         }
     }
 
-    /// Returns a cloned handle to the attached [`RpcSink`], if registered.
+    /// Returns the [`Notify`] handle used to wake the background `remote::host` loop.
     #[must_use]
-    pub fn sink(&self) -> Option<Arc<dyn RpcSink>> {
-        self.rpc_sink.read().ok().and_then(|g| g.clone())
+    pub fn remote_wake_notify(&self) -> &Arc<Notify> {
+        &self.remote_wake
     }
 
     /// Marks whether this bridge instance is serving Chrome Native Messaging.
@@ -219,10 +282,20 @@ impl RpcRouter {
 
     /// Parses and dispatches a raw JSON-RPC 2.0 message asynchronously.
     ///
-    /// - Notifications (messages with `method` and no `id`) return `None` per JSON-RPC 2.0.
-    /// - Incoming reverse-RPC responses (`result` or `error` with matching `id`, no `method`)
-    ///   resolve the pending `oneshot` in `BridgeState.pending_reverse_calls` and return `None`.
+    /// When Mobile Remote Cockpit is connected to a remote Desktop / VS Code host,
+    /// Work-mode requests (`session.*`, `workspace.*`, `approval.respond`, `ask.respond`)
+    /// are forwarded transparently over WebSocket to the paired host.
     pub async fn handle_json_str(&self, raw: &str) -> Option<String> {
+        self.dispatch_json_str(raw, true).await
+    }
+
+    /// Parses and dispatches a raw JSON-RPC 2.0 message strictly against the local
+    /// engine (never proxying back out via `remote::client`), used by `remote::host`.
+    pub async fn handle_local_json_str(&self, raw: &str) -> Option<String> {
+        self.dispatch_json_str(raw, false).await
+    }
+
+    async fn dispatch_json_str(&self, raw: &str, allow_remote_proxy: bool) -> Option<String> {
         let env: InboundRpcEnvelope = match serde_json::from_str(raw) {
             Ok(parsed) => parsed,
             Err(err) => {
@@ -275,12 +348,49 @@ impl RpcRouter {
             }
         };
 
+        if allow_remote_proxy
+            && self
+                .state
+                .remote_client
+                .should_proxy_to_remote(&method, &env.params)
+                .await
+        {
+            return Some(
+                match self
+                    .state
+                    .remote_client
+                    .forward_rpc(&self.state.config, &self.state.auth, self.state.sink(), raw)
+                    .await
+                {
+                    Ok(reply) => reply,
+                    Err(err) => RpcResponse::err(id, err).to_json_string(),
+                },
+            );
+        }
+
         let response = match handlers::dispatch_method(&self.state, &method, env.params).await {
             Ok(result) => RpcResponse::ok(id, result),
             Err(error) => RpcResponse::err(id, error),
         };
         Some(response.to_json_string())
     }
+}
+
+/// Spawns a periodic background Drive `appDataFolder` sync loop (every 5 minutes when signed in).
+#[must_use]
+pub fn spawn_periodic_drive_sync(state: Arc<BridgeState>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        // Initial boot sync after brief delay so startup remains instant.
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let _ = state.drive_sync.sync_if_enabled().await;
+
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            let _ = state.drive_sync.sync_if_enabled().await;
+        }
+    })
 }
 
 /// Converts an `OperonError` into a string message when initializing bridge state.

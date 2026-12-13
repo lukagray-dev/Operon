@@ -576,7 +576,14 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
 
       case "sync.now":
         emitStorageChanged(["~/.operon/index.json"], ["index"]);
-        return okReply(id, { ok: true, synced_at: new Date().toISOString() });
+        return okReply(id, {
+          ok: true,
+          synced_at: new Date().toISOString(),
+          uploaded: 1,
+          downloaded: 0,
+          conflicts: 0,
+          deleted: 0,
+        });
 
       case "remote.devices":
         return okReply(id, {
@@ -587,6 +594,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
                     device_id: "dev_desktop_01",
                     name: "Workstation",
                     host: "desktop",
+                    workspace_dir: "D:\\Operon",
                     online: true,
                   },
                 ]
@@ -594,13 +602,34 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         });
 
       case "remote.status":
-        return okReply(id, { connected: connectedRemoteId !== null, device_id: connectedRemoteId });
+        return okReply(id, {
+          connected: connectedRemoteId !== null,
+          device_id: connectedRemoteId,
+          device:
+            connectedRemoteId === "dev_desktop_01"
+              ? {
+                  device_id: "dev_desktop_01",
+                  name: "Workstation",
+                  host: "desktop",
+                  workspace_dir: "D:\\Operon",
+                  online: true,
+                }
+              : null,
+          relay_configured: true,
+        });
 
       case "remote.connect": {
         const deviceId = typeof params.device_id === "string" ? params.device_id.trim() : "";
         if (!deviceId) return errReply(id, -32602, "Invalid device_id for remote.connect");
         connectedRemoteId = deviceId;
-        return okReply(id, { connected: true, device_id: connectedRemoteId });
+        const device = {
+          device_id: deviceId,
+          name: "Workstation",
+          host: "desktop" as const,
+          workspace_dir: "D:\\Operon",
+          online: true,
+        };
+        return okReply(id, { connected: true, device_id: connectedRemoteId, device });
       }
 
       case "remote.disconnect":

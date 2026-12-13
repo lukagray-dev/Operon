@@ -8,6 +8,7 @@
  */
 
 import { extractWorkspaceFolderName } from "../../left-sidebar/state.js";
+import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import type { AppStateSnapshot } from "../../shared/state.js";
 import type { ReasoningEffort, SessionSummary } from "../../shared/types.js";
 import type {
@@ -220,6 +221,7 @@ export function buildInputDisplayModel(
   const isStreaming =
     snapshot.activeStreamingSessionId !== null &&
     snapshot.activeStreamingSessionId === snapshot.activeSessionId;
+  const remoteBlocked = isMobileRemoteDisconnected(snapshot);
 
   const hasDraftContent = local.draftText.trim().length > 0 || local.attachments.length > 0;
   const showReasoningLabel = hasSelectedModel && selectedModel.reasoning !== "off";
@@ -232,8 +234,9 @@ export function buildInputDisplayModel(
     showProjectBranchBar,
     projectName: resolvedWorkspaceDir ? extractWorkspaceFolderName(resolvedWorkspaceDir) : "",
     branchName: snapshot.activeBranchName?.trim() || "main",
-    placeholderText:
-      snapshot.activeMode === "research"
+    placeholderText: remoteBlocked
+      ? "Connect to a Desktop or VS Code host above..."
+      : snapshot.activeMode === "research"
         ? "Ask anything to research..."
         : "Ask anything, @ to mention, / for actions",
     autoApproveEnabled: snapshot.autoApprove,
@@ -257,7 +260,7 @@ export function buildInputDisplayModel(
     showReasoningLabel,
     isVoiceListening: local.isVoiceListening,
     isStreaming,
-    canSubmit: isStreaming || (hasDraftContent && hasSelectedModel),
+    canSubmit: !remoteBlocked && (isStreaming || (hasDraftContent && hasSelectedModel)),
     hasAttachments: local.attachments.length > 0,
   };
 }
