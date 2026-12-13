@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::context::types::{ContentBlock, MessageUsage};
 use crate::events::SessionEvent;
+use crate::tools::shared::parse_tool_arguments_json;
 
 use super::NormalizedStreamDelta;
 
@@ -190,11 +191,7 @@ impl StreamAssembler {
             if tc.name.is_empty() {
                 continue;
             }
-            let input: Value = if tc.args_json.trim().is_empty() {
-                serde_json::json!({})
-            } else {
-                serde_json::from_str(&tc.args_json).unwrap_or_else(|_| serde_json::json!({}))
-            };
+            let input: Value = parse_tool_arguments_json(&tc.args_json);
             blocks.push(ContentBlock::ToolUse {
                 id: if tc.id.is_empty() {
                     format!("call_{}", ulid::Ulid::new())
@@ -254,6 +251,32 @@ mod tests {
                 );
             }
             other => panic!("expected thinking block, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn preserves_malformed_tool_args_diagnostic_instead_of_silently_replacing_with_empty_object() {
+        let mut asm = StreamAssembler::new();
+        asm.push_delta(NormalizedStreamDelta::ToolCallStart {
+            index: 0,
+            call_id: "call_bad".into(),
+            name: "edit_file".into(),
+        });
+        asm.push_delta(NormalizedStreamDelta::ToolCallArgsDelta {
+            index: 0,
+            args_delta: "{\"operations\": [{\"path\": \"a.rs\",}]}" .into(),
+        });
+
+        let (blocks, _) = asm.into_content_blocks();
+        assert_eq!(blocks.len(), 1);
+        match &blocks[0] {
+            ContentBlock::ToolUse { input, .. } => {
+                assert!(
+                    crate::tools::shared::check_malformed_tool_args("edit_file", input).is_some(),
+                    "malformed args should preserve diagnostic error banner"
+                );
+            }
+            other => panic!("expected tool use block, got {other:?}"),
         }
     }
 }

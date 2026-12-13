@@ -307,3 +307,20 @@ export function computeInputPopoverCoordinates(
   }
   return { left, top: Math.round(aboveTop), placement: "top" };
 }
+
+/**
+ * Updates `local.contextWindowLimit` whenever the user switches the active model in the
+ * footer (even mid-session when `usedInputTokens > 0`), so the footer ring and tooltip
+ * immediately reflect the newly selected model's token capacity before the next turn runs.
+ */
+export function applySelectedModelContextLimit(
+  local: Pick<InputLocalState, "contextWindowLimit">,
+  nextContextWindowLimit: number,
+): number {
+  const safeLimit =
+    Number.isFinite(nextContextWindowLimit) && nextContextWindowLimit > 0
+      ? Math.round(nextContextWindowLimit)
+      : 0;
+  local.contextWindowLimit = safeLimit;
+  return safeLimit;
+}

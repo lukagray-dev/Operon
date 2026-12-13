@@ -372,6 +372,7 @@ export interface SessionSendParams {
   model?: string;
   reasoning_effort?: ReasoningEffort;
   auto_approve?: boolean;
+  plan_mode?: boolean;
 }
 
 /** Result returned by `session.send`. */

@@ -139,19 +139,51 @@ pub fn build_openai_messages(
             }
 
             MessageRole::Tool => {
+                let mut media_parts: Vec<Value> = Vec::new();
                 for block in &msg.content {
-                    if let ContentBlock::ToolResult {
-                        tool_use_id,
-                        content,
-                        ..
-                    } = block
-                    {
-                        out.push(json!({
-                            "role": "tool",
-                            "tool_call_id": tool_use_id,
-                            "content": content,
-                        }));
+                    match block {
+                        ContentBlock::ToolResult {
+                            tool_use_id,
+                            content,
+                            ..
+                        } => {
+                            out.push(json!({
+                                "role": "tool",
+                                "tool_call_id": tool_use_id,
+                                "content": content,
+                            }));
+                        }
+                        ContentBlock::MediaRef {
+                            media_id,
+                            mime_type,
+                            filename,
+                            ..
+                        } => {
+                            if supports_vision
+                                && mime_type.starts_with("image/")
+                                && let Some(b64) = media_base64.get(media_id)
+                            {
+                                media_parts.push(json!({
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": format!("data:{mime_type};base64,{b64}")
+                                    }
+                                }));
+                            } else {
+                                media_parts.push(json!({
+                                    "type": "text",
+                                    "text": format!("[Loaded media: {filename} ({mime_type})]"),
+                                }));
+                            }
+                        }
+                        _ => {}
                     }
+                }
+                if !media_parts.is_empty() {
+                    out.push(json!({
+                        "role": "user",
+                        "content": media_parts,
+                    }));
                 }
             }
         }

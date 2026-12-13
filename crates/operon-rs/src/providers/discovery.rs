@@ -26,12 +26,24 @@ use super::model::{
 };
 use super::provider::{Provider, WireFamily};
 
-/// Reusable HTTP client wrapper for provider `/models` discovery and metadata resolution.
+/// Reusable HTTP client wrapper for provider `/models` discovery, metadata resolution,
+/// and long-lived SSE streaming turns.
+///
+/// Separates short-timeout metadata/search HTTP calls (`20s` total request cap) from
+/// SSE chat streaming calls (no total wall-clock cap; relies on connect + idle timeouts),
+/// plus an HTTP/1.1 fallback client for providers/proxies that drop HTTP/2 streams.
 ///
 /// Keeps `reqwest` encapsulated inside `operon-rs` so `operon-bridge` holds zero
 /// direct HTTP client dependencies.
 #[derive(Debug, Clone)]
-pub struct ProviderHttpClient(reqwest::Client);
+pub struct ProviderHttpClient {
+    /// Short-lived metadata, `/models`, and web-tool requests (`20s` total request cap).
+    metadata_client: reqwest::Client,
+    /// Long-lived SSE chat streaming client (no total request timeout).
+    streaming_client: reqwest::Client,
+    /// HTTP/1.1-only SSE fallback client used when an HTTP/2 stream resets before output.
+    streaming_http1_client: reqwest::Client,
+}
 
 impl Default for ProviderHttpClient {
     fn default() -> Self {
@@ -44,7 +56,6 @@ impl Default for ProviderHttpClient {
 /// On Android, `reqwest`'s default `rustls-platform-verifier` backend panics unless an
 /// external Kotlin/JNI verifier hook is initialized, so we supply `webpki-roots`
 /// directly via `tls_backend_preconfigured`.
-#[must_use]
 pub(crate) fn reqwest_client_builder() -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
 
@@ -67,25 +78,60 @@ pub(crate) fn reqwest_client_builder() -> reqwest::ClientBuilder {
 }
 
 impl ProviderHttpClient {
-    /// Creates a pooled rustls HTTP client configured with a standard timeout.
+    /// Creates pooled rustls HTTP clients for short metadata requests and long SSE streams.
     #[must_use]
     pub fn new() -> Self {
-        let client = reqwest_client_builder()
+        let metadata_client = reqwest_client_builder()
+            .connect_timeout(std::time::Duration::from_secs(15))
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
-        Self(client)
+
+        // SSE streaming turns can legitimately take minutes (long reasoning + tool payloads);
+        // never impose a short total-request `.timeout()` on the stream body.
+        let streaming_client = reqwest_client_builder()
+            .connect_timeout(std::time::Duration::from_secs(20))
+            .tcp_keepalive(std::time::Duration::from_secs(30))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+
+        // Dedicated HTTP/1.1 fallback client for CDNs/proxies that send HTTP/2 RST_STREAM
+        // or malformed chunk/compression frames mid-SSE.
+        let streaming_http1_client = reqwest_client_builder()
+            .http1_only()
+            .connect_timeout(std::time::Duration::from_secs(20))
+            .tcp_keepalive(std::time::Duration::from_secs(30))
+            .build()
+            .unwrap_or_else(|_| streaming_client.clone());
+
+        Self {
+            metadata_client,
+            streaming_client,
+            streaming_http1_client,
+        }
     }
 
-    /// Returns a reference to the underlying pooled `reqwest::Client`.
+    /// Returns a reference to the pooled `reqwest::Client` for short metadata / web calls.
     #[must_use]
     pub fn client(&self) -> &reqwest::Client {
-        &self.0
+        &self.metadata_client
+    }
+
+    /// Returns the pooled `reqwest::Client` configured for long-lived SSE streaming turns.
+    #[must_use]
+    pub fn streaming_client(&self) -> &reqwest::Client {
+        &self.streaming_client
+    }
+
+    /// Returns the HTTP/1.1-only SSE fallback `reqwest::Client`.
+    #[must_use]
+    pub fn streaming_http1_client(&self) -> &reqwest::Client {
+        &self.streaming_http1_client
     }
 
     /// Discovers live models for `creds` via `discover_models`.
     pub async fn discover_models(&self, creds: &ApiCredentials) -> Result<Vec<ModelCatalogEntry>> {
-        discover_models(&self.0, creds).await
+        discover_models(&self.metadata_client, creds).await
     }
 
     /// Fetches live metadata for a single selected `model_id` (falling back to
@@ -95,7 +141,7 @@ impl ProviderHttpClient {
         creds: &ApiCredentials,
         model_id: &str,
     ) -> Result<ModelConfig> {
-        fetch_model_metadata(&self.0, creds, model_id).await
+        fetch_model_metadata(&self.metadata_client, creds, model_id).await
     }
 }
 

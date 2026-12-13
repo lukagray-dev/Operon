@@ -360,9 +360,39 @@ mod tests {
         tokio::spawn(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
                 tokio::spawn(async move {
+                    let mut raw = Vec::new();
                     let mut buf = [0_u8; 4096];
-                    let n = sock.read(&mut buf).await.unwrap_or(0);
-                    let req_head = String::from_utf8_lossy(&buf[..n]);
+                    let mut header_end = None;
+                    let mut content_len = 0_usize;
+
+                    loop {
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            let hend = pos + 4;
+                            header_end = Some(hend);
+                            let head_str = String::from_utf8_lossy(&raw[..hend]);
+                            for line in head_str.lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_len
+                        {
+                            break;
+                        }
+                    }
+
+                    let req_head = String::from_utf8_lossy(&raw);
                     if req_head.starts_with("GET ") {
                         let _ = sock
                             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
@@ -773,5 +803,247 @@ mod tests {
         .unwrap();
         let msgs = get_resp["result"]["session"]["messages"].as_array().unwrap();
         assert_eq!(msgs.len(), 5); // ts + user + asst(ask) + tool(answer) + asst(final)
+    }
+
+    #[tokio::test]
+    async fn router_drives_work_session_oob_and_approval_respond() {
+        use crate::transport::LineSink;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let tmp = TempRoot::new("work-approval");
+        let ext_dir = tmp.0.join("ext_proj");
+        fs::create_dir_all(&ext_dir).unwrap();
+        fs::write(ext_dir.join("hello.txt"), "hello world\n").unwrap();
+
+        let router = RpcRouter::with_paths(OperonPaths::from_root(tmp.0.join("dot-operon")))
+            .expect("router");
+        let (writer, mut reader) = tokio::io::duplex(64 * 1024);
+        let sink: Arc<dyn RpcSink> = Arc::new(LineSink::new(writer));
+        router.set_sink(sink);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let turn_seq = Arc::new(AtomicUsize::new(0));
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let seq = Arc::clone(&turn_seq);
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut buf = [0_u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0_usize;
+
+                    loop {
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            let hend = pos + 4;
+                            header_end = Some(hend);
+                            let head_str = String::from_utf8_lossy(&raw[..hend]);
+                            for line in head_str.lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_len
+                        {
+                            break;
+                        }
+                    }
+
+                    let req_head = String::from_utf8_lossy(&raw);
+                    if req_head.starts_with("GET ") {
+                        let _ = sock
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                            .await;
+                        return;
+                    }
+                    let idx = seq.fetch_add(1, Ordering::SeqCst);
+                    let body = if idx == 0 {
+                        concat!(
+                            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_rf_bridge\",\"type\":\"function\",\"function\":{\"name\":\"read_files\",\"arguments\":\"{\\\"paths\\\":[\\\"hello.txt\\\"]}\"}}]}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        )
+                    } else {
+                        concat!(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"Read hello.txt cleanly.\"}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        )
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let settings: Value = serde_json::from_str(
+            &router
+                .handle_json_str(r#"{"jsonrpc":"2.0","id":1,"method":"settings.get","params":{}}"#)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let mut profile = settings["result"]["profile_redacted"].clone();
+        profile["providers"]["openai"]["api_key"] = serde_json::json!("sk-work-bridge");
+        profile["providers"]["openai"]["base_url"] = serde_json::json!(format!("http://{addr}/v1"));
+        profile["providers"]["openai"]["enabled"] = serde_json::json!(true);
+        profile["defaults"]["work_provider"] = serde_json::json!("openai");
+        profile["defaults"]["work_model"] = serde_json::json!("gpt-4o");
+
+        let _ = router
+            .handle_json_str(
+                &serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "settings.save_profile",
+                    "params": { "profile": profile }
+                })
+                .to_string(),
+            )
+            .await
+            .unwrap();
+
+        let create_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "session.create",
+                        "params": {
+                            "mode": "work",
+                            "host": "desktop",
+                            "workspace_dir": ext_dir.to_string_lossy()
+                        }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let session_id = create_resp["result"]["session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(session_id.starts_with("wrk_"));
+
+        let send_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 4,
+                        "method": "session.send",
+                        "params": {
+                            "session_id": session_id,
+                            "text": "Read hello.txt",
+                            "provider": "openai",
+                            "model": "gpt-4o",
+                            "auto_approve": false
+                        }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(send_resp["result"]["accepted"], true);
+
+        let mut line_buf = String::new();
+        let mut tmp_chunk = [0_u8; 4096];
+        let mut handled_oob = false;
+        let mut handled_ask_perm = false;
+        let mut saw_done = false;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+
+        while !saw_done {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            assert!(!remaining.is_zero(), "timed out waiting for approval/Done");
+            let n = tokio::time::timeout(remaining, reader.read(&mut tmp_chunk))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(n > 0);
+            line_buf.push_str(&String::from_utf8_lossy(&tmp_chunk[..n]));
+
+            while let Some(pos) = line_buf.find('\n') {
+                let line = line_buf[..pos].trim().to_string();
+                line_buf.drain(..=pos);
+                if line.is_empty() {
+                    continue;
+                }
+                let notif: Value = serde_json::from_str(&line).unwrap();
+                let ev = &notif["params"]["event"];
+                if ev["type"] == "OutOfBoundsDirPrompt" && !handled_oob {
+                    handled_oob = true;
+                    let req_id = ev["request_id"].as_str().unwrap().to_string();
+                    let reply: Value = serde_json::from_str(
+                        &router
+                            .handle_json_str(
+                                &serde_json::json!({
+                                    "jsonrpc": "2.0",
+                                    "id": 5,
+                                    "method": "approval.respond",
+                                    "params": {
+                                        "session_id": session_id,
+                                        "request_id": req_id,
+                                        "decision": "allow_and_add"
+                                    }
+                                })
+                                .to_string(),
+                            )
+                            .await
+                            .unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(reply["result"]["ok"], true);
+                } else if ev["type"] == "ApprovalRequired" && !handled_ask_perm {
+                    handled_ask_perm = true;
+                    let req_id = ev["request_id"].as_str().unwrap().to_string();
+                    let reply: Value = serde_json::from_str(
+                        &router
+                            .handle_json_str(
+                                &serde_json::json!({
+                                    "jsonrpc": "2.0",
+                                    "id": 6,
+                                    "method": "approval.respond",
+                                    "params": {
+                                        "session_id": session_id,
+                                        "request_id": req_id,
+                                        "decision": "allow"
+                                    }
+                                })
+                                .to_string(),
+                            )
+                            .await
+                            .unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(reply["result"]["ok"], true);
+                } else if ev["type"] == "Done" {
+                    saw_done = true;
+                }
+            }
+        }
+
+        assert!(handled_oob);
+        assert!(handled_ask_perm);
     }
 }

@@ -52,8 +52,10 @@ pub struct TurnRequest {
     pub model: Option<String>,
     /// Requested reasoning effort.
     pub reasoning_effort: Option<ReasoningEffort>,
-    /// Whether auto-approve is enabled (stored for Phases 4–5 tool policy).
+    /// Whether auto-approve is enabled for Step 4 `"ask"` tools.
     pub auto_approve: Option<bool>,
+    /// Optional explicit Plan mode toggle (in addition to leading `/plan` prompt command).
+    pub plan_mode: Option<bool>,
 }
 
 /// Stateless runner facade spawning isolated async session turn tasks.
@@ -134,8 +136,43 @@ mod tests {
             while let Ok((mut sock, _)) = listener.accept().await {
                 let chunks_owned = chunks.clone();
                 tokio::spawn(async move {
+                    let mut raw = Vec::new();
                     let mut buf = [0_u8; 4096];
-                    let _ = sock.read(&mut buf).await;
+                    let mut header_end = None;
+                    let mut content_len = 0_usize;
+                    loop {
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            let hend = pos + 4;
+                            header_end = Some(hend);
+                            let head_str = String::from_utf8_lossy(&raw[..hend]);
+                            for line in head_str.lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_len
+                        {
+                            break;
+                        }
+                    }
+                    let req_head = String::from_utf8_lossy(&raw);
+                    if req_head.starts_with("GET ") {
+                        let _ = sock
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                            .await;
+                        return;
+                    }
                     let body = chunks_owned.join("");
                     let resp = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -191,6 +228,7 @@ mod tests {
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Medium),
             auto_approve: Some(false),
+            plan_mode: None,
         });
 
         let mut events = Vec::new();
@@ -262,6 +300,7 @@ mod tests {
             model: Some("gpt-4o".into()),
             reasoning_effort: None,
             auto_approve: None,
+            plan_mode: None,
         });
 
         // Wait until the stream opens (`WorkSpanTick`), then cancel immediately.
@@ -359,6 +398,7 @@ mod tests {
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Off),
             auto_approve: Some(false),
+            plan_mode: None,
         });
 
         let mut events = Vec::new();
@@ -394,12 +434,8 @@ mod tests {
         let counter = std::sync::Arc::new(AtomicUsize::new(0));
         tokio::spawn(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
-                let idx = counter.fetch_add(1, Ordering::SeqCst);
-                let body = responses
-                    .get(idx)
-                    .copied()
-                    .or_else(|| responses.last().copied())
-                    .unwrap_or("data: [DONE]\n\n");
+                let responses_ref = responses.clone();
+                let counter_ref = std::sync::Arc::clone(&counter);
                 tokio::spawn(async move {
                     let mut raw = Vec::new();
                     let mut tmp = [0_u8; 4096];
@@ -431,6 +467,19 @@ mod tests {
                             break;
                         }
                     }
+                    let req_head = String::from_utf8_lossy(&raw);
+                    if req_head.starts_with("GET ") {
+                        let _ = sock
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                            .await;
+                        return;
+                    }
+                    let idx = counter_ref.fetch_add(1, Ordering::SeqCst);
+                    let body = responses_ref
+                        .get(idx)
+                        .copied()
+                        .or_else(|| responses_ref.last().copied())
+                        .unwrap_or("data: [DONE]\n\n");
                     let resp = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                         body.len(),
@@ -520,6 +569,7 @@ mod tests {
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Medium),
             auto_approve: Some(false),
+            plan_mode: None,
         });
 
         let mut events = Vec::new();
@@ -564,5 +614,180 @@ mod tests {
             }
             other => panic!("expected final text block, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn work_turn_runs_oob_prompt_edit_plan_todos_and_subagent() {
+        let env = TempRunnerEnv::new("work-phase5");
+        let ext_ws = env.dir.join("external_project");
+        fs::create_dir_all(&ext_ws).unwrap();
+        fs::write(ext_ws.join("app.rs"), "fn port() -> u16 { 3000 }\n").unwrap();
+
+        // Sequence of mock SSE responses:
+        // 1) Parent: read_files on external file (triggers OutOfBoundsDirPrompt + ApprovalRequired)
+        // 2) Parent: edit_file + create_plan + todo_create
+        // 3) Parent: subagent call
+        // 4) Subagent child: todo_list -> 5) Subagent child final reply
+        // 6) Parent final reply
+        let base_url = spawn_sequential_mock_sse_server(vec![
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_read\",\"type\":\"function\",\"function\":{\"name\":\"read_files\",\"arguments\":\"{\\\"paths\\\":[\\\"app.rs\\\"]}\"}}]}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":200,\"completion_tokens\":20}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_edit\",\"type\":\"function\",\"function\":{\"name\":\"edit_file\",\"arguments\":\"{\\\"operations\\\":[{\\\"path\\\":\\\"app.rs\\\",\\\"edits\\\":[{\\\"old_string\\\":\\\"fn port() -> u16 { 3000 }\\\",\\\"new_string\\\":\\\"fn port() -> u16 { 8080 }\\\"}]}]}\"}},{\"index\":1,\"id\":\"call_plan\",\"type\":\"function\",\"function\":{\"name\":\"create_plan\",\"arguments\":\"{\\\"title\\\":\\\"Port Update\\\",\\\"content\\\":\\\"# Plan\\\\n- Update port to 8080\\\"}\"}},{\"index\":2,\"id\":\"call_todo\",\"type\":\"function\",\"function\":{\"name\":\"todo_create\",\"arguments\":\"{\\\"items\\\":[\\\"Change port to 8080\\\"]}\"}}]}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":350,\"completion_tokens\":30}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_sub\",\"type\":\"function\",\"function\":{\"name\":\"subagent\",\"arguments\":\"{\\\"title\\\":\\\"Check todos\\\",\\\"task\\\":\\\"List todos and summarize.\\\"}\"}}]}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":420,\"completion_tokens\":25}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_sub_todo\",\"type\":\"function\",\"function\":{\"name\":\"todo_list\",\"arguments\":\"{}\"}}]}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":10}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Subagent verified empty child todos.\"}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":12}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+            concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Port updated to 8080 and plan created.\"}}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":500,\"completion_tokens\":20}}\n\n",
+                "data: [DONE]\n\n"
+            ),
+        ])
+        .await;
+
+        let mut profile = env.store.config().load_profile_raw().await.unwrap();
+        let entry = profile.providers.get_mut("openai").unwrap();
+        entry.api_key = SecretString::new("sk-work-test");
+        entry.base_url = base_url;
+        entry.enabled = true;
+        profile.defaults.work_provider = "openai".into();
+        profile.defaults.work_model = "gpt-4o".into();
+        env.store.config().save_profile(profile).await.unwrap();
+
+        // Set fs_tools = allow_all after allowlisting so second step doesn't need extra prompts,
+        // while keeping read_files as ask initially via default ask_all on first OOB check.
+        let mut perms = env.store.config().load_permissions().await.unwrap();
+        perms.fs_tools.mode = crate::config::schema::PermissionGroupMode::Custom;
+        perms
+            .fs_tools
+            .tools
+            .insert("read_files".into(), crate::config::schema::PermissionPolicyDecision::Ask);
+        perms
+            .fs_tools
+            .tools
+            .insert("edit_file".into(), crate::config::schema::PermissionPolicyDecision::Allow);
+        perms
+            .global_tools
+            .tools
+            .insert("subagent".into(), crate::config::schema::PermissionPolicyDecision::Allow);
+        perms.global_tools.mode = crate::config::schema::PermissionGroupMode::Custom;
+        env.store.config().save_permissions(perms).await.unwrap();
+
+        let created = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Work,
+                host: Some(HostKind::Desktop),
+                workspace_dir: Some(ext_ws.to_string_lossy().into_owned()),
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+
+        let runner = SessionRunner::new(env.store.clone(), ProviderHttpClient::new());
+        let (mut ev_rx, cmd_tx, handle) = runner.spawn_turn(TurnRequest {
+            session_id: created.id.clone(),
+            text: "/plan Update port to 8080".into(),
+            attachments: vec![],
+            provider: Some("openai".into()),
+            model: Some("gpt-4o".into()),
+            reasoning_effort: Some(ReasoningEffort::Medium),
+            auto_approve: Some(false),
+            plan_mode: None,
+        });
+
+        let mut saw_oob = false;
+        let mut saw_ask_approval = false;
+        let mut spawned_sub_id: Option<String> = None;
+        let mut saw_sub_completed = false;
+        let mut saw_done = false;
+
+        while let Some(ev) = ev_rx.recv().await {
+            match &ev {
+                SessionEvent::OutOfBoundsDirPrompt { request_id, .. } => {
+                    saw_oob = true;
+                    cmd_tx
+                        .send(SessionCommand::AllowAndAddDirectory {
+                            request_id: request_id.clone(),
+                        })
+                        .await
+                        .unwrap();
+                }
+                SessionEvent::ApprovalRequired { request_id, tool, .. } => {
+                    assert_eq!(tool, "read_files");
+                    saw_ask_approval = true;
+                    cmd_tx
+                        .send(SessionCommand::Approve {
+                            request_id: request_id.clone(),
+                        })
+                        .await
+                        .unwrap();
+                }
+                SessionEvent::SubagentSpawned {
+                    subagent_session_id,
+                    ..
+                } => {
+                    spawned_sub_id = Some(subagent_session_id.clone());
+                }
+                SessionEvent::SubagentCompleted { .. } => {
+                    saw_sub_completed = true;
+                }
+                SessionEvent::Done => {
+                    saw_done = true;
+                }
+                _ => {}
+            }
+        }
+        handle.await.unwrap();
+
+        assert!(saw_oob);
+        assert!(saw_ask_approval);
+        assert!(saw_sub_completed);
+        assert!(saw_done);
+
+        // File was edited, plan file exists, and permissions.json persisted the external folder.
+        assert_eq!(
+            fs::read_to_string(ext_ws.join("app.rs")).unwrap(),
+            "fn port() -> u16 { 8080 }\n"
+        );
+        assert!(ext_ws.join(".operon").join("port-update.md").is_file());
+
+        let updated_perms = env.store.config().load_permissions().await.unwrap();
+        let canon_ext = fs::canonicalize(&ext_ws).unwrap();
+        assert!(
+            updated_perms
+                .allowed_directories
+                .iter()
+                .any(|d| d == &canon_ext.to_string_lossy())
+        );
+
+        let parent_bundle = env.store.load_bundle(&created.id).await.unwrap();
+        assert_eq!(parent_bundle.todos.as_ref().map(|t| t.len()), Some(1));
+
+        // Subagent bundle was saved on disk with `subagent` stripped from its `loaded_tools`.
+        let sub_id = spawned_sub_id.expect("subagent session id");
+        let sub_bundle = env.store.load_bundle(&sub_id).await.unwrap();
+        assert_eq!(sub_bundle.parent_session_id.as_deref(), Some(created.id.as_str()));
+        let sub_tools = &sub_bundle.initial_snapshot.unwrap().loaded_tools;
+        assert!(!sub_tools.iter().any(|t| t.name == "subagent"));
     }
 }

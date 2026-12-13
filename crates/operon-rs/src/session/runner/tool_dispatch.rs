@@ -1,46 +1,89 @@
-//! Bridges `SessionRunner` tool calls to `tools::dispatcher`, `session::runner::citations`,
-//! and interactive `ask_question` turn suspension.
-//!
-//! What this file does:
-//! - Executes `ToolUse` blocks produced by an assistant response.
-//! - Handles `ask_question` suspension (`SessionEvent::AskQuestion` -> `SessionCommand::AskResponse`).
-//! - Registers `web_search` and `web_fetch` URLs into `bundle.sources` when running in
-//!   `SessionMode::Research` so citations `[1]`, `[2]`, ... stay consistent across turns.
-//! - Emits `SessionEvent::ToolCallResult` and constructs `ContentBlock::ToolResult` blocks.
+//! Bridges `SessionRunner` tool calls to `PermissionEvaluator`, `ToolDispatcher`,
+//! `session::runner::citations`, `session::runner::subagent`, and interactive
+//! `ask_question` / `approval.respond` turn suspension.
 
+use std::path::Path;
 use std::time::Instant;
 
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::config::schema::SessionMode;
-use crate::context::types::{ContentBlock, SessionBundle};
+use crate::config::schema::{PermissionPolicyDecision, SessionMode};
+use crate::context::types::{
+    ContentBlock, PermissionRecord, ReasoningEffort, SessionBundle,
+};
 use crate::events::{SessionCommand, SessionEvent};
-use crate::tools::dispatcher::{ToolDispatcher, format_tool_error};
-use crate::tools::session_tools::ask_question;
+use crate::policy::{
+    PolicyEvaluation, evaluate_step_3_and_4, evaluate_tool_call, format_policy_denied,
+    format_user_declined, persist_allowed_root,
+};
+use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient};
+use crate::session::store::SessionStore;
+use crate::tools::dispatcher::{ToolDispatchContext, ToolDispatcher, format_tool_error};
+use crate::tools::session_tools::{ask_question, subagent};
+use crate::tools::shared::check_malformed_tool_args;
 use crate::tools::web::{web_fetch, web_search};
 
 use super::citations;
-use super::commands::{AskWaitOutcome, poll_cancelled, wait_for_ask_response};
+use super::commands::{
+    ApprovalWaitOutcome, AskWaitOutcome, poll_cancelled, wait_for_approval_response,
+    wait_for_ask_response,
+};
+use super::subagent::{SubagentRunOutcome, SubagentRunParams, run_subagent_turn};
+
+/// Runtime context shared across all tool calls in a single assistant turn batch.
+pub struct ToolBatchContext<'a> {
+    /// Persistence store (`ConfigStore`, `OperonPaths`, locks).
+    pub store: &'a SessionStore,
+    /// Shared HTTP client.
+    pub http: &'a ProviderHttpClient,
+    /// Active session directory (`<session-id>/`).
+    pub session_dir: &'a Path,
+    /// Index of the persisted `Assistant(ToolUse)` message in `bundle.messages`.
+    pub asst_msg_idx: usize,
+    /// Active provider for the turn.
+    pub provider: Provider,
+    /// Active model ID.
+    pub model_id: &'a str,
+    /// Active credentials.
+    pub creds: &'a ApiCredentials,
+    /// Active model capabilities.
+    pub model_cfg: &'a ModelConfig,
+    /// Reasoning effort inherited by child subagents.
+    pub reasoning_effort: ReasoningEffort,
+    /// Whether `auto_approve` is enabled for Step 4 `"ask"` prompts.
+    pub auto_approve: bool,
+    /// Whether `/plan` mode (`create_plan`) is active for this turn.
+    pub plan_mode: bool,
+    /// Present (`Some(sub_<ULID>)`) when running inside a child subagent turn.
+    pub subagent_id: Option<&'a str>,
+}
+
+/// Completed outputs produced by a batch of `ToolUse` blocks.
+#[derive(Debug, Clone)]
+pub struct ToolBatchCompleted {
+    /// `ContentBlock::ToolResult` entries matching each `ToolUse`.
+    pub tool_results: Vec<ContentBlock>,
+    /// Any `ContentBlock::MediaRef` attachments produced by `view_media`.
+    pub media_refs: Vec<ContentBlock>,
+}
 
 /// Result of executing all `ToolUse` blocks for one assistant turn.
 #[derive(Debug, Clone)]
 pub enum ToolBatchOutcome {
-    /// All tool calls completed (including any `ask_question` answers) with results ready.
-    Completed(Vec<ContentBlock>),
+    /// All tool calls completed (including any interactive pauses) with results ready.
+    Completed(ToolBatchCompleted),
     /// User cancelled the session turn during or between tool executions.
     Cancelled,
 }
 
-/// Executes `tool_uses` sequentially, emitting streaming `SessionEvent`s and updating
-/// `bundle.sources` in Research mode.
-///
-/// `before_suspend` is invoked right before suspending on `ask_question` so `loop_impl`
-/// can pause/stop the active `WorkSpan` ticker while awaiting user input.
+/// Executes `tool_uses` sequentially, running the 5-step `PermissionEvaluator` gate in
+/// Work mode, emitting streaming `SessionEvent`s, and updating `bundle.sources` / `bundle.todos`.
 pub async fn execute_tool_batch<F>(
-    dispatcher: &ToolDispatcher,
+    dispatcher: &mut ToolDispatcher,
     bundle: &mut SessionBundle,
     tool_uses: &[(String, String, Value)],
+    ctx: ToolBatchContext<'_>,
     event_tx: &mpsc::Sender<SessionEvent>,
     cmd_rx: &mut mpsc::Receiver<SessionCommand>,
     mut before_suspend: F,
@@ -48,11 +91,38 @@ pub async fn execute_tool_batch<F>(
 where
     F: FnMut(&mut SessionBundle),
 {
+    let asst_msg_idx = ctx.asst_msg_idx;
     let mut results = Vec::with_capacity(tool_uses.len());
+    let mut media_refs = Vec::new();
+    let emit_parent_tool_events = ctx.subagent_id.is_none();
 
     for (call_id, name, input) in tool_uses {
         if poll_cancelled(cmd_rx) {
             return ToolBatchOutcome::Cancelled;
+        }
+
+        if let Some(banner) = check_malformed_tool_args(name, input) {
+            if emit_parent_tool_events {
+                let _ = event_tx
+                    .send(SessionEvent::ToolCallResult {
+                        call_id: call_id.clone(),
+                        name: name.clone(),
+                        is_error: true,
+                        content: banner.clone(),
+                        duration_ms: Some(0),
+                        assigned_source_indices: None,
+                    })
+                    .await;
+            }
+            results.push(ContentBlock::ToolResult {
+                tool_use_id: call_id.clone(),
+                name: name.clone(),
+                content: banner,
+                is_error: true,
+                duration_ms: Some(0),
+                assigned_source_indices: None,
+            });
+            continue;
         }
 
         if name == "ask_question" {
@@ -75,7 +145,7 @@ where
                             request_id: call_id.clone(),
                             question: args.question.clone(),
                             options: args.options.clone(),
-                            subagent_session_id: None,
+                            subagent_session_id: ctx.subagent_id.map(str::to_string),
                         })
                         .await;
 
@@ -99,18 +169,170 @@ where
             continue;
         }
 
-        let outcome = execute_single_non_interactive(dispatcher, bundle, name, input).await;
-
-        let _ = event_tx
-            .send(SessionEvent::ToolCallResult {
-                call_id: call_id.clone(),
+        // Prevent nested subagent recursion even if a child model hallucinates a `subagent` call.
+        if ctx.subagent_id.is_some() && name == "subagent" {
+            let banner = format_policy_denied(
+                "subagent",
+                "Nested subagent calls inside an active subagent are prohibited.",
+            );
+            results.push(ContentBlock::ToolResult {
+                tool_use_id: call_id.clone(),
                 name: name.clone(),
-                is_error: outcome.is_error,
-                content: outcome.content.clone(),
-                duration_ms: Some(outcome.duration_ms),
-                assigned_source_indices: outcome.assigned_source_indices.clone(),
-            })
-            .await;
+                content: banner,
+                is_error: true,
+                duration_ms: Some(0),
+                assigned_source_indices: None,
+            });
+            continue;
+        }
+
+        // Enforce 5-step `PermissionEvaluator` gate in Work mode (AI Research stays isolated).
+        let mut permission_record: Option<PermissionRecord> = None;
+        if bundle.mode == SessionMode::Work {
+            match check_and_resolve_work_permission(
+                bundle,
+                &ctx,
+                call_id,
+                name,
+                input,
+                event_tx,
+                cmd_rx,
+                &mut before_suspend,
+            )
+            .await
+            {
+                PermissionGateOutcome::Cancelled => return ToolBatchOutcome::Cancelled,
+                PermissionGateOutcome::Proceed(rec) => {
+                    permission_record = Some(rec);
+                }
+                PermissionGateOutcome::Denied { rec, banner } => {
+                    update_tool_use_metadata(bundle, asst_msg_idx, call_id, Some(rec), None);
+                    if emit_parent_tool_events {
+                        let _ = event_tx
+                            .send(SessionEvent::ToolCallResult {
+                                call_id: call_id.clone(),
+                                name: name.clone(),
+                                is_error: true,
+                                content: banner.clone(),
+                                duration_ms: Some(0),
+                                assigned_source_indices: None,
+                            })
+                            .await;
+                    }
+                    results.push(ContentBlock::ToolResult {
+                        tool_use_id: call_id.clone(),
+                        name: name.clone(),
+                        content: banner,
+                        is_error: true,
+                        duration_ms: Some(0),
+                        assigned_source_indices: None,
+                    });
+                    continue;
+                }
+            }
+        }
+
+        // Handle `subagent` tool via isolated `sub_<ULID>.json` child SessionRunner.
+        if bundle.mode == SessionMode::Work && name == "subagent" {
+            let started = Instant::now();
+            let sub_outcome = match subagent::executor::validate_request(input) {
+                Err(banner) => {
+                    update_tool_use_metadata(
+                        bundle,
+                        asst_msg_idx,
+                        call_id,
+                        permission_record,
+                        None,
+                    );
+                    (banner, true, None)
+                }
+                Ok(sub_args) => {
+                    let run_res = Box::pin(run_subagent_turn(SubagentRunParams {
+                        store: ctx.store,
+                        http: ctx.http,
+                        parent_bundle: bundle,
+                        parent_session_dir: ctx.session_dir,
+                        call_id,
+                        args: &sub_args,
+                        provider: ctx.provider,
+                        model_id: ctx.model_id,
+                        creds: ctx.creds,
+                        model_cfg: ctx.model_cfg,
+                        reasoning_effort: ctx.reasoning_effort,
+                        auto_approve: ctx.auto_approve,
+                        event_tx,
+                        cmd_rx,
+                    }))
+                    .await;
+                    match run_res {
+                        SubagentRunOutcome::Cancelled { .. } => {
+                            return ToolBatchOutcome::Cancelled;
+                        }
+                        SubagentRunOutcome::Finished {
+                            subagent_session_id,
+                            content,
+                            is_error,
+                        } => {
+                            update_tool_use_metadata(
+                                bundle,
+                                asst_msg_idx,
+                                call_id,
+                                permission_record,
+                                Some(subagent_session_id),
+                            );
+                            (content, is_error, None)
+                        }
+                    }
+                }
+            };
+
+            let duration_ms = started.elapsed().as_millis() as u64;
+            if emit_parent_tool_events {
+                let _ = event_tx
+                    .send(SessionEvent::ToolCallResult {
+                        call_id: call_id.clone(),
+                        name: name.clone(),
+                        is_error: sub_outcome.1,
+                        content: sub_outcome.0.clone(),
+                        duration_ms: Some(duration_ms),
+                        assigned_source_indices: sub_outcome.2.clone(),
+                    })
+                    .await;
+            }
+            results.push(ContentBlock::ToolResult {
+                tool_use_id: call_id.clone(),
+                name: name.clone(),
+                content: sub_outcome.0,
+                is_error: sub_outcome.1,
+                duration_ms: Some(duration_ms),
+                assigned_source_indices: sub_outcome.2,
+            });
+            continue;
+        }
+
+        if permission_record.is_some() {
+            update_tool_use_metadata(bundle, asst_msg_idx, call_id, permission_record, None);
+        }
+
+        let outcome =
+            execute_single_non_interactive(dispatcher, bundle, &ctx, name, input).await;
+
+        if !outcome.media_refs.is_empty() {
+            media_refs.extend(outcome.media_refs);
+        }
+
+        if emit_parent_tool_events {
+            let _ = event_tx
+                .send(SessionEvent::ToolCallResult {
+                    call_id: call_id.clone(),
+                    name: name.clone(),
+                    is_error: outcome.is_error,
+                    content: outcome.content.clone(),
+                    duration_ms: Some(outcome.duration_ms),
+                    assigned_source_indices: outcome.assigned_source_indices.clone(),
+                })
+                .await;
+        }
 
         results.push(ContentBlock::ToolResult {
             tool_use_id: call_id.clone(),
@@ -122,114 +344,364 @@ where
         });
     }
 
-    ToolBatchOutcome::Completed(results)
+    ToolBatchOutcome::Completed(ToolBatchCompleted {
+        tool_results: results,
+        media_refs,
+    })
+}
+
+enum PermissionGateOutcome {
+    Proceed(PermissionRecord),
+    Denied { rec: PermissionRecord, banner: String },
+    Cancelled,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn check_and_resolve_work_permission<F>(
+    bundle: &mut SessionBundle,
+    ctx: &ToolBatchContext<'_>,
+    call_id: &str,
+    tool_name: &str,
+    input: &Value,
+    event_tx: &mpsc::Sender<SessionEvent>,
+    cmd_rx: &mut mpsc::Receiver<SessionCommand>,
+    before_suspend: &mut F,
+) -> PermissionGateOutcome
+where
+    F: FnMut(&mut SessionBundle),
+{
+    let perms = match ctx.store.config().load_permissions().await {
+        Ok(p) => p,
+        Err(err) => {
+            return PermissionGateOutcome::Denied {
+                rec: PermissionRecord {
+                    decision: PermissionPolicyDecision::Deny,
+                    scope: Some("policy_load_error".to_string()),
+                },
+                banner: format_policy_denied(
+                    tool_name,
+                    &format!("Unable to load permissions.json: {err}"),
+                ),
+            };
+        }
+    };
+
+    let eval = evaluate_tool_call(
+        ctx.store.paths(),
+        &perms,
+        bundle.workspace_dir.as_deref(),
+        ctx.plan_mode,
+        false, // BrowserHost arrives in Phase 6
+        tool_name,
+        input,
+    );
+
+    let after_oob = match eval {
+        PolicyEvaluation::Allow { scope } => {
+            return PermissionGateOutcome::Proceed(PermissionRecord {
+                decision: PermissionPolicyDecision::Allow,
+                scope: Some(scope.to_string()),
+            });
+        }
+        PolicyEvaluation::Deny { reason } => {
+            return PermissionGateOutcome::Denied {
+                rec: PermissionRecord {
+                    decision: PermissionPolicyDecision::Deny,
+                    scope: Some("policy_deny".to_string()),
+                },
+                banner: format_policy_denied(tool_name, &reason),
+            };
+        }
+        PolicyEvaluation::OutOfBounds {
+            tool,
+            path,
+            suggested_root,
+            reason,
+        } => {
+            before_suspend(bundle);
+            let req_id = format!("perm_{call_id}");
+            let args_json = serde_json::to_string(input).unwrap_or_else(|_| "{}".to_string());
+            let _ = event_tx
+                .send(SessionEvent::OutOfBoundsDirPrompt {
+                    request_id: req_id.clone(),
+                    tool: tool.clone(),
+                    path: path.clone(),
+                    reason,
+                    args_json,
+                })
+                .await;
+
+            match wait_for_approval_response(cmd_rx, &req_id).await {
+                ApprovalWaitOutcome::Cancelled => return PermissionGateOutcome::Cancelled,
+                ApprovalWaitOutcome::Denied => {
+                    return PermissionGateOutcome::Denied {
+                        rec: PermissionRecord {
+                            decision: PermissionPolicyDecision::Deny,
+                            scope: Some("user_declined_oob".to_string()),
+                        },
+                        banner: format_user_declined(&tool, Some(&path)),
+                    };
+                }
+                ApprovalWaitOutcome::AllowOnce => {
+                    evaluate_step_3_and_4(&perms, &tool, Some(path))
+                }
+                ApprovalWaitOutcome::AllowAndAdd => {
+                    let updated_perms = match persist_allowed_root(ctx.store.config(), &suggested_root).await {
+                        Ok(next) => next,
+                        Err(err) => {
+                            return PermissionGateOutcome::Denied {
+                                rec: PermissionRecord {
+                                    decision: PermissionPolicyDecision::Deny,
+                                    scope: Some("allowlist_save_failed".to_string()),
+                                },
+                                banner: format_policy_denied(
+                                    &tool,
+                                    &format!("Failed to persist allowed directory: {err}"),
+                                ),
+                            };
+                        }
+                    };
+                    evaluate_step_3_and_4(&updated_perms, &tool, Some(path))
+                }
+                ApprovalWaitOutcome::Approved => {
+                    // Fallback if a client sends "allow" on OOB; treat conservatively as AllowOnce.
+                    evaluate_step_3_and_4(&perms, &tool, Some(path))
+                }
+            }
+        }
+        other => other,
+    };
+
+    match after_oob {
+        PolicyEvaluation::Allow { scope } => PermissionGateOutcome::Proceed(PermissionRecord {
+            decision: PermissionPolicyDecision::Allow,
+            scope: Some(scope.to_string()),
+        }),
+        PolicyEvaluation::Deny { reason } => PermissionGateOutcome::Denied {
+            rec: PermissionRecord {
+                decision: PermissionPolicyDecision::Deny,
+                scope: Some("policy_deny".to_string()),
+            },
+            banner: format_policy_denied(tool_name, &reason),
+        },
+        PolicyEvaluation::Ask { tool, path, reason } => {
+            if ctx.auto_approve {
+                return PermissionGateOutcome::Proceed(PermissionRecord {
+                    decision: PermissionPolicyDecision::Allow,
+                    scope: Some("auto_approve".to_string()),
+                });
+            }
+
+            before_suspend(bundle);
+            let req_id = format!("perm_{call_id}");
+            let args_json = serde_json::to_string(input).unwrap_or_else(|_| "{}".to_string());
+            let _ = event_tx
+                .send(SessionEvent::ApprovalRequired {
+                    request_id: req_id.clone(),
+                    tool: tool.clone(),
+                    path: path.clone(),
+                    reason,
+                    args_json,
+                })
+                .await;
+
+            match wait_for_approval_response(cmd_rx, &req_id).await {
+                ApprovalWaitOutcome::Cancelled => PermissionGateOutcome::Cancelled,
+                ApprovalWaitOutcome::Approved | ApprovalWaitOutcome::AllowOnce => {
+                    PermissionGateOutcome::Proceed(PermissionRecord {
+                        decision: PermissionPolicyDecision::Allow,
+                        scope: Some("user_approved".to_string()),
+                    })
+                }
+                ApprovalWaitOutcome::Denied | ApprovalWaitOutcome::AllowAndAdd => {
+                    PermissionGateOutcome::Denied {
+                        rec: PermissionRecord {
+                            decision: PermissionPolicyDecision::Deny,
+                            scope: Some("user_declined".to_string()),
+                        },
+                        banner: format_user_declined(&tool, path.as_deref()),
+                    }
+                }
+            }
+        }
+        PolicyEvaluation::OutOfBounds { .. } => unreachable!("OutOfBounds already handled in Step 2"),
+    }
+}
+
+fn update_tool_use_metadata(
+    bundle: &mut SessionBundle,
+    asst_msg_idx: usize,
+    call_id: &str,
+    permission: Option<PermissionRecord>,
+    subagent_session_id: Option<String>,
+) {
+    let Some(msg) = bundle.messages.get_mut(asst_msg_idx) else {
+        return;
+    };
+    for block in &mut msg.content {
+        if let ContentBlock::ToolUse {
+            id,
+            permission: perm_slot,
+            subagent_session_id: sub_slot,
+            ..
+        } = block
+            && id == call_id
+        {
+            if let Some(rec) = permission {
+                *perm_slot = Some(rec);
+            }
+            if let Some(sub_id) = subagent_session_id {
+                *sub_slot = Some(sub_id);
+            }
+            break;
+        }
+    }
 }
 
 async fn execute_single_non_interactive(
-    dispatcher: &ToolDispatcher,
+    dispatcher: &mut ToolDispatcher,
     bundle: &mut SessionBundle,
+    ctx: &ToolBatchContext<'_>,
     tool_name: &str,
     input: &Value,
 ) -> crate::tools::dispatcher::ToolExecutionOutcome {
-    if bundle.mode != SessionMode::Research {
-        return dispatcher.dispatch(bundle.mode, tool_name, input).await;
-    }
+    if bundle.mode == SessionMode::Research {
+        let started = Instant::now();
+        match tool_name {
+            "web_search" => {
+                let args = match web_search::args::parse_args(input) {
+                    Ok(parsed) => parsed,
+                    Err((what, fix)) => {
+                        return crate::tools::dispatcher::ToolExecutionOutcome {
+                            content: format_tool_error(
+                                "Invalid Arguments",
+                                "web_search",
+                                &what,
+                                "Arguments were checked before running web_search (no request sent).",
+                                &fix,
+                            ),
+                            is_error: true,
+                            duration_ms: started.elapsed().as_millis() as u64,
+                            assigned_source_indices: None,
+                            media_refs: Vec::new(),
+                        };
+                    }
+                };
 
-    let started = Instant::now();
-    match tool_name {
-        "web_search" => {
-            let args = match web_search::args::parse_args(input) {
-                Ok(parsed) => parsed,
-                Err((what, fix)) => {
-                    return crate::tools::dispatcher::ToolExecutionOutcome {
-                        content: format_tool_error(
-                            "Invalid Arguments",
-                            "web_search",
-                            &what,
-                            "Arguments were checked before running web_search (no request sent).",
-                            &fix,
-                        ),
+                match web_search::executor::execute(dispatcher.http().client(), &args).await {
+                    Ok(items) => {
+                        let sources = bundle.sources.get_or_insert_with(Vec::new);
+                        let (indexed_items, assigned_indices) =
+                            citations::register_search_results(sources, &items);
+                        let indexed_refs: Vec<(usize, &web_search::output::SearchResultItem)> =
+                            indexed_items
+                                .iter()
+                                .map(|(idx, item)| (*idx as usize, item))
+                                .collect();
+                        let content =
+                            web_search::output::format_search_results(&args.query, &indexed_refs);
+                        crate::tools::dispatcher::ToolExecutionOutcome {
+                            content,
+                            is_error: false,
+                            duration_ms: started.elapsed().as_millis() as u64,
+                            assigned_source_indices: (!assigned_indices.is_empty())
+                                .then_some(assigned_indices),
+                            media_refs: Vec::new(),
+                        }
+                    }
+                    Err(err) => crate::tools::dispatcher::ToolExecutionOutcome {
+                        content: err.to_banner(),
                         is_error: true,
                         duration_ms: started.elapsed().as_millis() as u64,
                         assigned_source_indices: None,
-                    };
+                        media_refs: Vec::new(),
+                    },
                 }
-            };
-
-            match web_search::executor::execute(dispatcher.http().client(), &args).await {
-                Ok(items) => {
-                    let sources = bundle.sources.get_or_insert_with(Vec::new);
-                    let (indexed_items, assigned_indices) =
-                        citations::register_search_results(sources, &items);
-                    let indexed_refs: Vec<(usize, &web_search::output::SearchResultItem)> =
-                        indexed_items
-                            .iter()
-                            .map(|(idx, item)| (*idx as usize, item))
-                            .collect();
-                    let content =
-                        web_search::output::format_search_results(&args.query, &indexed_refs);
-                    crate::tools::dispatcher::ToolExecutionOutcome {
-                        content,
-                        is_error: false,
-                        duration_ms: started.elapsed().as_millis() as u64,
-                        assigned_source_indices: (!assigned_indices.is_empty())
-                            .then_some(assigned_indices),
-                    }
-                }
-                Err(err) => crate::tools::dispatcher::ToolExecutionOutcome {
-                    content: err.to_banner(),
-                    is_error: true,
-                    duration_ms: started.elapsed().as_millis() as u64,
-                    assigned_source_indices: None,
-                },
             }
-        }
 
-        "web_fetch" => {
-            let args = match web_fetch::args::parse_args(input) {
-                Ok(parsed) => parsed,
-                Err((what, fix)) => {
-                    return crate::tools::dispatcher::ToolExecutionOutcome {
-                        content: format_tool_error(
-                            "Invalid Arguments",
-                            "web_fetch",
-                            &what,
-                            "Arguments were checked before fetching URL (no network call made).",
-                            &fix,
-                        ),
+            "web_fetch" => {
+                let args = match web_fetch::args::parse_args(input) {
+                    Ok(parsed) => parsed,
+                    Err((what, fix)) => {
+                        return crate::tools::dispatcher::ToolExecutionOutcome {
+                            content: format_tool_error(
+                                "Invalid Arguments",
+                                "web_fetch",
+                                &what,
+                                "Arguments were checked before fetching URL (no network call made).",
+                                &fix,
+                            ),
+                            is_error: true,
+                            duration_ms: started.elapsed().as_millis() as u64,
+                            assigned_source_indices: None,
+                            media_refs: Vec::new(),
+                        };
+                    }
+                };
+
+                match web_fetch::executor::execute(dispatcher.http().client(), &args).await {
+                    Ok(page) => {
+                        let sources = bundle.sources.get_or_insert_with(Vec::new);
+                        let idx = citations::register_fetched_url(
+                            sources,
+                            &page.final_url,
+                            &page.title,
+                            &page.snippet,
+                        );
+                        let content = web_fetch::output::format_fetched_page(Some(idx), &page);
+                        crate::tools::dispatcher::ToolExecutionOutcome {
+                            content,
+                            is_error: false,
+                            duration_ms: started.elapsed().as_millis() as u64,
+                            assigned_source_indices: Some(vec![idx]),
+                            media_refs: Vec::new(),
+                        }
+                    }
+                    Err(err) => crate::tools::dispatcher::ToolExecutionOutcome {
+                        content: err.to_banner(),
                         is_error: true,
                         duration_ms: started.elapsed().as_millis() as u64,
                         assigned_source_indices: None,
-                    };
+                        media_refs: Vec::new(),
+                    },
                 }
-            };
+            }
 
-            match web_fetch::executor::execute(dispatcher.http().client(), &args).await {
-                Ok(page) => {
-                    let sources = bundle.sources.get_or_insert_with(Vec::new);
-                    let idx = citations::register_fetched_url(
-                        sources,
-                        &page.final_url,
-                        &page.title,
-                        &page.snippet,
-                    );
-                    let content = web_fetch::output::format_fetched_page(Some(idx), &page);
-                    crate::tools::dispatcher::ToolExecutionOutcome {
-                        content,
-                        is_error: false,
-                        duration_ms: started.elapsed().as_millis() as u64,
-                        assigned_source_indices: Some(vec![idx]),
-                    }
-                }
-                Err(err) => crate::tools::dispatcher::ToolExecutionOutcome {
-                    content: err.to_banner(),
-                    is_error: true,
-                    duration_ms: started.elapsed().as_millis() as u64,
-                    assigned_source_indices: None,
-                },
+            other => {
+                let ws_owned = bundle.workspace_dir.clone();
+                dispatcher
+                    .dispatch_with_context(
+                        bundle.mode,
+                        ToolDispatchContext {
+                            paths: ctx.store.paths(),
+                            locks: ctx.store.locks(),
+                            session_dir: ctx.session_dir,
+                            workspace_dir: ws_owned.as_deref(),
+                            model_cfg: ctx.model_cfg,
+                            todos: &mut bundle.todos,
+                        },
+                        other,
+                        input,
+                    )
+                    .await
             }
         }
-
-        other => dispatcher.dispatch(bundle.mode, other, input).await,
+    } else {
+        let ws_owned = bundle.workspace_dir.clone();
+        dispatcher
+            .dispatch_with_context(
+                bundle.mode,
+                ToolDispatchContext {
+                    paths: ctx.store.paths(),
+                    locks: ctx.store.locks(),
+                    session_dir: ctx.session_dir,
+                    workspace_dir: ws_owned.as_deref(),
+                    model_cfg: ctx.model_cfg,
+                    todos: &mut bundle.todos,
+                },
+                tool_name,
+                input,
+            )
+            .await
     }
 }

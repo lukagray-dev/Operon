@@ -8,7 +8,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
 
 1. **Single-Owner Allowlist Trust Model (Zero Untrusted Guests):** Operon runs exclusively for the device **Owner**. Any inbound MCP connector configured with `inbound.enabled: true` checks incoming sender identifiers against `inbound.allowlist` in `config/mcp.json` **before** creating or resuming a session—messages from unlisted senders are silently dropped so untrusted external users never trigger LLM turns or tools.
 2. **Master Kill Switch (`tools_enabled`):** A top-level `tools_enabled` boolean controls all agentic tool execution. When `false`, all tools are disabled and the agent operates strictly in text-only conversation mode (except the built-in `ask_question` clarification prompt).
-3. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`) is strictly confined to paths listed in `allowed_directories` (plus implicit access to the active session's own bundle directory). Any out-of-bounds target triggers an interactive out-of-bounds directory approval prompt.
+3. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`) is strictly confined to paths listed in `allowed_directories` (which includes `~/.operon/workspace` and any allowlisted project `workspace_dir`, where workspace-local `.operon/` plan/summary artifacts also live). Any out-of-bounds target triggers an interactive out-of-bounds directory approval prompt.
 4. **Three-State Decision Engine:** Every tool and MCP server resolves to one of three deterministic states:
    * `"allow"` — Executes immediately without user interruption.
    * `"ask"` — Pauses execution and dispatches a human-in-the-loop approval prompt to the user.
@@ -111,7 +111,7 @@ Tool Call Request (tool_name, args)
        ▼
 [0. Built-in Exemptions & Host Scope]
        │  • `ask_question` ──► ALLOW immediately (even if `tools_enabled == false`)
-       │  • `todo_create` / `todo_update` / `todo_list`:
+       │  • `todo_create` / `todo_update` / `todo_list` & `create_plan` (when Plan mode is active):
        │       ├── If `tools_enabled == true`  ──► ALLOW immediately
        │       └── If `tools_enabled == false` ──► DENY
        │  • `browser_*` tools:
@@ -206,6 +206,7 @@ Internal orchestration and conversational tools have no external filesystem, she
 
 * `ask_question` — **Always allowed**, even when `tools_enabled` is `false`. Pauses the current turn to render a structured clarification prompt directly to the active session.
 * `todo_create` / `todo_update` / `todo_list` — Manages transient task-list state inside the active session bundle (`~/.operon/sessions/.../<session-id>/<session-id>.json`). Implicitly `"allow"` whenever `tools_enabled` is `true`, and blocked when `tools_enabled` is `false` so pure text-only mode remains strictly conversational.
+* `create_plan` — Turn-scoped planning tool **only loaded when the user selects `/plan` (Plan mode)** on a prompt (`tools_enabled == true`, Work/Connector modes). Writes the structured Markdown plan into `<workspace_dir>/.operon/` (falling back to `~/.operon/workspace/.operon/` when `workspace_dir` is `null`) and returns the created file path so subsequent normal turns can update it and write `SUMMARY.md` via standard `fs_tools`.
 
 ## UI & Design System Alignment (`apps/ui/`)
 

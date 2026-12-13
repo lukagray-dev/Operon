@@ -12,11 +12,11 @@ Every built-in tool in Operon belongs to one of three categories based on whethe
 
 1. **Filesystem Tools (`fs_tools`) — Path-Dependent (7 Tools):**
    * `read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`.
-   * Governed by `allowed_directories` in `~/.operon/config/permissions.json` (Step 2 of `PermissionEvaluator`), with implicit read/write access to the active session's own directory (`~/.operon/sessions/.../<session-id>/` for `PLAN.md`, `SUMMARY.md`, and `.media` files) and explicit blocks on `~/.operon/memory/` unless allowlisted.
+   * Governed by `allowed_directories` in `~/.operon/config/permissions.json` (Step 2 of `PermissionEvaluator`), with explicit blocks on `~/.operon/memory/` unless allowlisted.
 
-2. **Global Tools (`global_tools`) — Path-Independent (14 Tools):**
-   * `run_command`, `web_search`, `web_fetch`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`, `memory_list`, `memory_delete`, `subagent`, `todo_create`, `todo_update`, `todo_list`, and `ask_question`.
-   * Do not take workspace directory paths as primary inputs (`todo_*` and `ask_question` remain exempt from per-tool `permissions.json` rules as defined in `docs/PERMISSION-and-TOOLS.md`).
+2. **Global Tools (`global_tools`) — Path-Independent (15 Tools):**
+   * `run_command`, `web_search`, `web_fetch`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`, `memory_list`, `memory_delete`, `subagent`, `todo_create`, `todo_update`, `todo_list`, `create_plan` (turn-scoped to `/plan`), and `ask_question`.
+   * Do not take workspace directory paths as primary inputs (`todo_*`, `create_plan`, and `ask_question` remain exempt from per-tool `permissions.json` rules as defined in `docs/PERMISSION-and-TOOLS.md`).
 
 3. **Browser Tools (`browser_tools`) — Host-Bound (6 Tools):**
    * `browser_tabs`, `browser_navigate`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_scroll`.
@@ -911,6 +911,44 @@ Manages the live `session.todos` array persisted at the top level of `<session-i
     === User Answer ===
     Question: Which approach should I use?
     Selected: Use approach B (more robust)
+    ```
+
+---
+
+### 3.8 `create_plan` (Turn-Scoped `/plan` Session Tool)
+
+Only injected into the active turn's tool list when the user triggers `/plan` (Plan mode) in Work/Connector sessions (`tools_enabled == true`). Omitted on subsequent normal turns, where the model uses the returned `.operon/` path from `tool_result` with standard `fs_tools` to update the plan and write `SUMMARY.md`.
+
+* **LLM Tool Description (`description`):**
+  > Create a structured Markdown execution plan inside the active workspace's `.operon/` folder (`<workspace_dir>/.operon/<filename>.md`). Provide `content` with the full Markdown plan and an optional short `title` (used as the sanitized `.md` filename; defaults to `PLAN.md` if omitted). After creating the plan, add `.operon/` to `.gitignore` (if in a git repository) and proceed with your tasks.
+
+* **Input Schema:**
+
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "Optional short plan title converted to a sanitized '<title>.md' filename inside '.operon/' (defaults to 'PLAN.md' if omitted)."
+      },
+      "content": {
+        "type": "string",
+        "description": "Full structured Markdown plan content."
+      }
+    },
+    "required": ["content"]
+  }
+  ```
+
+* **Execution & Raw-Text Output:**
+  * Resolves `<workspace_dir>/.operon/` (falling back to `~/.operon/workspace/.operon/` when `workspace_dir` is `null`), creates `.operon/` if missing, sanitizes `title` (rejecting traversal/separators; falling back to `PLAN.md`), and writes the file atomically (`.tmp-<uuid>` $\rightarrow$ `sync_all()` $\rightarrow$ `rename`).
+  * Returns:
+
+    ```text
+    === Plan Created ===
+    Path: <resolved_workspace_dir>/.operon/<filename>.md
+    Note: Please ensure `.operon/` is added to `.gitignore` if this workspace is a git repository, then continue with your tasks. Use standard filesystem tools (`read_files`, `edit_file`, `write_file`) to update this plan or write `SUMMARY.md` inside `.operon/` on subsequent turns.
     ```
 
 ---

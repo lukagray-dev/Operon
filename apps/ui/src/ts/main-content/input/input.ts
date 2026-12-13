@@ -42,7 +42,12 @@ import {
   toggleInputPopover,
   type InputPopoverCallbacks,
 } from "./menu.js";
-import { buildInputDisplayModel, computeTextareaAutoHeight, formatFileSize } from "./state.js";
+import {
+  applySelectedModelContextLimit,
+  buildInputDisplayModel,
+  computeTextareaAutoHeight,
+  formatFileSize,
+} from "./state.js";
 import type { InputAttachmentDraft, InputDisplayModel, InputLocalState } from "./types.js";
 
 const MAX_TEXTAREA_LINES = 6.5;
@@ -275,9 +280,11 @@ async function syncSessionContext(sessionId: string | null): Promise<void> {
     }
     localState.draftHasUserMessage = bundle.messages.some((m) => m.role === "user");
     localState.usedInputTokens = bundle.context?.last_input_tokens ?? 0;
+    const bundleLimit = bundle.context?.context_window_limit ?? 0;
     localState.contextWindowLimit =
-      bundle.context?.context_window_limit ??
-      appState.getSelectedModel(bundle.mode).contextWindowLimit;
+      bundleLimit > 0
+        ? bundleLimit
+        : appState.getSelectedModel(bundle.mode).contextWindowLimit;
     localState.compactionThresholdRatio = bundle.context?.compaction_threshold_ratio ?? 0.95;
     renderInputPanel();
   } catch (err) {
@@ -536,9 +543,9 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
         reasoning: current.reasoning,
         contextWindowLimit,
       });
-      if (localState.usedInputTokens === 0) {
-        localState.contextWindowLimit = contextWindowLimit;
-      }
+      // Always update the displayed context window limit when the user switches models,
+      // even if this running session already has `usedInputTokens > 0`.
+      applySelectedModelContextLimit(localState, contextWindowLimit);
       renderInputPanel();
 
       // Refresh live provider metadata (falling back to models.json on backend if omitted).
@@ -552,10 +559,8 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
             ...latest,
             contextWindowLimit: meta.context_window,
           });
-          if (localState.usedInputTokens === 0) {
-            localState.contextWindowLimit = meta.context_window;
-            renderInputPanel();
-          }
+          applySelectedModelContextLimit(localState, meta.context_window);
+          renderInputPanel();
         })
         .catch(() => {});
     },

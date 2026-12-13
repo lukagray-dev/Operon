@@ -27,7 +27,7 @@ use crate::providers::{ApiCredentials, ModelConfig, ProviderHttpClient};
 use crate::session::store::SessionStore;
 use crate::tools::dispatcher::ReadLedger;
 
-use super::http::{StreamOutcome, stream_chat_request};
+use super::http::{StreamOutcome, stream_chat_request_with_http};
 
 /// Shared context passed into [`maybe_compact_before_turn`].
 pub struct CompactionRunContext<'a> {
@@ -167,8 +167,8 @@ pub async fn maybe_compact_before_turn_with_ledger(
     })?;
 
     let mut assembler = StreamAssembler::new();
-    let outcome = stream_chat_request(
-        http.client(),
+    let outcome = stream_chat_request_with_http(
+        http,
         creds.provider,
         &req,
         cmd_rx,

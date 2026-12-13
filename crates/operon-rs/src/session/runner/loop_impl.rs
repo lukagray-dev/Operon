@@ -1,15 +1,8 @@
-//! Core agent turn loop: persist user turn -> multi-iteration tool loop ->
-//! compaction check -> sanitize -> normalize -> stream SSE -> execute tools ->
-//! validate Research citations -> persist assistant reply.
-//!
-//! What this file does:
-//! - Orchestrates a complete multi-step streaming `SessionRunner` turn across all 13 UI providers.
-//! - Keeps `WorkSpanTracker` continuous across intermediate `Thinking` + `ToolUse`/`ToolResult`
-//!   iterations until visible response `TextDelta` arrives (or pauses on `ask_question`).
-//! - Persists intermediate `Assistant(ToolUse)` and `Tool(ToolResult)` messages + updated
-//!   `session.sources` atomically after each step, and validates `[[n]]` citations on the final
-//!   Research assistant response.
+//! Core agent turn loop: persist user turn -> hydrate ReadLedger -> multi-iteration
+//! tool loop -> compaction check -> sanitize -> normalize -> stream SSE -> PermissionEvaluator
+//! + execute tools -> validate Research citations -> persist assistant reply.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use chrono::{Local, Utc};
@@ -31,13 +24,13 @@ use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient
 use crate::session::lifecycle::LifecycleState;
 use crate::session::store::SessionStore;
 use crate::session::store::media::{load_media_base64_map, save_media_attachment};
-use crate::tools::dispatcher::ToolDispatcher;
+use crate::tools::dispatcher::{ToolDispatcher, build_turn_tools};
 
 use super::citations::finalize_citations;
 use super::commands::poll_cancelled;
 use super::compaction::{CompactionRunContext, maybe_compact_before_turn_with_ledger};
-use super::http::{StreamOutcome, stream_chat_request};
-use super::tool_dispatch::{ToolBatchOutcome, execute_tool_batch};
+use super::http::{StreamOutcome, stream_chat_request_with_http};
+use super::tool_dispatch::{ToolBatchContext, ToolBatchOutcome, execute_tool_batch};
 use super::work_spans::WorkSpanTracker;
 use super::{TurnAttachment, TurnRequest};
 
@@ -63,6 +56,16 @@ pub async fn execute_turn(
     }
 }
 
+/// Detects a leading `/plan` slash command (`"/plan"`, `"/plan ..."`, `"/plan\n..."`).
+#[must_use]
+pub fn is_plan_slash_command(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("/plan") {
+        return rest.is_empty() || rest.starts_with(char::is_whitespace);
+    }
+    false
+}
+
 async fn execute_turn_inner(
     store: &SessionStore,
     http: &ProviderHttpClient,
@@ -79,6 +82,11 @@ async fn execute_turn_inner(
             "session.send requires non-empty text or attachments".to_string(),
         ));
     }
+
+    let effective_plan_mode =
+        req.plan_mode.unwrap_or(false) || is_plan_slash_command(&trimmed_text);
+    let reasoning_effort = req.reasoning_effort.unwrap_or(ReasoningEffort::Medium);
+    let auto_approve = req.auto_approve.unwrap_or(false);
 
     let mut bundle = store.load_bundle(&req.session_id).await?;
     let (provider, model_id, creds, model_cfg) = resolve_turn_model(
@@ -138,6 +146,16 @@ async fn execute_turn_inner(
     bundle.messages.push(user_msg);
     store.save_bundle_and_sync_index(&bundle).await?;
 
+    // Sync the resolved model's context window limit to the UI immediately when a turn
+    // starts (important when switching models mid-session before the first LLM delta returns).
+    let _ = event_tx
+        .send(SessionEvent::TokenUsageUpdated {
+            input_tokens: bundle.context.last_input_tokens,
+            output_tokens: 0,
+            context_window_limit: model_cfg.context_window,
+        })
+        .await;
+
     if poll_cancelled(cmd_rx) {
         lifecycle.transition_to(LifecycleState::Failed);
         emit_cancelled(event_tx).await;
@@ -145,6 +163,18 @@ async fn execute_turn_inner(
     }
 
     let mut dispatcher = ToolDispatcher::new(http.clone());
+    // Hydrate ReadLedger across the current uncompacted window so `edit_file` recognizes
+    // files inspected in earlier turns of this session.
+    let init_active_start = bundle
+        .context
+        .active_from_message_index
+        .min(bundle.messages.len());
+    dispatcher.ledger_mut().hydrate_from_messages(
+        store.paths(),
+        bundle.workspace_dir.as_deref(),
+        &bundle.messages[init_active_start..],
+    );
+
     let tracker = Arc::new(Mutex::new(WorkSpanTracker::new()));
 
     for _iter in 0..MAX_TOOL_ITERATIONS {
@@ -195,20 +225,22 @@ async fn execute_turn_inner(
             .as_ref()
             .map(|s| s.system_prompt.as_str())
             .unwrap_or("");
-        let loaded_tools = bundle
+        let base_tools = bundle
             .initial_snapshot
             .as_ref()
             .map(|s| s.loaded_tools.as_slice())
             .unwrap_or(&[]);
+        let perms = store.config().load_permissions().await?;
+        let turn_tools = build_turn_tools(base_tools, bundle.mode, &perms, effective_plan_mode);
 
         let chat_req = build_chat_request(&ChatRequestParams {
             creds: &creds,
             model: &model_cfg,
             system_prompt,
-            tools: loaded_tools,
+            tools: &turn_tools,
             messages: &sanitized,
             media_base64: &media_base64,
-            reasoning_effort: req.reasoning_effort.unwrap_or(ReasoningEffort::Medium),
+            reasoning_effort,
         })?;
 
         // Ensure an active `WorkSpan` is open across thinking/tool iterations + 1s ticker.
@@ -247,8 +279,8 @@ async fn execute_turn_inner(
         });
 
         let mut assembler = StreamAssembler::new();
-        let stream_res = stream_chat_request(
-            http.client(),
+        let stream_res = stream_chat_request_with_http(
+            http,
             provider,
             &chat_req,
             cmd_rx,
@@ -297,7 +329,7 @@ async fn execute_turn_inner(
         }
 
         // Emit `ToolCallArgsReady` for all non-`ask_question` tool invocations so UI cards
-        // display query/URL titles immediately while tools execute.
+        // display query/URL/file titles immediately while tools execute.
         for ready_ev in assembler.ready_tool_call_events() {
             let _ = event_tx.send(ready_ev).await;
         }
@@ -309,7 +341,7 @@ async fn execute_turn_inner(
             &model_id,
             provider_usage,
             system_prompt,
-            loaded_tools,
+            &turn_tools,
             &sanitized,
             &assistant_text,
         );
@@ -392,7 +424,7 @@ async fn execute_turn_inner(
         }
 
         // Intermediate assistant message with tool calls: persist `Assistant(ToolUse)`
-        // before running tools so reload mid-`ask_question` still shows the pending card.
+        // before running tools so reload mid-`ask_question` or approval still shows the card.
         let intermediate_spans = tracker.lock().expect("tracker lock").take_completed_opt();
         let now_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let intermediate_asst_idx = bundle.messages.len();
@@ -424,13 +456,27 @@ async fn execute_turn_inner(
             .await;
 
         let batch_outcome = execute_tool_batch(
-            &dispatcher,
+            &mut dispatcher,
             &mut bundle,
             &tool_uses,
+            ToolBatchContext {
+                store,
+                http,
+                session_dir: &session_dir,
+                asst_msg_idx: intermediate_asst_idx,
+                provider,
+                model_id: &model_id,
+                creds: &creds,
+                model_cfg: &model_cfg,
+                reasoning_effort,
+                auto_approve,
+                plan_mode: effective_plan_mode,
+                subagent_id: None,
+            },
             event_tx,
             cmd_rx,
             |bundle_ref| {
-                // Pause the live ticker and close the active span before waiting on `ask_question`.
+                // Pause the live ticker and close the active span before waiting on user input.
                 if let Some(tx) = stop_tick_cell.lock().expect("stop cell").take() {
                     let _ = tx.send(());
                 }
@@ -462,7 +508,9 @@ async fn execute_turn_inner(
                 emit_cancelled(event_tx).await;
                 return Ok(());
             }
-            ToolBatchOutcome::Completed(result_blocks) => {
+            ToolBatchOutcome::Completed(completed) => {
+                let mut tool_content = completed.tool_results;
+                tool_content.extend(completed.media_refs);
                 let tool_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
                 bundle.updated_at = tool_iso.clone();
                 bundle.messages.push(SessionMessage {
@@ -478,7 +526,7 @@ async fn execute_turn_inner(
                     work_spans: None,
                     cited_source_indices: None,
                     compaction: None,
-                    content: result_blocks,
+                    content: tool_content,
                 });
                 store.save_bundle_and_sync_index(&bundle).await?;
             }
@@ -511,7 +559,7 @@ fn apply_research_citations(
 
 async fn persist_turn_attachment(
     store: &SessionStore,
-    session_dir: &std::path::Path,
+    session_dir: &Path,
     att: &TurnAttachment,
 ) -> Result<Option<ContentBlock>> {
     let Some(b64) = att

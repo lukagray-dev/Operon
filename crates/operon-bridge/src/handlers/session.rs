@@ -69,6 +69,8 @@ struct SessionSendParams {
     reasoning_effort: Option<ReasoningEffort>,
     #[serde(default)]
     auto_approve: Option<bool>,
+    #[serde(default)]
+    plan_mode: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -237,6 +239,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         model: req.model,
         reasoning_effort: req.reasoning_effort,
         auto_approve: req.auto_approve,
+        plan_mode: req.plan_mode,
     });
 
     {

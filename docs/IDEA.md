@@ -53,9 +53,9 @@ Operon requires **zero user databases or auth backends** (no Firebase/Supabase n
    ├── workspace/                  # Local-only default workspace for non-project Work sessions
    └── sessions/
        ├── research/<session-id>/  # Grounded AI Research bundles (<id>.json, .media)
-       ├── work/<session-id>/      # Work bundles (<id>.json, subagents, .media, PLAN.md, SUMMARY.md)
+       ├── work/<session-id>/      # Work bundles (<id>.json, subagents, .media)
        └── connectors/<connector-id>/<session-id>/
-                                   # Allowlisted inbound MCP connector bundles (<id>.json, subagents, .media, PLAN.md, SUMMARY.md)
+                                   # Allowlisted inbound MCP connector bundles (<id>.json, subagents, .media)
 ```
 
 3. **Desktop Synchronization:** `Operon Work`, `Operon for VS Code`, and `Operon for Chrome` all read and write to the same local `~/.operon/` directory using atomic file writes and filesystem watchers (`notify`), keeping all desktop apps synchronized in real time.

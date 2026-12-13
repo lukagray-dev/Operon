@@ -52,6 +52,18 @@ pub async fn save_media_attachment(
         .decode(data_base64.trim())
         .map_err(|err| OperonError::Validation(format!("invalid base64 attachment '{filename}': {err}")))?;
 
+    save_media_bytes(locks, session_dir, filename, mime_type, bytes).await
+}
+
+/// Validates byte size (`<= 20 MiB`) and atomically persists raw `bytes` as
+/// `<session_dir>/med_<ULID>.media`, returning [`ContentBlock::MediaRef`].
+pub async fn save_media_bytes(
+    locks: &PathLockRegistry,
+    session_dir: &Path,
+    filename: &str,
+    mime_type: &str,
+    bytes: Vec<u8>,
+) -> Result<ContentBlock> {
     if bytes.len() > MAX_MEDIA_ATTACHMENT_BYTES {
         return Err(OperonError::Validation(format!(
             "attachment '{}' exceeds 20 MiB limit ({} bytes)",

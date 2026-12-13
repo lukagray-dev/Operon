@@ -29,12 +29,10 @@ All Operon configuration, persistent memory, default workspace files, and sessio
     │   └── <session-id>/                           # Dedicated directory per Work session
     │       ├── <session-id>.json                   # Main session conversation history, tool logs, todos & metadata
     │       ├── <subagent-session-id>.json          # Isolated subagent execution logs spawned via `subagent` tool
-    │       ├── <media-id>.media                    # Uploaded screenshots, images, or binary attachments
-    │       ├── PLAN.md                             # Structured execution plan maintained during complex multi-step tasks
-    │       └── SUMMARY.md                          # Conclusion and walkthrough report generated after executing PLAN.md
+    │       └── <media-id>.media                    # Uploaded screenshots, images, or binary attachments
     └── connectors/                                 # Allowlisted inbound sessions originating from prebuilt MCP connectors
         └── <connector-id>/
-            └── <session-id>/                       # Dedicated session bundle (`<session-id>.json`, `<subagent>.json`, `.media`, `PLAN.md`, `SUMMARY.md`)
+            └── <session-id>/                       # Dedicated session bundle (`<session-id>.json`, `<subagent>.json`, `.media`)
 ```
 
 ## **First-Boot Initialization & Bootstrap Rules**
@@ -352,8 +350,8 @@ Each Work or Connector session directory contains:
 * `<session-id>.json` — Primary conversation history, context snapshot metadata, tool call inputs/outputs, permission decisions, active `todos` list, `workspace_dir`, and `host` / `connector_id` origin. *(See `docs/SYSTEM-PROMPT-AND-SESSIONS.md` for the exact JSON field layout.)*
 * `<subagent-session-id>.json` — Full isolated message and tool transcript for each child agent spawned via the `subagent` tool, linked via `subagent_session_id` on the parent's `tool_use` block in `<session-id>.json` and `parent_session_id` inside `<subagent-session-id>.json` (see `docs/SYSTEM-PROMPT-AND-SESSIONS.md`).
 * `<media-id>.media` — Screenshots, pasted images, or attachments uploaded/received during the session.
-* `PLAN.md` — Optional structured Markdown plan written and updated by the agent before/during complex multi-step tasks.
-* `SUMMARY.md` — Optional Markdown conclusion and walkthrough of `PLAN.md` written after executing the plan, detailing changes made, verification steps, and outcomes.
+
+> **Workspace-Local Plan & Summary Artifacts (`<workspace_dir>/.operon/`):** When the user triggers `/plan` (Plan mode), the `create_plan` session tool writes the structured Markdown plan (`PLAN.md` or `<title-slug>.md`) inside `<workspace_dir>/.operon/` (falling back to `~/.operon/workspace/.operon/` for non-project Work sessions). Because `.operon/` resides inside the active workspace, subsequent turns use standard `fs_tools` to update the plan and write `SUMMARY.md` inside `.operon/` without needing special session-directory exemptions; these workspace-local artifacts are not synced to Google Drive.
 
 ## **Local Concurrency, Atomic Writes & Watchers** 
 
@@ -379,8 +377,8 @@ Operon synchronizes user state across Desktop, Mobile, VS Code, and Chrome using
 | `config/cron.json` | **Yes** | Syncs scheduled job definitions and run timestamps |
 | `memory/**` | **Yes** | Syncs `SOUL.md`, `MEMORY.md`, and `<topic>.md` files |
 | `sessions/research/**` | **Yes** | Syncs `<research-session-id>.json` and `.media` files ($\le 10\text{ MB}$) |
-| `sessions/work/**` | **Yes** | Syncs session JSON, subagent JSON, `PLAN.md`, `SUMMARY.md`, and `.media` files ($\le 10\text{ MB}$) |
-| `sessions/connectors/**` | **Yes** | Syncs allowlisted connector session bundles (`<session-id>.json`, subagent JSON, `PLAN.md`, `SUMMARY.md`, `.media` $\le 10\text{ MB}$) |
+| `sessions/work/**` | **Yes** | Syncs session JSON, subagent JSON, and `.media` files ($\le 10\text{ MB}$) |
+| `sessions/connectors/**` | **Yes** | Syncs allowlisted connector session bundles (`<session-id>.json`, subagent JSON, `.media` $\le 10\text{ MB}$) |
 | `workspace/**` | **No (Local Only)** | Local working files and repositories remain strictly on the host machine |
 
 ### Path Mapping & Conflict Resolution

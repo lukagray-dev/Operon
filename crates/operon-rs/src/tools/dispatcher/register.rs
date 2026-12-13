@@ -1,64 +1,226 @@
-//! Tool schema registry building `initial_snapshot.loaded_tools`.
+//! Tool schema registry building `initial_snapshot.loaded_tools` and per-turn `/plan` tools.
 //!
 //! What this file does:
-//! - Registers canonical `LoadedTool` definitions (`web_search`, `web_fetch`, `ask_question`)
-//!   with cross-provider schemas (no `oneOf` or `default` keys).
-//! - Filters registered tools by `SessionMode`:
-//!   - `Research`: unconditionally loads `web_search`, `web_fetch`, and `ask_question` (`Allow`).
-//!   - `Work`: in Phase 4 loads `ask_question` (`Allow`) only (`fs_tools`, `global_tools`,
-//!     `browser_tools`, and `PermissionEvaluator` arrive in Phases 5–6).
+//! - Registers canonical `LoadedTool` definitions for all Phase 4 + Phase 5 built-in tools
+//!   with cross-provider schemas (zero `oneOf` or `default` keys).
+//! - Filters Work tools through `PermissionEvaluator` (`static_tool_decision`) so `"deny"`
+//!   tools and `tools_enabled == false` modes never waste context tokens.
+//! - Dynamically injects `create_plan` onto `/plan` turns via [`build_turn_tools`].
 
 use crate::config::schema::{PermissionPolicyDecision, PermissionsConfig, SessionMode};
 use crate::context::types::LoadedTool;
-use crate::tools::session_tools::ask_question;
+use crate::policy::static_tool_decision;
+use crate::tools::fs::{
+    edit_file, glob_search, grep_search, list_dir, read_files, view_media, write_file,
+};
+use crate::tools::memory::{
+    memory_delete, memory_edit, memory_list, memory_read, memory_search, memory_write,
+};
+use crate::tools::session_tools::{
+    ask_question, create_plan, subagent,
+    todo::{todo_create, todo_list, todo_update},
+};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::tools::shell::run_command;
 use crate::tools::web::{web_fetch, web_search};
+
+fn builtin_tool(
+    name: &str,
+    permission: PermissionPolicyDecision,
+    description: &str,
+    input_schema: serde_json::Value,
+) -> LoadedTool {
+    LoadedTool {
+        name: name.to_string(),
+        source: "builtin".to_string(),
+        permission,
+        description: description.to_string(),
+        input_schema,
+    }
+}
 
 /// Builds the [`LoadedTool`] definition for `web_search`.
 #[must_use]
 pub fn web_search_loaded_tool(permission: PermissionPolicyDecision) -> LoadedTool {
-    LoadedTool {
-        name: "web_search".to_string(),
-        source: "builtin".to_string(),
+    builtin_tool(
+        "web_search",
         permission,
-        description: web_search::args::tool_description().to_string(),
-        input_schema: web_search::args::tool_input_schema(),
-    }
+        web_search::args::tool_description(),
+        web_search::args::tool_input_schema(),
+    )
 }
 
 /// Builds the [`LoadedTool`] definition for `web_fetch`.
 #[must_use]
 pub fn web_fetch_loaded_tool(permission: PermissionPolicyDecision) -> LoadedTool {
-    LoadedTool {
-        name: "web_fetch".to_string(),
-        source: "builtin".to_string(),
+    builtin_tool(
+        "web_fetch",
         permission,
-        description: web_fetch::args::tool_description().to_string(),
-        input_schema: web_fetch::args::tool_input_schema(),
-    }
+        web_fetch::args::tool_description(),
+        web_fetch::args::tool_input_schema(),
+    )
 }
 
 /// Builds the [`LoadedTool`] definition for `ask_question`.
 #[must_use]
 pub fn ask_question_loaded_tool() -> LoadedTool {
-    LoadedTool {
-        name: "ask_question".to_string(),
-        source: "builtin".to_string(),
-        permission: PermissionPolicyDecision::Allow,
-        description: ask_question::args::tool_description().to_string(),
-        input_schema: ask_question::args::tool_input_schema(),
-    }
+    builtin_tool(
+        "ask_question",
+        PermissionPolicyDecision::Allow,
+        ask_question::args::tool_description(),
+        ask_question::args::tool_input_schema(),
+    )
+}
+
+/// Builds the [`LoadedTool`] definition for `create_plan` (turn-scoped to `/plan`).
+#[must_use]
+pub fn create_plan_loaded_tool() -> LoadedTool {
+    builtin_tool(
+        "create_plan",
+        PermissionPolicyDecision::Allow,
+        create_plan::args::tool_description(),
+        create_plan::args::tool_input_schema(),
+    )
+}
+
+/// Returns every Work-mode built-in tool descriptor (excluding turn-scoped `create_plan`
+/// and Phase 6 `browser_*` tools) paired with its current static permission decision.
+fn work_catalog(permissions: &PermissionsConfig) -> Vec<LoadedTool> {
+    let mut specs: Vec<(&str, &str, serde_json::Value)> = vec![
+        (
+            "ask_question",
+            ask_question::args::tool_description(),
+            ask_question::args::tool_input_schema(),
+        ),
+        (
+            "read_files",
+            read_files::args::tool_description(),
+            read_files::args::tool_input_schema(),
+        ),
+        (
+            "list_dir",
+            list_dir::args::tool_description(),
+            list_dir::args::tool_input_schema(),
+        ),
+        (
+            "glob_search",
+            glob_search::args::tool_description(),
+            glob_search::args::tool_input_schema(),
+        ),
+        (
+            "grep_search",
+            grep_search::args::tool_description(),
+            grep_search::args::tool_input_schema(),
+        ),
+        (
+            "write_file",
+            write_file::args::tool_description(),
+            write_file::args::tool_input_schema(),
+        ),
+        (
+            "edit_file",
+            edit_file::args::tool_description(),
+            edit_file::args::tool_input_schema(),
+        ),
+        (
+            "view_media",
+            view_media::args::tool_description(),
+            view_media::args::tool_input_schema(),
+        ),
+        (
+            "web_search",
+            web_search::args::tool_description(),
+            web_search::args::tool_input_schema(),
+        ),
+        (
+            "web_fetch",
+            web_fetch::args::tool_description(),
+            web_fetch::args::tool_input_schema(),
+        ),
+        (
+            "memory_list",
+            memory_list::args::tool_description(),
+            memory_list::args::tool_input_schema(),
+        ),
+        (
+            "memory_read",
+            memory_read::args::tool_description(),
+            memory_read::args::tool_input_schema(),
+        ),
+        (
+            "memory_search",
+            memory_search::args::tool_description(),
+            memory_search::args::tool_input_schema(),
+        ),
+        (
+            "memory_write",
+            memory_write::args::tool_description(),
+            memory_write::args::tool_input_schema(),
+        ),
+        (
+            "memory_edit",
+            memory_edit::args::tool_description(),
+            memory_edit::args::tool_input_schema(),
+        ),
+        (
+            "memory_delete",
+            memory_delete::args::tool_description(),
+            memory_delete::args::tool_input_schema(),
+        ),
+        (
+            "todo_create",
+            todo_create::args::tool_description(),
+            todo_create::args::tool_input_schema(),
+        ),
+        (
+            "todo_update",
+            todo_update::args::tool_description(),
+            todo_update::args::tool_input_schema(),
+        ),
+        (
+            "todo_list",
+            todo_list::args::tool_description(),
+            todo_list::args::tool_input_schema(),
+        ),
+        (
+            "subagent",
+            subagent::args::tool_description(),
+            subagent::args::tool_input_schema(),
+        ),
+    ];
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    specs.push((
+        "run_command",
+        run_command::args::tool_description(),
+        run_command::args::tool_input_schema(),
+    ));
+
+    specs
+        .into_iter()
+        .filter_map(|(name, desc, schema)| {
+            let decision = static_tool_decision(permissions, name);
+            if decision == PermissionPolicyDecision::Deny {
+                None
+            } else {
+                Some(builtin_tool(name, decision, desc, schema))
+            }
+        })
+        .collect()
 }
 
 /// Builds the `initial_snapshot.loaded_tools` list for a newly created session.
 ///
 /// - **AI Research (`mode == "research"`):** Always bypasses `permissions.json` and
 ///   unconditionally loads `web_search`, `web_fetch`, and `ask_question` with `Allow`.
-/// - **Operon Work (`mode == "work"`):** Loads `ask_question` (always allowed even when
-///   `tools_enabled == false`) until Phase 5 adds `PermissionEvaluator` and Work tools.
+/// - **Operon Work (`mode == "work"`):**
+///   - When `tools_enabled == false`, loads **only** `ask_question`.
+///   - When `tools_enabled == true`, loads all `"allow"` / `"ask"` Work tools plus
+///     `todo_*` and `ask_question`, omitting `"deny"` tools and turn-scoped `create_plan`.
 #[must_use]
 pub fn build_loaded_tools_for_session(
     mode: SessionMode,
-    _permissions: &PermissionsConfig,
+    permissions: &PermissionsConfig,
 ) -> Vec<LoadedTool> {
     match mode {
         SessionMode::Research => vec![
@@ -66,8 +228,28 @@ pub fn build_loaded_tools_for_session(
             web_fetch_loaded_tool(PermissionPolicyDecision::Allow),
             ask_question_loaded_tool(),
         ],
-        SessionMode::Work => vec![ask_question_loaded_tool()],
+        SessionMode::Work => work_catalog(permissions),
     }
+}
+
+/// Builds the active turn's tool list, dynamically appending `create_plan` when `/plan`
+/// mode is active in Work mode (`tools_enabled == true`).
+#[must_use]
+pub fn build_turn_tools(
+    base_loaded_tools: &[LoadedTool],
+    mode: SessionMode,
+    permissions: &PermissionsConfig,
+    plan_mode: bool,
+) -> Vec<LoadedTool> {
+    let mut tools = base_loaded_tools.to_vec();
+    if mode == SessionMode::Work
+        && permissions.tools_enabled
+        && plan_mode
+        && !tools.iter().any(|t| t.name == "create_plan")
+    {
+        tools.push(create_plan_loaded_tool());
+    }
+    tools
 }
 
 #[cfg(test)]
@@ -89,31 +271,49 @@ mod tests {
     }
 
     #[test]
-    fn research_mode_loads_web_tools_and_ask_question_without_forbidden_schema_keys() {
-        let perms = PermissionsConfig {
+    fn research_mode_ignores_permissions_and_work_filters_by_policy_and_plan_mode() {
+        let disabled = PermissionsConfig {
             tools_enabled: false,
             ..PermissionsConfig::default()
         };
 
         // Research mode ignores `permissions.json` (`tools_enabled = false`) and loads all 3 tools.
-        let res_tools = build_loaded_tools_for_session(SessionMode::Research, &perms);
-        let names: Vec<&str> = res_tools.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, vec!["web_search", "web_fetch", "ask_question"]);
-        assert!(res_tools
-            .iter()
-            .all(|t| t.permission == PermissionPolicyDecision::Allow));
+        let res_tools = build_loaded_tools_for_session(SessionMode::Research, &disabled);
+        let res_names: Vec<&str> = res_tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(res_names, vec!["web_search", "web_fetch", "ask_question"]);
 
-        for tool in &res_tools {
+        // Work mode with `tools_enabled = false` loads strictly `ask_question`.
+        let work_disabled = build_loaded_tools_for_session(SessionMode::Work, &disabled);
+        let disabled_names: Vec<&str> = work_disabled.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(disabled_names, vec!["ask_question"]);
+
+        // Work mode with `tools_enabled = true` loads Work tools (excluding denied & create_plan).
+        let mut perms = PermissionsConfig::default();
+        perms
+            .global_tools
+            .tools
+            .insert("memory_delete".into(), PermissionPolicyDecision::Deny);
+        perms.global_tools.mode = crate::config::schema::PermissionGroupMode::Custom;
+        perms
+            .global_tools
+            .tools
+            .insert("run_command".into(), PermissionPolicyDecision::Allow);
+
+        let work_enabled = build_loaded_tools_for_session(SessionMode::Work, &perms);
+        for tool in &work_enabled {
             assert!(
                 !contains_forbidden_schema_key(&tool.input_schema),
                 "schema for '{}' must not contain oneOf or default",
                 tool.name
             );
         }
+        assert!(work_enabled.iter().any(|t| t.name == "read_files"));
+        assert!(work_enabled.iter().any(|t| t.name == "todo_create"));
+        assert!(!work_enabled.iter().any(|t| t.name == "memory_delete"));
+        assert!(!work_enabled.iter().any(|t| t.name == "create_plan"));
 
-        // Work mode keeps `loaded_tools` limited to `ask_question` until Phase 5.
-        let work_tools = build_loaded_tools_for_session(SessionMode::Work, &perms);
-        let work_names: Vec<&str> = work_tools.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(work_names, vec!["ask_question"]);
+        // `/plan` turn dynamically injects `create_plan`.
+        let plan_turn = build_turn_tools(&work_enabled, SessionMode::Work, &perms, true);
+        assert!(plan_turn.iter().any(|t| t.name == "create_plan"));
     }
 }

@@ -67,7 +67,9 @@ pub async fn dispatch_method(
             session::handle(state, m, params).await
         }
 
-        m if m == "ask.respond" => approval::handle(state, m, params).await,
+        m if m == "ask.respond" || m == "approval.respond" => {
+            approval::handle(state, m, params).await
+        }
 
         _ => Err(RpcError::new(
             ERR_METHOD_NOT_FOUND,

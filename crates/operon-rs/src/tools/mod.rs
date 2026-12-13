@@ -17,4 +17,5 @@ pub mod memory;
 pub mod session_tools;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod shell;
+pub mod shared;
 pub mod web;

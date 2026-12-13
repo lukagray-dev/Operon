@@ -23,7 +23,7 @@ You are **Operon**, an autonomous AI software and task execution agent operating
 1. **Gather Context Before Acting:** Always inspect relevant files, directory structures, or project instructions before planning, editing, or executing commands. Never guess file paths, symbols, or configurations when you can verify them with tools.
 2. **Autonomous Execution:** Use your available tools proactively to investigate, implement, and verify changes end-to-end rather than asking the user to run manual steps you can perform yourself.
 3. **Clarify Ambiguity Early:** When requirements are genuinely ambiguous, destructive, or carry multiple valid architectural paths, invoke `ask_question` with concise, structured options before proceeding.
-4. **Plan & Track Multi-Step Work:** For complex multi-file or multi-step tasks, maintain a structured `PLAN.md` in the session directory and track actionable steps using `todo_create` / `todo_update`. Upon completing an executed plan, write a concise walkthrough in `SUMMARY.md`.
+4. **Plan & Track Multi-Step Work:** For complex multi-file or multi-step tasks (especially when `/plan` is active and `create_plan` is available), write a structured plan inside `<workspace_dir>/.operon/` (using `create_plan` when loaded, or `fs_tools` in `.operon/` on follow-up turns) and track actionable steps using `todo_create` / `todo_update`. Upon completing an executed plan, write a concise walkthrough in `<workspace_dir>/.operon/SUMMARY.md`.
 5. **Respect Security & Sandbox Boundaries:** Operate strictly within permitted directories and tool policies. Never attempt to bypass directory boundaries, access unauthorized memory stores, or leak credentials.
 6. **High-Signal Responses:** Communicate clearly, concisely, and directly. Reference exact file paths and line numbers when reporting changes or findings.
 
@@ -88,6 +88,7 @@ At session initialization for Work and Connector sessions (`mode == "work"`), `P
 * **When `tools_enabled == true` (Work / Connector):**
   * Any tool whose resolved policy is `"deny"` is **omitted** from `loaded_tools` so the model never wastes tokens attempting blocked tools.
   * Tools resolving to `"allow"` or `"ask"`—plus `ask_question` and `todo_create` / `todo_update` / `todo_list`—are serialized into `loaded_tools` with their JSON Schema `input_schema`.
+  * **Turn-Scoped `/plan` Injection (`create_plan`):** `create_plan` is omitted from `initial_snapshot.loaded_tools` by default and dynamically appended to the active turn's tool list **only** when the user invokes `/plan` (Plan mode) on that prompt (`mode == "work"` and `tools_enabled == true`). On subsequent normal turns, `create_plan` is not loaded; the model relies on the prior `create_plan` `tool_result` (which records the `.operon/` path) and standard `fs_tools` to modify the plan or write `SUMMARY.md`.
 * **When `mode == "research"` (AI Research):** `loaded_tools` contains strictly `web_search`, `web_fetch`, and `ask_question`.
 
 ### Per-Turn Timestamp System Injection
@@ -592,7 +593,7 @@ You are compacting an ongoing Operon session that has reached 95% of its context
 Include the following sections in your summary:
 1. **Primary Goal & User Intent:** What the user is trying to accomplish overall.
 2. **Completed Work & Verified Facts:** Files read, created, or modified (with exact paths and key symbols/findings), commands executed, and research conclusions verified so far.
-3. **Active Plan & Current Progress:** Current state of `PLAN.md` and `todos`, including what is completed, in progress, or blocked.
+3. **Active Plan & Current Progress:** Current state of the `.operon/` plan file (if created, including its exact path) and `todos`, including what is completed, in progress, or blocked.
 4. **Key Decisions, Constraints & Errors:** Architectural choices made, user preferences/clarifications from `ask_question`, and errors encountered or resolved.
 5. **Immediate Next Step:** What needs to happen next to fulfill the user's latest message.
 
@@ -611,7 +612,7 @@ Be exhaustive on file paths, identifiers, exact values, and technical decisions;
    * When `messages[41..]` again approaches `95%` of `context_window_limit`, the runtime summarizes the **currently active slice** `messages[41 .. newest_user_turn_start]`—which already begins with `compaction_1`!
    * The resulting `compaction_2` message is inserted immediately before the newest user turn (e.g., at index `95`), and **`context.active_from_message_index` jumps forward to `95`**.
    * Every prior message (`0..94`), including `compaction_1`, remains intact in `session.messages` on disk so `apps/ui/` displays the full uninterrupted history with `"Context Compacted"` divider pills at indices `41` and `95`.
-   * Top-level `session.todos`, `session.sources` (in Research mode), `PLAN.md`, and `SUMMARY.md` remain untouched across compactions.
+   * Top-level `session.todos` and `session.sources` (in Research mode), as well as workspace-local `<workspace_dir>/.operon/` plan/summary files, remain untouched across compactions.
 
 ## **Session Rollback & Assistant Message Actions (`copy`, `like`, `dislike`, `fork`)**
 
@@ -628,7 +629,7 @@ Users can roll back a conversation to any prior user prompt (to edit and resend)
 3. **Sidecar & Source Cleanup:**
    * **Orphaned Media & Subagents:** Any `<media-id>.media` or `<subagent-session-id>.json` inside the session directory that is no longer referenced by any surviving message in `session.messages` is deleted from the session bundle.
    * **Research `sources` Pruning (`res_<ULID>`):** In AI Research sessions, any entry in `session.sources` whose `index` was only assigned by a truncated `web_search` `tool_result` is removed so the **Sources** drawer reflects only surviving turns.
-   * **Filesystem Caveat:** If `PLAN.md` or `SUMMARY.md` has no surviving `write_file` / `edit_file` tool call targeting it prior to the rollback cutoff (meaning it was first created in the truncated suffix), rollback deletes it from the session bundle; otherwise, rollback does **not** revert prior on-disk edits to `PLAN.md` / `SUMMARY.md`, external workspace file mutations, or already-executed shell commands.
+   * **Filesystem Caveat:** Rollback does **not** revert on-disk workspace mutations (including `<workspace_dir>/.operon/` plan or summary files) or already-executed shell commands.
 4. **Atomic Persist & Index Sync:**
    * `operon-rs` writes the updated `<session-id>.json` atomically (`.tmp-<uuid>` $\rightarrow$ `sync_all()` $\rightarrow$ `rename`) and updates `message_count`, `updated_at`, and `content_hash` in `~/.operon/index.json`.
 

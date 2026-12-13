@@ -363,6 +363,7 @@ crates/operon-rs/
     │   │   │       ├── error.rs
     │   │   │       └── tests.rs
     │   │   ├── ask_question/               # Always-allowed interactive clarification prompt
+    │   │   ├── create_plan/                # Turn-scoped `/plan` tool writing `<workspace_dir>/.operon/<plan>.md`
     │   │   │   ├── mod.rs
     │   │   │   ├── args.rs
     │   │   │   ├── executor.rs
@@ -433,7 +434,7 @@ crates/operon-rs/
     │   ├── lifecycle.rs                    # Session state machine (`Idle`, `Running`, `Paused`, `Done`, `Failed`)
     │   ├── store/                          # Atomic bundle persistence under `~/.operon/sessions/`
     │   │   ├── mod.rs
-    │   │   ├── work.rs                     # `sessions/work/` & `sessions/connectors/<connector-id>/` (`<id>.json`, `PLAN.md`, `SUMMARY.md`)
+    │   │   ├── work.rs                     # `sessions/work/` & `sessions/connectors/<connector-id>/` bundle helpers
     │   │   ├── research.rs                 # `sessions/research/<res-id>/<res-id>.json` & `sources`
     │   │   ├── subagent.rs                 # Isolated `<subagent-session-id>.json` logs
     │   │   ├── media.rs                    # `<media-id>.media` binary attachment storage

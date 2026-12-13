@@ -1,1 +1,7 @@
-//! Pure raw-text `=== ... ===` banner formatter for `memory_delete` (zero empty outputs, zero JSON dumps).
+//! Raw-text output formatting for `memory_delete`.
+
+/// Formats `=== Deleted memory/<file> ===`.
+#[must_use]
+pub fn format_memory_deleted(filename: &str) -> String {
+    format!("=== Deleted memory/{filename} ===")
+}

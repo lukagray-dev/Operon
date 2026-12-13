@@ -1,1 +1,3 @@
-//! Pure raw-text `=== ... ===` banner formatter for `todo_list` (zero empty outputs, zero JSON dumps).
+//! Raw-text output formatting for `todo_list`.
+
+pub use crate::tools::session_tools::todo::store::format_todos;

@@ -7,6 +7,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::tools::shared::coerce_optional_json_array;
+
 /// Validated arguments for invoking `ask_question`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskQuestionArgs {
@@ -93,9 +95,15 @@ pub fn parse_args(input: &Value) -> std::result::Result<AskQuestionArgs, (String
         }
     };
 
-    let options = match raw.options {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(arr)) => {
+    let options = match coerce_optional_json_array(
+        raw.options.as_ref(),
+        "options",
+        "Field 'options' must be an array of strings.",
+    )
+    .map_err(|msg| (msg, EXAMPLE.to_string()))?
+    {
+        None => Vec::new(),
+        Some(arr) => {
             let mut parsed = Vec::with_capacity(arr.len());
             for (idx, item) in arr.into_iter().enumerate() {
                 let Value::String(text) = item else {
@@ -111,12 +119,6 @@ pub fn parse_args(input: &Value) -> std::result::Result<AskQuestionArgs, (String
                 }
             }
             parsed
-        }
-        Some(_) => {
-            return Err((
-                "Field 'options' must be an array of strings.".to_string(),
-                EXAMPLE.to_string(),
-            ));
         }
     };
 

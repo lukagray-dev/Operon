@@ -22,6 +22,7 @@ import {
   sendSessionMessageIpc,
 } from "../src/ts/main-content/input/ipc.js";
 import {
+  applySelectedModelContextLimit,
   buildInputDisplayModel,
   computeContextUsageMetrics,
   computeInputPopoverCoordinates,
@@ -467,4 +468,44 @@ test("Input IPC wrappers integrate with mockTransport for providers, branches, s
     unsubStorage();
     resetRpcForTests(null);
   }
+});
+
+test("switching active model mid-session immediately updates context window limit even when usedInputTokens > 0", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("desktop");
+  appState.setActiveMode("work");
+  appState.selectSession("wrk_active_proj", "D:\\Operon");
+  appState.setSelectedModel("work", {
+    provider: "nvidia",
+    model: "nvidia/nemotron-3.5-lightning-30b-a3b",
+    modelLabel: "Nemotron 3.5",
+    reasoning: "medium",
+    contextWindowLimit: 128000,
+  });
+
+  const local = makeLocalState({
+    usedInputTokens: 64000,
+    contextWindowLimit: 128000,
+  });
+
+  const before = buildInputDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS, local);
+  assert.equal(before.contextMetrics.limitTokens, 128000);
+  assert.equal(before.contextMetrics.percent, 50);
+
+  // Simulate selecting a larger-context model while the session already has 64k tokens.
+  appState.setSelectedModel("work", {
+    provider: "anthropic",
+    model: "claude-sonnet-4-5",
+    modelLabel: "Claude Sonnet 4.5",
+    reasoning: "medium",
+    contextWindowLimit: 200000,
+  });
+  applySelectedModelContextLimit(local, 200000);
+
+  const after = buildInputDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS, local);
+  assert.equal(after.contextMetrics.limitTokens, 200000);
+  assert.equal(after.contextMetrics.percent, 32);
+  assert.ok(after.contextMetrics.tooltipText.includes("64,000 / 200,000 tokens (32%)"));
+
+  appState.resetForTests();
 });
