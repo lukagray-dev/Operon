@@ -190,7 +190,6 @@ export function createInitialManifest(): SessionSummary[] {
       updated_at: "2026-12-01T15:14:22Z",
       message_count: 2,
       pinned: true,
-      archived: false,
       content_hash: "sha256:9f86d081884c7d659a2feaa0c55ad015",
     },
     {
@@ -204,7 +203,6 @@ export function createInitialManifest(): SessionSummary[] {
       updated_at: "2026-12-01T16:30:00Z",
       message_count: 2,
       pinned: true,
-      archived: false,
       content_hash: "sha256:4a44dc15364204a80fe80e9039455cc1",
     },
     {
@@ -218,7 +216,6 @@ export function createInitialManifest(): SessionSummary[] {
       updated_at: "2026-12-02T14:22:00Z",
       message_count: 2,
       pinned: false,
-      archived: false,
       content_hash: "sha256:6b21cc15364204a80fe80e9039455dd3",
     },
     {
@@ -232,7 +229,6 @@ export function createInitialManifest(): SessionSummary[] {
       updated_at: "2026-12-02T09:12:00Z",
       message_count: 2,
       pinned: false,
-      archived: false,
       content_hash: "sha256:2c26b46b68ffc68ff99b453c1d304134",
     },
   ];

@@ -807,7 +807,9 @@ mod tests {
         assert!(ext_ws.join(".operon").join("port-update.md").is_file());
 
         let updated_perms = env.store.config().load_permissions().await.unwrap();
-        let canon_ext = fs::canonicalize(&ext_ws).unwrap();
+        let canon_ext = crate::policy::strip_windows_verbatim_prefix(
+            fs::canonicalize(&ext_ws).unwrap(),
+        );
         assert!(
             updated_perms
                 .allowed_directories

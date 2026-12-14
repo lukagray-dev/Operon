@@ -70,7 +70,6 @@ export interface SessionSummary {
   updated_at: string;
   message_count: number;
   pinned: boolean;
-  archived: boolean;
   content_hash: string;
 }
 

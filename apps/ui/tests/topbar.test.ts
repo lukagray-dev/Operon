@@ -6,14 +6,13 @@
  * - Floating menu & cascading submenu viewport clamping (`computeDropdownCoordinates`, `computeSubmenuCoordinates`)
  * - `formatSessionAsMarkdown` & `buildSessionDeeplink`
  * - `appState.overviewOpen` toggle & empty-session reset
- * - Topbar JSON-RPC 2.0 wrappers (`session.get`, `session.archive`, `window.new`, `shell.open_in`)
+ * - Topbar JSON-RPC 2.0 wrappers (`session.get`, `window.new`, `shell.open_in`)
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
   getSessionBundleIpc,
-  archiveSessionIpc,
   openInAppIpc,
   openNewWindowIpc,
 } from "../src/ts/main-content/topbar/ipc.js";
@@ -42,7 +41,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-01T10:05:00Z",
     message_count: 4,
     pinned: false,
-    archived: false,
     content_hash: "h1",
   },
   {
@@ -56,7 +54,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-02T10:20:00Z",
     message_count: 8,
     pinned: true,
-    archived: false,
     content_hash: "h2",
   },
   {
@@ -70,7 +67,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-03T09:10:00Z",
     message_count: 2,
     pinned: false,
-    archived: false,
     content_hash: "h3",
   },
 ];
@@ -305,15 +301,6 @@ test("Topbar IPC wrappers integrate cleanly with RpcClient and mockTransport", a
     await openNewWindowIpc();
     await openInAppIpc("vscode", "D:\\Operon");
     await assert.rejects(() => openInAppIpc("vscode", "  "), /RPC -32602/);
-
-    const archived = await archiveSessionIpc("wrk_01J9X9A1B2C3D4E5F6G7H8J9K0", true);
-    assert.equal(archived.archived, true);
-
-    const listed = await client.call<{ sessions: SessionSummary[] }>("session.list");
-    assert.equal(
-      listed.sessions.some((s) => s.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0"),
-      false,
-    );
   } finally {
     resetRpcForTests(null);
   }

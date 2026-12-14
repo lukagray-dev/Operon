@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::paths::OperonPaths;
 use crate::context::types::{ContentBlock, SessionMessage};
-use crate::policy::path_guard::resolve_fs_target_path;
+use crate::policy::path_guard::{resolve_fs_target_path, strip_windows_verbatim_prefix};
 use crate::tools::fs::read_files::args::parse_args as parse_read_files_args;
 use crate::tools::fs::shared::range::parse_path_and_range;
 
@@ -94,7 +94,7 @@ impl ReadLedger {
 
     /// Records that `path` was read (optionally bounded to `range`).
     pub fn record_read(&mut self, path: impl Into<PathBuf>, range: Option<ReadRange>) {
-        let key = path.into();
+        let key = strip_windows_verbatim_prefix(path.into());
         let list = self.entries.entry(key).or_default();
         if !list.contains(&range) {
             list.push(range);
@@ -104,13 +104,15 @@ impl ReadLedger {
     /// Returns `true` if `path` has been read at least once in the active window.
     #[must_use]
     pub fn has_read(&self, path: &Path) -> bool {
-        self.entries.contains_key(path)
+        let key = strip_windows_verbatim_prefix(path.to_path_buf());
+        self.entries.contains_key(&key)
     }
 
     /// Returns all recorded ranges for `path`, if any.
     #[must_use]
     pub fn ranges_for(&self, path: &Path) -> Option<&[Option<ReadRange>]> {
-        self.entries.get(path).map(Vec::as_slice)
+        let key = strip_windows_verbatim_prefix(path.to_path_buf());
+        self.entries.get(&key).map(Vec::as_slice)
     }
 
     /// Returns how many distinct file paths are currently tracked.

@@ -18,5 +18,6 @@ pub use evaluator::{
 pub use path_guard::{
     PathBoundaryStatus, canonicalize_allowed_directories, canonicalize_with_ancestor,
     check_fs_path_boundary, extract_fs_tool_targets, resolve_fs_target_path,
-    strip_read_range_suffix, suggested_allowlist_root,
+    strip_read_range_suffix, strip_verbatim_str, strip_windows_verbatim_prefix,
+    suggested_allowlist_root,
 };

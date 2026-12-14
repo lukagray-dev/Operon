@@ -690,10 +690,8 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
 
       case "session.list": {
         const modeFilter = typeof params.mode === "string" ? params.mode : null;
-        const includeArchived = params.archived === true;
         const query = typeof params.query === "string" ? params.query.trim().toLowerCase() : "";
         const filtered = sessions.filter((item) => {
-          if (!includeArchived && item.archived) return false;
           if (modeFilter && item.mode !== modeFilter) return false;
           if (!query) return true;
           return (
@@ -725,7 +723,6 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           updated_at: now,
           message_count: 0,
           pinned: false,
-          archived: false,
           content_hash: `sha256:${seq}`,
         };
         sessions.unshift(session);
@@ -837,19 +834,6 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         sessions[idx] = {
           ...sessions[idx],
           pinned: params.pinned,
-          updated_at: new Date().toISOString(),
-        };
-        emitStorageChanged(["~/.operon/index.json"], ["index"]);
-        return okReply(id, { session: sessions[idx] });
-      }
-
-      case "session.archive": {
-        const idx = findSessionIdx(params.session_id);
-        if (idx === -1 || typeof params.archived !== "boolean")
-          return errReply(id, -32602, "Invalid params for session.archive");
-        sessions[idx] = {
-          ...sessions[idx],
-          archived: params.archived,
           updated_at: new Date().toISOString(),
         };
         emitStorageChanged(["~/.operon/index.json"], ["index"]);
@@ -981,6 +965,34 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         sessionContexts.delete(removed.id);
         emitStorageChanged(["~/.operon/index.json"], ["index", "session"]);
         return okReply(id, { ok: true });
+      }
+
+      case "workspace.list_entries": {
+        const kind = typeof params.kind === "string" ? params.kind : "files";
+        const query = typeof params.query === "string" ? params.query.trim().toLowerCase() : "";
+        const mockMap: Record<string, Array<{ path: string; kind: string }>> = {
+          files: [
+            { path: "src/main.rs", kind: "file" },
+            { path: "src/lib.rs", kind: "file" },
+            { path: "Cargo.toml", kind: "file" },
+            { path: "README.md", kind: "file" },
+            { path: "apps/ui/src/ts/app.ts", kind: "file" },
+          ],
+          directories: [
+            { path: "src", kind: "directory" },
+            { path: "apps/ui", kind: "directory" },
+            { path: "crates/operon-rs", kind: "directory" },
+            { path: "docs", kind: "directory" },
+          ],
+          rules: [
+            { path: "AGENTS.md", kind: "rule" },
+            { path: "SOUL.md", kind: "rule" },
+          ],
+        };
+        const list = (mockMap[kind] ?? []).filter(
+          (entry) => !query || entry.path.toLowerCase().includes(query),
+        );
+        return okReply(id, { entries: list });
       }
 
       default: {

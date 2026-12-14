@@ -8,16 +8,29 @@
  */
 
 import { buildSidebarRenderModel, sidebarState } from "../../left-sidebar/state.js";
-import { showPromptDialog } from "../../shared/dialog.js";
+import { pickDirectoryWithFallback } from "../../shared/directoryPicker.js";
+import { appState } from "../../shared/state.js";
 import type { ProviderInfo, ReasoningEffort } from "../../shared/types.js";
-import { computeInputPopoverCoordinates, resolveProviderIconClass } from "./state.js";
-import type { InputDisplayModel, InputPopoverKind } from "./types.js";
+import { listWorkspaceEntriesIpc } from "./ipc.js";
+import {
+  computeInputPopoverCoordinates,
+  getMentionCategoriesForMode,
+  getSlashCommandsForMode,
+  resolveProviderIconClass,
+} from "./state.js";
+import type {
+  InputDisplayModel,
+  InputPopoverKind,
+  InputTriggerMatch,
+  MentionCategoryDescriptor,
+} from "./types.js";
 
 export interface InputPopoverCallbacks {
   onSelectWorkspace: (workspaceDir: string) => void;
   onSelectBranch: (branchName: string) => void;
   onTriggerFilePicker: () => void;
   onInsertPrefix: (prefix: "@" | "/") => void;
+  onApplyTriggerCompletion: (match: InputTriggerMatch, insertion: string) => void;
   onSelectModel: (
     providerId: string,
     modelId: string,
@@ -37,10 +50,17 @@ const REASONING_OPTIONS: ReadonlyArray<{ effort: ReasoningEffort; label: string 
 let activePopoverEl: HTMLElement | null = null;
 let activeAnchorEl: HTMLElement | null = null;
 let activePopoverKind: InputPopoverKind | null = null;
+let activeTriggerItems: HTMLButtonElement[] = [];
+let activeTriggerIndex = 0;
 
 /** Returns whether any input panel popover is currently open. */
 export function isInputPopoverOpen(): boolean {
   return activePopoverEl !== null;
+}
+
+/** Returns whether a `/` or `@` trigger drop-up is currently open. */
+export function isTriggerPopoverOpen(): boolean {
+  return activePopoverKind === "slash" || activePopoverKind === "mention";
 }
 
 /** Closes any open input popover and resets its anchor ARIA/active state. */
@@ -55,6 +75,51 @@ export function dismissInputPopovers(): void {
     activeAnchorEl = null;
   }
   activePopoverKind = null;
+  activeTriggerItems = [];
+  activeTriggerIndex = 0;
+}
+
+function setActiveTriggerIndex(nextIndex: number): void {
+  if (activeTriggerItems.length === 0) {
+    activeTriggerIndex = 0;
+    return;
+  }
+  const len = activeTriggerItems.length;
+  activeTriggerIndex = ((nextIndex % len) + len) % len;
+  activeTriggerItems.forEach((btn, idx) => {
+    const selected = idx === activeTriggerIndex;
+    btn.classList.toggle("is-highlighted", selected);
+    btn.setAttribute("aria-selected", String(selected));
+    if (selected && typeof btn.scrollIntoView === "function") {
+      btn.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+/**
+ * Handles keyboard navigation (`ArrowUp`, `ArrowDown`, `Enter`, `Tab`) while a
+ * `/` or `@` trigger drop-up is open. Returns `true` if the event was handled.
+ */
+export function handleTriggerPopoverKeydown(event: KeyboardEvent): boolean {
+  if (!isTriggerPopoverOpen() || activeTriggerItems.length === 0) {
+    return false;
+  }
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    setActiveTriggerIndex(activeTriggerIndex + 1);
+    return true;
+  }
+  if (event.key === "ArrowUp") {
+    event.preventDefault();
+    setActiveTriggerIndex(activeTriggerIndex - 1);
+    return true;
+  }
+  if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    activeTriggerItems[activeTriggerIndex]?.click();
+    return true;
+  }
+  return false;
 }
 
 /** Handles global `Escape` dismissal when an input popover is open. */
@@ -236,16 +301,12 @@ function buildProjectPopover(
 
   menu.appendChild(
     createActionRow("Open Project Folder...", "icon-input-folder", () => {
-      void showPromptDialog({
+      void pickDirectoryWithFallback({
         title: "Select Project Workspace",
-        message: "Enter a local project folder path for this Work conversation:",
-        defaultValue: model.resolvedWorkspaceDir ?? "",
-        placeholder: "D:\\Projects\\my-app",
-        confirmText: "Use Folder",
-        icon: "folder",
-      }).then((entered) => {
-        if (entered && entered.trim()) {
-          callbacks.onSelectWorkspace(entered.trim());
+        defaultPath: model.resolvedWorkspaceDir ?? "",
+      }).then((selected) => {
+        if (selected && selected.trim()) {
+          callbacks.onSelectWorkspace(selected.trim());
         }
       });
     }),
@@ -282,7 +343,10 @@ function buildBranchPopover(
   return menu;
 }
 
-function buildAttachPopover(callbacks: InputPopoverCallbacks): HTMLElement {
+function buildAttachPopover(
+  model: InputDisplayModel,
+  callbacks: InputPopoverCallbacks,
+): HTMLElement {
   const menu = document.createElement("div");
   menu.className = "input-popover input-popover--attach";
   menu.setAttribute("role", "menu");
@@ -295,7 +359,7 @@ function buildAttachPopover(callbacks: InputPopoverCallbacks): HTMLElement {
   );
   menu.appendChild(
     createActionRow(
-      "Mention File",
+      model.activeMode === "research" ? "Mention" : "Mention File",
       "icon-input-at",
       () => {
         callbacks.onInsertPrefix("@");
@@ -316,6 +380,292 @@ function buildAttachPopover(callbacks: InputPopoverCallbacks): HTMLElement {
 
   menu.addEventListener("click", (event) => event.stopPropagation());
   return menu;
+}
+
+function createTriggerRow(
+  titleText: string,
+  subtitleText: string | undefined,
+  iconClass: string,
+  onClick: () => void,
+  keepOpenOnClick: boolean = false,
+): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "input-popover-item input-trigger-item";
+  btn.setAttribute("role", "option");
+  btn.setAttribute("aria-selected", "false");
+
+  const main = document.createElement("span");
+  main.className = "input-popover-item-main input-trigger-main";
+
+  const icon = document.createElement("span");
+  icon.className = `ui-icon ${iconClass}`;
+  icon.setAttribute("aria-hidden", "true");
+  main.appendChild(icon);
+
+  const label = document.createElement("span");
+  label.className = "input-trigger-label";
+  label.textContent = titleText;
+  main.appendChild(label);
+
+  if (subtitleText) {
+    const desc = document.createElement("span");
+    desc.className = "input-trigger-desc";
+    desc.textContent = subtitleText;
+    main.appendChild(desc);
+  }
+
+  btn.appendChild(main);
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!keepOpenOnClick) {
+      dismissInputPopovers();
+    }
+    onClick();
+  });
+
+  return btn;
+}
+
+function buildSlashPopover(
+  model: InputDisplayModel,
+  match: InputTriggerMatch,
+  callbacks: InputPopoverCallbacks,
+): { menu: HTMLElement; items: HTMLButtonElement[] } {
+  const menu = document.createElement("div");
+  menu.className = "input-popover input-popover--slash";
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", "Slash commands");
+
+  const commands = getSlashCommandsForMode(model.activeMode, match.query);
+  const items: HTMLButtonElement[] = [];
+
+  for (const cmd of commands) {
+    const row = createTriggerRow(
+      cmd.label,
+      cmd.description,
+      cmd.iconClass,
+      () => {
+        callbacks.onApplyTriggerCompletion(match, `${cmd.command} `);
+      },
+    );
+    items.push(row);
+    menu.appendChild(row);
+  }
+
+  if (items.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "input-popover-empty";
+    empty.textContent = "No matching slash commands";
+    menu.appendChild(empty);
+  }
+
+  menu.addEventListener("click", (event) => event.stopPropagation());
+  return { menu, items };
+}
+
+function renderMentionDrilldown(
+  menu: HTMLElement,
+  category: MentionCategoryDescriptor,
+  model: InputDisplayModel,
+  match: InputTriggerMatch,
+  callbacks: InputPopoverCallbacks,
+): void {
+  menu.textContent = "";
+  activeTriggerItems = [];
+
+  const header = document.createElement("div");
+  header.className = "input-mention-drilldown-header";
+
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "input-mention-back-btn";
+  backBtn.textContent = `← ${category.label}`;
+  backBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const rebuilt = buildMentionPopover(model, match, callbacks);
+    menu.textContent = "";
+    while (rebuilt.menu.firstChild) {
+      menu.appendChild(rebuilt.menu.firstChild);
+    }
+    activeTriggerItems = rebuilt.items;
+    setActiveTriggerIndex(0);
+  });
+  header.appendChild(backBtn);
+
+  const searchInput = document.createElement("input");
+  searchInput.type = "text";
+  searchInput.className = "input-mention-search";
+  searchInput.placeholder = `Filter ${category.label.toLowerCase()}...`;
+  header.appendChild(searchInput);
+  menu.appendChild(header);
+
+  const listWrap = document.createElement("div");
+  listWrap.className = "input-mention-list";
+  menu.appendChild(listWrap);
+
+  const renderResults = (items: Array<{ label: string; sub?: string; insert: string; icon: string }>) => {
+    listWrap.textContent = "";
+    activeTriggerItems = [];
+    for (const entry of items) {
+      const row = createTriggerRow(entry.label, entry.sub, entry.icon, () => {
+        callbacks.onApplyTriggerCompletion(match, `${entry.insert} `);
+      });
+      activeTriggerItems.push(row);
+      listWrap.appendChild(row);
+    }
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "input-popover-empty";
+      empty.textContent = `No ${category.label.toLowerCase()} found`;
+      listWrap.appendChild(empty);
+    }
+    setActiveTriggerIndex(0);
+  };
+
+  if (category.id === "conversation") {
+    const loadConversations = (q: string) => {
+      const needle = q.trim().toLowerCase();
+      const sessions = sidebarState
+        .getSessions()
+        .filter((s) => !needle || s.title.toLowerCase().includes(needle))
+        .slice(0, 50);
+      renderResults(
+        sessions.map((s) => ({
+          label: s.title,
+          sub: s.mode === "work" ? (s.workspace_dir ?? "Work") : "Research",
+          insert: `@${s.title}`,
+          icon: "icon-input-chats",
+        })),
+      );
+    };
+    loadConversations("");
+    searchInput.addEventListener("input", () => loadConversations(searchInput.value));
+    searchInput.focus();
+    return;
+  }
+
+  const kind = category.id === "directories" ? "directories" : category.id === "rules" ? "rules" : "files";
+  const icon =
+    kind === "directories"
+      ? "icon-input-folder"
+      : kind === "rules"
+        ? "icon-input-rules"
+        : "icon-input-file";
+
+  const loading = document.createElement("div");
+  loading.className = "input-popover-empty";
+  loading.textContent = `Loading ${category.label.toLowerCase()}...`;
+  listWrap.appendChild(loading);
+
+  const fetchEntries = (q: string) => {
+    void listWorkspaceEntriesIpc(model.resolvedWorkspaceDir, kind, q, 60)
+      .then((entries) => {
+        renderResults(
+          entries.map((entry) => ({
+            label: entry.path,
+            insert: `@${entry.path}`,
+            icon,
+          })),
+        );
+      })
+      .catch(() => {
+        renderResults([]);
+      });
+  };
+  fetchEntries("");
+  searchInput.addEventListener("input", () => fetchEntries(searchInput.value));
+  searchInput.focus();
+}
+
+function buildMentionPopover(
+  model: InputDisplayModel,
+  match: InputTriggerMatch,
+  callbacks: InputPopoverCallbacks,
+): { menu: HTMLElement; items: HTMLButtonElement[] } {
+  const menu = document.createElement("div");
+  menu.className = "input-popover input-popover--mention";
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", "Mention context");
+
+  const googleSignedIn = appState.getSnapshot().authAccount !== null;
+  const hasWorkspace = Boolean(model.resolvedWorkspaceDir && model.resolvedWorkspaceDir.trim());
+  const categories = getMentionCategoriesForMode(
+    model.activeMode,
+    googleSignedIn,
+    hasWorkspace,
+    match.query,
+  );
+  const items: HTMLButtonElement[] = [];
+
+  for (const cat of categories) {
+    const keepOpen =
+      cat.id === "files" ||
+      cat.id === "directories" ||
+      cat.id === "rules" ||
+      cat.id === "conversation";
+    const row = createTriggerRow(
+      cat.label,
+      cat.subtitle,
+      cat.iconClass,
+      () => {
+        if (cat.id === "google_drive" && !googleSignedIn) {
+          appState.openSettings("connectors");
+          return;
+        }
+        if (cat.directToken) {
+          callbacks.onApplyTriggerCompletion(match, `${cat.directToken} `);
+          return;
+        }
+        renderMentionDrilldown(menu, cat, model, match, callbacks);
+      },
+      keepOpen,
+    );
+    items.push(row);
+    menu.appendChild(row);
+  }
+
+  if (items.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "input-popover-empty";
+    empty.textContent = "No matching mention sources";
+    menu.appendChild(empty);
+  }
+
+  menu.addEventListener("click", (event) => event.stopPropagation());
+  return { menu, items };
+}
+
+/**
+ * Opens or updates the `/` slash command or `@` mention drop-up anchored to `anchor`.
+ */
+export function showTriggerPopover(
+  kind: "slash" | "mention",
+  anchor: HTMLElement,
+  model: InputDisplayModel,
+  match: InputTriggerMatch,
+  callbacks: InputPopoverCallbacks,
+): void {
+  dismissInputPopovers();
+
+  const built =
+    kind === "slash"
+      ? buildSlashPopover(model, match, callbacks)
+      : buildMentionPopover(model, match, callbacks);
+
+  activePopoverEl = built.menu;
+  activeAnchorEl = anchor;
+  activePopoverKind = kind;
+  activeTriggerItems = built.items;
+  setActiveTriggerIndex(0);
+
+  // Match the input pill width when anchored to `#input-pill` for a clean full-width drop-up.
+  const anchorRect = anchor.getBoundingClientRect();
+  if (anchorRect.width > 240) {
+    built.menu.style.width = `${Math.round(anchorRect.width)}px`;
+  }
+
+  positionPopover(built.menu, anchor, "start", true);
 }
 
 function buildModelPopover(
@@ -448,12 +798,14 @@ export function toggleInputPopover(
       popover = buildBranchPopover(model, availableBranches, callbacks);
       break;
     case "attach":
-      popover = buildAttachPopover(callbacks);
+      popover = buildAttachPopover(model, callbacks);
       break;
     case "model":
       popover = buildModelPopover(model, providers, callbacks);
       align = "end";
       break;
+    default:
+      return;
   }
 
   activePopoverEl = popover;

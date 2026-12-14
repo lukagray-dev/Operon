@@ -10,12 +10,15 @@
 import { extractWorkspaceFolderName } from "../../left-sidebar/state.js";
 import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import type { AppStateSnapshot } from "../../shared/state.js";
-import type { ReasoningEffort, SessionSummary } from "../../shared/types.js";
+import type { ReasoningEffort, SessionMode, SessionSummary } from "../../shared/types.js";
 import type {
   ContextUsageMetrics,
   FloatingPopoverCoords,
   InputDisplayModel,
   InputLocalState,
+  InputTriggerMatch,
+  MentionCategoryDescriptor,
+  SlashCommandDescriptor,
 } from "./types.js";
 
 const VIEWPORT_MARGIN_PX = 8;
@@ -190,7 +193,7 @@ export function buildInputDisplayModel(
 ): InputDisplayModel {
   const activeSession =
     snapshot.activeSessionId !== null
-      ? (sessions.find((item) => item.id === snapshot.activeSessionId && !item.archived) ?? null)
+      ? (sessions.find((item) => item.id === snapshot.activeSessionId) ?? null)
       : null;
 
   const resolvedWorkspaceDir =
@@ -326,4 +329,185 @@ export function applySelectedModelContextLimit(
       : 0;
   local.contextWindowLimit = safeLimit;
   return safeLimit;
+}
+
+const SLASH_COMMANDS: ReadonlyArray<SlashCommandDescriptor> = [
+  {
+    id: "side-question",
+    command: "/side-question",
+    label: "Side Question",
+    description: "Ask a quick side question without derailing the main thread.",
+    iconClass: "icon-input-ask",
+    workOnly: false,
+  },
+  {
+    id: "compact",
+    command: "/compact",
+    label: "Compact",
+    description: "Compact the conversation now to free up the context window.",
+    iconClass: "icon-input-compact",
+    workOnly: false,
+  },
+  {
+    id: "grill",
+    command: "/grill",
+    label: "Grill",
+    description: "Interview me to align on requirements and design decisions.",
+    iconClass: "icon-input-ask",
+    workOnly: false,
+  },
+  {
+    id: "plan",
+    command: "/plan",
+    label: "Plan",
+    description: "Plan carefully before executing a task.",
+    iconClass: "icon-input-plan",
+    workOnly: true,
+  },
+  {
+    id: "boost",
+    command: "/boost",
+    label: "Boost",
+    description: "Deep thinking, strategic planning, and rigorous verification.",
+    iconClass: "icon-input-boost",
+    workOnly: true,
+  },
+  {
+    id: "cron",
+    command: "/cron",
+    label: "Cron",
+    description: "Run an instruction on a recurring schedule or one-time timer.",
+    iconClass: "icon-input-cron",
+    workOnly: false,
+  },
+];
+
+/**
+ * Returns slash commands available for `mode`, optionally filtered by `query`.
+ * Research mode excludes Work-only commands (`Plan` and `Boost`).
+ */
+export function getSlashCommandsForMode(
+  mode: SessionMode,
+  query: string = "",
+): SlashCommandDescriptor[] {
+  const needle = query.trim().toLowerCase();
+  return SLASH_COMMANDS.filter((cmd) => {
+    if (mode === "research" && cmd.workOnly) {
+      return false;
+    }
+    if (!needle) {
+      return true;
+    }
+    return (
+      cmd.label.toLowerCase().includes(needle) ||
+      cmd.command.slice(1).toLowerCase().includes(needle) ||
+      cmd.description.toLowerCase().includes(needle)
+    );
+  });
+}
+
+/**
+ * Returns `@` mention categories available for `mode`.
+ * Research mode omits workspace-dependent `Files` and `Directories`.
+ */
+export function getMentionCategoriesForMode(
+  mode: SessionMode,
+  googleSignedIn: boolean,
+  hasWorkspace: boolean,
+  query: string = "",
+): MentionCategoryDescriptor[] {
+  const all: MentionCategoryDescriptor[] = [
+    {
+      id: "files",
+      label: "Files",
+      subtitle: "Search workspace files",
+      iconClass: "icon-input-file",
+      requiresWorkspace: true,
+    },
+    {
+      id: "directories",
+      label: "Directories",
+      subtitle: "Search workspace folders",
+      iconClass: "icon-input-folder",
+      requiresWorkspace: true,
+    },
+    {
+      id: "rules",
+      label: "Rules",
+      subtitle: "Browse rules",
+      iconClass: "icon-input-rules",
+      requiresWorkspace: false,
+    },
+    {
+      id: "conversation",
+      label: "Conversation",
+      subtitle: "Search conversations",
+      iconClass: "icon-input-chats",
+      requiresWorkspace: false,
+    },
+    {
+      id: "terminal",
+      label: "Terminal",
+      iconClass: "icon-input-terminal",
+      requiresWorkspace: false,
+      directToken: "@terminal",
+    },
+    {
+      id: "google_drive",
+      label: "Google Drive",
+      subtitle: googleSignedIn
+        ? "Search Google Drive files"
+        : "Connect Google Drive in Connectors to search files",
+      iconClass: "icon-input-drive",
+      requiresWorkspace: false,
+      directToken: googleSignedIn ? "@drive" : undefined,
+    },
+  ];
+
+  const needle = query.trim().toLowerCase();
+  return all.filter((cat) => {
+    if (mode === "research" && cat.requiresWorkspace) {
+      return false;
+    }
+    if (cat.requiresWorkspace && !hasWorkspace) {
+      return false;
+    }
+    if (!needle) {
+      return true;
+    }
+    return (
+      cat.label.toLowerCase().includes(needle) ||
+      (cat.subtitle ?? "").toLowerCase().includes(needle)
+    );
+  });
+}
+
+/**
+ * Detects an active `/` or `@` trigger at `cursorPos` when the trigger appears
+ * at index 0 or immediately after whitespace (` ` / `\n` / `\t`).
+ */
+export function detectInputTrigger(text: string, cursorPos: number): InputTriggerMatch | null {
+  const safeCursor = Math.max(0, Math.min(text.length, cursorPos));
+  const beforeCursor = text.slice(0, safeCursor);
+
+  for (let i = beforeCursor.length - 1; i >= 0; i -= 1) {
+    const ch = beforeCursor[i];
+    if (ch === "/" || ch === "@") {
+      const prevChar = i > 0 ? beforeCursor[i - 1] : "";
+      if (i === 0 || /\s/.test(prevChar)) {
+        const query = beforeCursor.slice(i + 1);
+        return {
+          trigger: ch,
+          query,
+          startIndex: i,
+          endIndex: safeCursor,
+        };
+      }
+      return null;
+    }
+    if (/\s/.test(ch)) {
+      return null;
+    }
+  }
+  return null;
 }

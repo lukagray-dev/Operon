@@ -8,6 +8,8 @@
   flex-direction: column;
   gap: 20px;
   width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
   padding: 16px 8px 20px 8px;
   min-height: 100%;
 }

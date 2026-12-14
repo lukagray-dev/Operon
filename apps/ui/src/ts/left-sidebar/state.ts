@@ -42,7 +42,7 @@ export function buildSidebarRenderModel(
   const query = searchQuery.trim().toLowerCase();
 
   const matching = sessions.filter((item) => {
-    if (item.archived || item.mode !== mode) {
+    if (item.mode !== mode) {
       return false;
     }
     if (!query) {

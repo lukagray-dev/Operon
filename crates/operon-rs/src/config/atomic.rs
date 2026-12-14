@@ -57,14 +57,14 @@ impl PathLockRegistry {
 
 fn normalize_lock_key(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
-        return canon;
+        return crate::policy::strip_windows_verbatim_prefix(canon);
     }
     if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
         && let Ok(canon_parent) = fs::canonicalize(parent)
     {
-        return canon_parent.join(name);
+        return crate::policy::strip_windows_verbatim_prefix(canon_parent).join(name);
     }
-    path.to_path_buf()
+    crate::policy::strip_windows_verbatim_prefix(path.to_path_buf())
 }
 
 /// Atomically writes `bytes` to `target` using `.tmp-<uuid>` -> `sync_all()` -> `rename`.

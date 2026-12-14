@@ -23,7 +23,9 @@ pub fn execute(paths: &OperonPaths, args: &MemorySearchArgs) -> GrepSearchExecut
         };
     }
 
-    let canon_mem = fs::canonicalize(&mem_dir).unwrap_or(mem_dir);
+    let canon_mem = fs::canonicalize(&mem_dir)
+        .map(crate::policy::strip_windows_verbatim_prefix)
+        .unwrap_or(mem_dir);
     execute_grep_in_roots(&GrepQuery {
         tool_name: "memory_search",
         roots: vec![canon_mem.clone()],

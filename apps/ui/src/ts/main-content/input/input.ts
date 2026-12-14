@@ -40,6 +40,9 @@ import {
 import {
   dismissInputPopovers,
   handleInputPopoverKeydown,
+  handleTriggerPopoverKeydown,
+  isTriggerPopoverOpen,
+  showTriggerPopover,
   toggleInputPopover,
   type InputPopoverCallbacks,
 } from "./menu.js";
@@ -47,9 +50,15 @@ import {
   applySelectedModelContextLimit,
   buildInputDisplayModel,
   computeTextareaAutoHeight,
+  detectInputTrigger,
   formatFileSize,
 } from "./state.js";
-import type { InputAttachmentDraft, InputDisplayModel, InputLocalState } from "./types.js";
+import type {
+  InputAttachmentDraft,
+  InputDisplayModel,
+  InputLocalState,
+  InputTriggerMatch,
+} from "./types.js";
 
 const MAX_TEXTAREA_LINES = 6.5;
 
@@ -533,6 +542,21 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
       const end = textarea.value.length;
       textarea.setSelectionRange(end, end);
       renderInputPanel();
+      syncTriggerPopoverFromTextarea(textarea);
+    },
+    onApplyTriggerCompletion: (match: InputTriggerMatch, insertion: string) => {
+      const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+      if (!textarea) {
+        return;
+      }
+      const before = localState.draftText.slice(0, match.startIndex);
+      const after = localState.draftText.slice(match.endIndex);
+      localState.draftText = `${before}${insertion}${after}`;
+      textarea.value = localState.draftText;
+      const nextCursor = before.length + insertion.length;
+      textarea.focus();
+      textarea.setSelectionRange(nextCursor, nextCursor);
+      renderInputPanel();
     },
     onSelectModel: (
       providerId: string,
@@ -582,6 +606,25 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
   };
 }
 
+function syncTriggerPopoverFromTextarea(textarea: HTMLTextAreaElement): void {
+  const cursor = textarea.selectionStart ?? textarea.value.length;
+  const match = detectInputTrigger(textarea.value, cursor);
+  if (!match) {
+    if (isTriggerPopoverOpen()) {
+      dismissInputPopovers();
+    }
+    return;
+  }
+  const anchor = document.getElementById("input-pill") ?? textarea;
+  showTriggerPopover(
+    match.trigger === "/" ? "slash" : "mention",
+    anchor,
+    getDisplayModel(),
+    match,
+    getPopoverCallbacks(),
+  );
+}
+
 function setupInputControls(host: HostKind): void {
   const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
   const filePicker = document.getElementById("input-file-picker") as HTMLInputElement | null;
@@ -593,19 +636,77 @@ function setupInputControls(host: HostKind): void {
   const autoApproveBtn = document.getElementById("btn-input-auto-approve");
   const modelBtn = document.getElementById("btn-input-model");
   const inputPill = document.getElementById("input-pill");
+  const inputRegion = document.getElementById("main-input-region");
+  const inputShell = document.getElementById("input-shell");
 
   textarea?.addEventListener("input", () => {
     localState.draftText = textarea.value;
     renderInputPanel();
+    syncTriggerPopoverFromTextarea(textarea);
+  });
+
+  textarea?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    syncTriggerPopoverFromTextarea(textarea);
   });
 
   textarea?.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (handleTriggerPopoverKeydown(event)) {
+      return;
+    }
     // On desktop/VS Code/Chrome, Enter submits unless Shift is held (or IME composing).
     if (host !== "mobile" && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       void submitPrompt();
     }
   });
+
+  // Drag-and-drop media and files onto the input panel
+  if (inputRegion) {
+    let dragDepth = 0;
+    const setDragOver = (active: boolean) => {
+      inputShell?.classList.toggle("is-drag-over", active);
+      inputPill?.classList.toggle("is-drag-over", active);
+    };
+
+    inputRegion.addEventListener("dragenter", (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) {
+        return;
+      }
+      event.preventDefault();
+      dragDepth += 1;
+      setDragOver(true);
+    });
+
+    inputRegion.addEventListener("dragover", (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) {
+        return;
+      }
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "copy";
+      }
+      setDragOver(true);
+    });
+
+    inputRegion.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) {
+        setDragOver(false);
+      }
+    });
+
+    inputRegion.addEventListener("drop", (event: DragEvent) => {
+      const files = event.dataTransfer?.files;
+      dragDepth = 0;
+      setDragOver(false);
+      if (files && files.length > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        void addFilesToDraft(files);
+      }
+    });
+  }
 
   textarea?.addEventListener("paste", (event: ClipboardEvent) => {
     const files = event.clipboardData?.files;

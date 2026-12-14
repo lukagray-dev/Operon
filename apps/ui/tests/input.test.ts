@@ -27,8 +27,11 @@ import {
   computeContextUsageMetrics,
   computeInputPopoverCoordinates,
   computeTextareaAutoHeight,
+  detectInputTrigger,
   formatFileSize,
   formatReasoningLabel,
+  getMentionCategoriesForMode,
+  getSlashCommandsForMode,
   resolveProviderIconClass,
   shouldShowProjectBranchBar,
 } from "../src/ts/main-content/input/state.js";
@@ -69,7 +72,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-07T10:00:00Z",
     message_count: 0,
     pinned: false,
-    archived: false,
     content_hash: "h_empty",
   },
   {
@@ -83,7 +85,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-07T10:05:00Z",
     message_count: 2,
     pinned: false,
-    archived: false,
     content_hash: "h_active",
   },
   {
@@ -97,7 +98,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-07T10:00:00Z",
     message_count: 0,
     pinned: false,
-    archived: false,
     content_hash: "h_stand",
   },
   {
@@ -111,7 +111,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-07T10:00:00Z",
     message_count: 0,
     pinned: false,
-    archived: false,
     content_hash: "h_chn",
   },
   {
@@ -125,7 +124,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-07T10:00:00Z",
     message_count: 0,
     pinned: false,
-    archived: false,
     content_hash: "h_res",
   },
 ];
@@ -508,4 +506,48 @@ test("switching active model mid-session immediately updates context window limi
   assert.ok(after.contextMetrics.tooltipText.includes("64,000 / 200,000 tokens (32%)"));
 
   appState.resetForTests();
+});
+
+test("detectInputTrigger triggers at start or after whitespace and filters slash/mention options by mode", () => {
+  assert.deepEqual(detectInputTrigger("/", 1), {
+    trigger: "/",
+    query: "",
+    startIndex: 0,
+    endIndex: 1,
+  });
+  assert.deepEqual(detectInputTrigger("hello /pl", 9), {
+    trigger: "/",
+    query: "pl",
+    startIndex: 6,
+    endIndex: 9,
+  });
+  assert.equal(detectInputTrigger("http://example.com", 18), null);
+  assert.equal(detectInputTrigger("email@domain", 12), null);
+  assert.deepEqual(detectInputTrigger("check @src", 10), {
+    trigger: "@",
+    query: "src",
+    startIndex: 6,
+    endIndex: 10,
+  });
+
+  const workCommands = getSlashCommandsForMode("work").map((c) => c.label);
+  assert.deepEqual(workCommands, ["Side Question", "Compact", "Grill", "Plan", "Boost", "Cron"]);
+
+  const researchCommands = getSlashCommandsForMode("research").map((c) => c.label);
+  assert.deepEqual(researchCommands, ["Side Question", "Compact", "Grill", "Cron"]);
+
+  const workMentions = getMentionCategoriesForMode("work", false, true).map((c) => c.label);
+  assert.deepEqual(workMentions, [
+    "Files",
+    "Directories",
+    "Rules",
+    "Conversation",
+    "Terminal",
+    "Google Drive",
+  ]);
+
+  const researchMentions = getMentionCategoriesForMode("research", false, false).map(
+    (c) => c.label,
+  );
+  assert.deepEqual(researchMentions, ["Rules", "Conversation", "Terminal", "Google Drive"]);
 });

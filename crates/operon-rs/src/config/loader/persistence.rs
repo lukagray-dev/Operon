@@ -127,9 +127,12 @@ impl ConfigStore {
         Ok(next.redacted())
     }
 
-    /// Loads `config/permissions.json`.
+    /// Loads `config/permissions.json` and strips any legacy Windows `\\?\` verbatim prefixes.
     pub async fn load_permissions(&self) -> Result<PermissionsConfig> {
-        read_json_locked(&self.locks, &self.paths.permissions_json()).await
+        let mut perms: PermissionsConfig =
+            read_json_locked(&self.locks, &self.paths.permissions_json()).await?;
+        perms.allowed_directories = normalize_preserved_directories(perms.allowed_directories);
+        Ok(perms)
     }
 
     /// Validates and saves `config/permissions.json` while preserving all entries in
@@ -146,9 +149,10 @@ impl ConfigStore {
     }
 
     /// Appends `dir_path` to `allowed_directories` in `config/permissions.json` if absent,
-    /// preserving all existing local and foreign-OS entries verbatim.
+    /// preserving all existing local and foreign-OS entries verbatim (while stripping Windows `\\?\`).
     pub async fn add_allowed_directory(&self, dir_path: &str) -> Result<PermissionsConfig> {
-        let trimmed = dir_path.trim();
+        let trimmed = crate::policy::strip_verbatim_str(dir_path.trim());
+        let trimmed = trimmed.trim();
         if trimmed.is_empty() {
             return Err(OperonError::Validation(
                 "allowed directory path must not be empty".to_string(),
@@ -291,12 +295,14 @@ fn validate_version(file_label: &str, version: u32, expected: u32) -> Result<()>
     Ok(())
 }
 
-/// Deduplicates and trims `allowed_directories` without removing paths from other OSes.
+/// Deduplicates, trims, and strips Windows `\\?\` prefixes from `allowed_directories`
+/// without removing paths from other OSes.
 fn normalize_preserved_directories(entries: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(entries.len());
     for raw in entries {
-        let trimmed = raw.trim();
+        let cleaned = crate::policy::strip_verbatim_str(raw.trim());
+        let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             continue;
         }

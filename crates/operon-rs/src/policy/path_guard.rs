@@ -42,6 +42,31 @@ pub enum PathBoundaryStatus {
     },
 }
 
+/// Strips the Windows verbatim device prefix (`\\?\` or `\\?\UNC\`) from a path string
+/// so paths remain clean, human-readable, and consistent across UI, config, and LLM prompts.
+#[must_use]
+pub fn strip_verbatim_str(raw: &str) -> String {
+    if let Some(unc_tail) = raw.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc_tail}");
+    }
+    if let Some(drive_tail) = raw.strip_prefix(r"\\?\") {
+        return drive_tail.to_string();
+    }
+    raw.to_string()
+}
+
+/// Strips the Windows verbatim device prefix (`\\?\` or `\\?\UNC\`) from a [`PathBuf`].
+#[must_use]
+pub fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let raw = path.to_string_lossy();
+    let stripped = strip_verbatim_str(&raw);
+    if stripped.len() == raw.len() {
+        path
+    } else {
+        PathBuf::from(stripped)
+    }
+}
+
 /// Lexically collapses `.` and `..` segments on an absolute path without touching disk.
 ///
 /// Think of this as tidying `D:\proj\src\..\Cargo.toml` into `D:\proj\Cargo.toml`
@@ -74,7 +99,9 @@ fn normalize_lexical(path: &Path) -> PathBuf {
 pub fn canonicalize_with_ancestor(path: &Path) -> Result<PathBuf> {
     let lexical = normalize_lexical(path);
     if lexical.exists() {
-        return fs::canonicalize(&lexical).map_err(|e| OperonError::io(&lexical, e));
+        return fs::canonicalize(&lexical)
+            .map(strip_windows_verbatim_prefix)
+            .map_err(|e| OperonError::io(&lexical, e));
     }
 
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
@@ -83,16 +110,18 @@ pub fn canonicalize_with_ancestor(path: &Path) -> Result<PathBuf> {
     while !cursor.exists() {
         let Some(name) = cursor.file_name() else {
             // Reached filesystem root without finding an existing directory (e.g. missing drive).
-            return Ok(lexical);
+            return Ok(strip_windows_verbatim_prefix(lexical));
         };
         tail.push(name.to_os_string());
         let Some(parent) = cursor.parent() else {
-            return Ok(lexical);
+            return Ok(strip_windows_verbatim_prefix(lexical));
         };
         cursor = parent;
     }
 
-    let mut resolved = fs::canonicalize(cursor).map_err(|e| OperonError::io(cursor, e))?;
+    let mut resolved = fs::canonicalize(cursor)
+        .map(strip_windows_verbatim_prefix)
+        .map_err(|e| OperonError::io(cursor, e))?;
     for seg in tail.into_iter().rev() {
         resolved.push(seg);
     }
@@ -160,7 +189,7 @@ pub fn canonicalize_allowed_directories(
             continue;
         }
         if let Ok(canon) = fs::canonicalize(&expanded) {
-            roots.push(canon);
+            roots.push(strip_windows_verbatim_prefix(canon));
         }
     }
     roots
@@ -399,7 +428,10 @@ mod tests {
             check_fs_path_boundary(&paths, &ext_file, &allowed_list, false).unwrap();
         match status_ext {
             PathBoundaryStatus::OutOfBounds { suggested_root, .. } => {
-                assert_eq!(suggested_root, fs::canonicalize(&outside).unwrap());
+                assert_eq!(
+                    suggested_root,
+                    strip_windows_verbatim_prefix(fs::canonicalize(&outside).unwrap())
+                );
             }
             other => panic!("expected OutOfBounds, got {other:?}"),
         }
@@ -433,5 +465,20 @@ mod tests {
         );
         assert!(!is_write_dir);
         assert_eq!(oob_targets, vec!["../secret.txt"]);
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_and_unc_paths() {
+        assert_eq!(strip_verbatim_str(r"\\?\D:\Nexus"), r"D:\Nexus");
+        assert_eq!(
+            strip_verbatim_str(r"\\?\UNC\fileserver\share\repo"),
+            r"\\fileserver\share\repo"
+        );
+        assert_eq!(strip_verbatim_str(r"D:\Nexus"), r"D:\Nexus");
+        assert_eq!(strip_verbatim_str("/Users/alex/src"), "/Users/alex/src");
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"\\?\D:\Nexus")),
+            PathBuf::from(r"D:\Nexus")
+        );
     }
 }

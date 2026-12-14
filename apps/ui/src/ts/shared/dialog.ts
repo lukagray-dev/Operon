@@ -315,3 +315,79 @@ export function showSelectDialog(options: SelectDialogOptions): Promise<string |
     });
   });
 }
+
+/**
+ * Displays a Liquid Glass action-list dialog (e.g. for Desktop sharing options)
+ * where clicking an option immediately resolves with its `value`.
+ */
+export function showActionDialog(options: {
+  title: string;
+  message?: string;
+  options: SelectDialogOption[];
+  cancelText?: string;
+  icon?: DialogIconKind;
+}): Promise<string | null> {
+  const { overlay, body, footer } = buildDialogShell(
+    options.title,
+    options.message,
+    options.icon ?? "info",
+    false,
+  );
+
+  const list = document.createElement("div");
+  list.className = "dialog-choice-list";
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "dialog-btn dialog-btn-cancel";
+  cancelBtn.textContent = options.cancelText ?? "Close";
+  footer.appendChild(cancelBtn);
+
+  return new Promise((resolve) => {
+    const cleanup = (value: string | null) => {
+      window.removeEventListener("keydown", onKeydown);
+      overlay.remove();
+      resolve(value);
+    };
+
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cleanup(null);
+      }
+    };
+
+    for (const item of options.options) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dialog-choice-btn";
+      btn.dataset.value = item.value;
+
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = item.label;
+      btn.appendChild(labelSpan);
+
+      if (item.description) {
+        const descSpan = document.createElement("span");
+        descSpan.textContent = item.description;
+        btn.appendChild(descSpan);
+      }
+
+      btn.addEventListener("click", () => cleanup(item.value));
+      list.appendChild(btn);
+    }
+
+    body.appendChild(list);
+    document.body.appendChild(overlay);
+    const firstBtn = list.querySelector("button");
+    (firstBtn ?? cancelBtn).focus();
+
+    window.addEventListener("keydown", onKeydown);
+    cancelBtn.addEventListener("click", () => cleanup(null));
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) {
+        cleanup(null);
+      }
+    });
+  });
+}

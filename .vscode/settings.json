@@ -1,5 +1,6 @@
 {
   "rust-analyzer.linkedProjects": [
     "${workspaceFolder}/Cargo.toml"
-  ]
+  ],
+  "antigravity.enableInlineDiff": false
 }

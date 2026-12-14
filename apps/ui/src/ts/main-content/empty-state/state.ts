@@ -70,9 +70,7 @@ export function shouldShowEmptyState(
     return false;
   }
 
-  const activeSession = sessions.find(
-    (item) => item.id === snapshot.activeSessionId && !item.archived,
-  );
+  const activeSession = sessions.find((item) => item.id === snapshot.activeSessionId);
   if (!activeSession) {
     return true;
   }

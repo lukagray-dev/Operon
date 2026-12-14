@@ -6,6 +6,8 @@
  * `View` panels and active `Mode` (`Work` / `Research`), and IPC/state actions.
  */
 
+import { refreshSidebarContent } from "../left-sidebar/sidebar.js";
+import { pickDirectoryWithFallback } from "../shared/directoryPicker.js";
 import { appState, type AppStateSnapshot, type TitlebarMenuId } from "../shared/state.js";
 import {
   closeWindowIpc,
@@ -148,9 +150,17 @@ function setupFileMenuActions(): void {
     appState.selectSession(session.id, session.workspace_dir);
   });
 
-  bindMenuAction("menu-item-open-project", () => {
-    // State-driven stub until `left-sidebar` project picker UI is mounted.
-    appState.setSidebarOpen(true);
+  bindMenuAction("menu-item-open-project", async () => {
+    const selectedPath = await pickDirectoryWithFallback({
+      title: "Open Project Folder",
+    });
+    if (!selectedPath || !selectedPath.trim()) {
+      return;
+    }
+    appState.setActiveMode("work");
+    const session = await createNewSessionIpc("work", selectedPath.trim());
+    appState.selectSession(session.id, session.workspace_dir);
+    await refreshSidebarContent();
   });
 
   bindMenuAction("menu-item-settings", () => {

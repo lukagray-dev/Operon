@@ -3,8 +3,8 @@
 //! What this file does:
 //! - Handles `session.list`, `session.get`, `session.create`, `session.send`,
 //!   `session.cancel`, `session.rollback`, `session.fork`, `session.feedback`,
-//!   `session.move`, `session.rename`, `session.pin`, `session.archive`,
-//!   `session.delete`, `workspace.branches`, and `workspace.checkout`.
+//!   `session.move`, `session.rename`, `session.pin`,
+//!   `session.delete`, `workspace.branches`, `workspace.checkout`, and `workspace.list_entries`.
 //! - Stores each active session's `mpsc::Sender<SessionCommand>` in `BridgeState.active_sessions`
 //!   (keyed by `session_id`, zero global statics) so multiple concurrent sessions never collide.
 //!
@@ -15,6 +15,7 @@
 use operon_rs::config::schema::{HostKind, SessionMode};
 use operon_rs::context::types::{MessageFeedbackValue, ReasoningEffort};
 use operon_rs::events::{SessionCommand, SessionEvent};
+use operon_rs::session::store::work::list_workspace_entries;
 use operon_rs::session::workspace::{checkout_branch, list_branches};
 use operon_rs::session::{
     CreateSessionRequest, SessionRunner, TurnAttachment, TurnRequest, fork_session,
@@ -31,8 +32,6 @@ use crate::protocol::{ERR_INVALID_PARAMS, ERR_METHOD_NOT_FOUND, RpcError};
 struct SessionListParams {
     #[serde(default)]
     mode: Option<SessionMode>,
-    #[serde(default)]
-    archived: Option<bool>,
     #[serde(default)]
     query: Option<String>,
 }
@@ -115,12 +114,6 @@ struct SessionPinParams {
 }
 
 #[derive(Debug, Deserialize)]
-struct SessionArchiveParams {
-    session_id: String,
-    archived: bool,
-}
-
-#[derive(Debug, Deserialize)]
 struct WorkspaceBranchesParams {
     workspace_dir: String,
 }
@@ -129,6 +122,17 @@ struct WorkspaceBranchesParams {
 struct WorkspaceCheckoutParams {
     workspace_dir: String,
     branch: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkspaceListEntriesParams {
+    #[serde(default)]
+    workspace_dir: Option<String>,
+    kind: String,
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
 }
 
 /// Dispatches `session.*` and `workspace.*` JSON-RPC methods against `operon-rs`.
@@ -149,10 +153,10 @@ pub async fn handle(
         "session.move" => handle_move(state, params).await,
         "session.rename" => handle_rename(state, params).await,
         "session.pin" => handle_pin(state, params).await,
-        "session.archive" => handle_archive(state, params).await,
         "session.delete" => handle_delete(state, params).await,
         "workspace.branches" => handle_workspace_branches(state, params).await,
         "workspace.checkout" => handle_workspace_checkout(state, params).await,
+        "workspace.list_entries" => handle_workspace_list_entries(state, params).await,
         _ => Err(RpcError::new(
             ERR_METHOD_NOT_FOUND,
             format!("method not found: {method}"),
@@ -164,7 +168,7 @@ async fn handle_list(state: &BridgeState, params: Value) -> Result<Value, RpcErr
     let req: SessionListParams = parse_params("session.list", params)?;
     let sessions = state
         .session_store
-        .list_sessions(req.mode, req.archived.unwrap_or(false), req.query.as_deref())
+        .list_sessions(req.mode, req.query.as_deref())
         .await
         .map_err(|e| RpcError::from_operon(&e))?;
     Ok(json!({ "sessions": sessions }))
@@ -369,16 +373,6 @@ async fn handle_pin(state: &BridgeState, params: Value) -> Result<Value, RpcErro
     Ok(json!({ "session": summary }))
 }
 
-async fn handle_archive(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
-    let req: SessionArchiveParams = parse_params("session.archive", params)?;
-    let summary = state
-        .session_store
-        .archive_session(&req.session_id, req.archived)
-        .await
-        .map_err(|e| RpcError::from_operon(&e))?;
-    Ok(json!({ "session": summary }))
-}
-
 async fn handle_delete(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionIdParams = parse_params("session.delete", params)?;
     if let Some(tx) = state.active_sessions.write().await.remove(req.session_id.trim()) {
@@ -408,6 +402,27 @@ async fn handle_workspace_checkout(state: &BridgeState, params: Value) -> Result
         .map_err(|e| RpcError::from_operon(&e))?;
     serde_json::to_value(res)
         .map_err(|e| RpcError::new(-32603, format!("failed to serialize checkout result: {e}")))
+}
+
+async fn handle_workspace_list_entries(
+    state: &BridgeState,
+    params: Value,
+) -> Result<Value, RpcError> {
+    let req: WorkspaceListEntriesParams = parse_params("workspace.list_entries", params)?;
+    let paths = state.config.paths().clone();
+    let entries = tokio::task::spawn_blocking(move || {
+        list_workspace_entries(
+            &paths,
+            req.workspace_dir.as_deref(),
+            &req.kind,
+            req.query.as_deref().unwrap_or(""),
+            req.limit.unwrap_or(100),
+        )
+    })
+    .await
+    .map_err(|e| RpcError::new(-32603, format!("workspace list task failed: {e}")))?
+    .map_err(|e| RpcError::from_operon(&e))?;
+    Ok(json!({ "entries": entries }))
 }
 
 fn parse_params<T: for<'de> Deserialize<'de>>(method: &str, params: Value) -> Result<T, RpcError> {

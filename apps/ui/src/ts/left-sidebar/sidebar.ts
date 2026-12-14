@@ -17,6 +17,7 @@
 import { formatRpcErrorMessage } from "../shared/authError.js";
 import { resolveSafeAvatarUrl } from "../shared/avatar.js";
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from "../shared/dialog.js";
+import { pickDirectoryWithFallback } from "../shared/directoryPicker.js";
 import { getRpc } from "../shared/rpc.js";
 import { appState, type AppStateSnapshot } from "../shared/state.js";
 import type { HostKind, SessionMode, SessionSummary } from "../shared/types.js";
@@ -298,15 +299,11 @@ function setupTopActions(): void {
 
   document.getElementById("btn-add-project")?.addEventListener("click", async (event) => {
     event.stopPropagation();
-    const enteredPath = await showPromptDialog({
-      title: "Add Project Workspace",
-      message: "Enter a local project folder path for a new Work conversation:",
-      placeholder: "D:\\Projects\\my-app",
-      confirmText: "Add Project",
-      icon: "folder",
+    const selectedPath = await pickDirectoryWithFallback({
+      title: "Select Project Folder",
     });
-    if (enteredPath && enteredPath.trim()) {
-      const created = await createSessionIpc("work", enteredPath.trim());
+    if (selectedPath && selectedPath.trim()) {
+      const created = await createSessionIpc("work", selectedPath.trim());
       appState.selectSession(created.id, created.workspace_dir);
       await refreshSidebarContent();
     }

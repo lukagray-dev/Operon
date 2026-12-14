@@ -107,11 +107,10 @@ impl SessionStore {
             .join(format!("{}.json", summary.id))
     }
 
-    /// Lists sessions from `index.json` filtered by optional `mode`, `archived`, and search `query`.
+    /// Lists sessions from `index.json` filtered by optional `mode` and search `query`.
     pub async fn list_sessions(
         &self,
         mode: Option<SessionMode>,
-        include_archived: bool,
         query: Option<&str>,
     ) -> Result<Vec<SessionSummary>> {
         let manifest = self.config.load_index().await?;
@@ -121,9 +120,6 @@ impl SessionStore {
             .sessions
             .into_iter()
             .filter(|s| {
-                if !include_archived && s.archived {
-                    return false;
-                }
                 if let Some(m) = mode
                     && s.mode != m
                 {
@@ -242,7 +238,6 @@ impl SessionStore {
             updated_at: now,
             message_count: 0,
             pinned: false,
-            archived: false,
             content_hash: compute_content_hash(&bytes),
         };
 
@@ -363,23 +358,6 @@ impl SessionStore {
                 .find(|s| s.id == target)
                 .ok_or_else(|| OperonError::NotFound(format!("session '{target}' not found")))?;
             entry.pinned = pinned;
-            entry.updated_at = now;
-            Ok(entry.clone())
-        })
-        .await
-    }
-
-    /// Archives or unarchives `session_id` in `index.json`.
-    pub async fn archive_session(&self, session_id: &str, archived: bool) -> Result<SessionSummary> {
-        let target = session_id.trim().to_string();
-        let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        self.mutate_index(move |manifest| {
-            let entry = manifest
-                .sessions
-                .iter_mut()
-                .find(|s| s.id == target)
-                .ok_or_else(|| OperonError::NotFound(format!("session '{target}' not found")))?;
-            entry.archived = archived;
             entry.updated_at = now;
             Ok(entry.clone())
         })
@@ -652,7 +630,7 @@ mod tests {
 
         // Delete forked session -> removes directory + index entry.
         env.store.delete_session(&forked.id).await.unwrap();
-        let remaining = env.store.list_sessions(None, false, None).await.unwrap();
+        let remaining = env.store.list_sessions(None, None).await.unwrap();
         assert_eq!(remaining.len(), 1);
     }
 }

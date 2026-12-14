@@ -10,9 +10,7 @@ import type {
   OpenInTarget,
   RpcOkResult,
   SessionBundle,
-  SessionCreateResult,
   SessionGetResult,
-  SessionSummary,
 } from "../../shared/types.js";
 
 export {
@@ -32,21 +30,36 @@ export async function getSessionBundleIpc(sessionId: string): Promise<SessionBun
   return result.session;
 }
 
-/** Marks a session as archived or unarchived in `~/.operon/index.json`. */
-export async function archiveSessionIpc(
-  sessionId: string,
-  archived: boolean,
-): Promise<SessionSummary> {
-  const result = await getRpc().call<SessionCreateResult>("session.archive", {
-    session_id: sessionId,
-    archived,
-  });
-  return result.session;
-}
-
 /** Opens a new Desktop Operon window. */
 export async function openNewWindowIpc(): Promise<void> {
   await getRpc().call<RpcOkResult>("window.new");
+}
+
+/** Invokes the native OS Share UI (e.g. Windows Share Sheet) for a conversation JSON file. */
+export async function shareSessionFileIpc(
+  filename: string,
+  title: string,
+  content: string,
+): Promise<{ supported: boolean }> {
+  return getRpc().call<{ supported: boolean }>("shell.share_file", {
+    filename,
+    title,
+    content,
+  });
+}
+
+/** Opens the native OS Save File dialog to export a conversation JSON file. */
+export async function saveSessionFileIpc(
+  filename: string,
+  content: string,
+): Promise<{ supported: boolean; saved?: boolean; path?: string | null }> {
+  return getRpc().call<{ supported: boolean; saved?: boolean; path?: string | null }>(
+    "shell.save_file",
+    {
+      filename,
+      content,
+    },
+  );
 }
 
 /** Launches an external application (`VS Code`, `Antigravity`, `File Explorer`, `Terminal`) for a workspace path. */

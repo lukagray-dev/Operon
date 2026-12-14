@@ -65,8 +65,6 @@ pub struct SessionSummary {
     pub message_count: usize,
     /// Whether pinned to the top of the sidebar.
     pub pinned: bool,
-    /// Whether archived from the active sidebar list.
-    pub archived: bool,
     /// Content digest (`sha256:<hex>`) of the canonical `<session-id>.json` payload.
     pub content_hash: String,
 }
@@ -124,7 +122,6 @@ mod tests {
             updated_at: "2026-12-01T16:30:00Z".into(),
             message_count: 2,
             pinned: true,
-            archived: false,
             content_hash: compute_content_hash(b"hello"),
         });
 

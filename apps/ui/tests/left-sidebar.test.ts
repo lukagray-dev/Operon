@@ -108,7 +108,6 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Connectors a
       updated_at: "2026-12-01T10:00:00Z",
       message_count: 2,
       pinned: false,
-      archived: false,
       content_hash: "h1",
     },
     {
@@ -122,7 +121,6 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Connectors a
       updated_at: "2026-12-01T09:00:00Z",
       message_count: 4,
       pinned: true,
-      archived: false,
       content_hash: "h2",
     },
     {
@@ -136,7 +134,6 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Connectors a
       updated_at: "2026-12-02T10:00:00Z",
       message_count: 5,
       pinned: false,
-      archived: false,
       content_hash: "h3",
     },
     {
@@ -150,7 +147,6 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Connectors a
       updated_at: "2026-12-02T11:00:00Z",
       message_count: 3,
       pinned: false,
-      archived: false,
       content_hash: "h4",
     },
     {
@@ -164,22 +160,7 @@ test("buildSidebarRenderModel groups Research, Projects, Chats, and Connectors a
       updated_at: "2026-12-02T12:00:00Z",
       message_count: 1,
       pinned: false,
-      archived: false,
       content_hash: "h5",
-    },
-    {
-      id: "wrk_archived",
-      mode: "work",
-      connector_id: null,
-      title: "Archived Item",
-      host: "desktop",
-      workspace_dir: null,
-      created_at: "2026-12-01T08:00:00Z",
-      updated_at: "2026-12-01T08:00:00Z",
-      message_count: 1,
-      pinned: false,
-      archived: true,
-      content_hash: "h6",
     },
   ];
 

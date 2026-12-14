@@ -78,3 +78,22 @@ export async function cancelSessionTurnIpc(sessionId: string): Promise<void> {
     session_id: sessionId,
   });
 }
+
+/** Lists workspace files, directories, or rule files for `@` mention autocomplete. */
+export async function listWorkspaceEntriesIpc(
+  workspaceDir: string | null,
+  kind: "files" | "directories" | "rules",
+  query: string = "",
+  limit: number = 100,
+): Promise<Array<{ path: string; kind: string }>> {
+  const res = await getRpc().call<{ entries: Array<{ path: string; kind: string }> }>(
+    "workspace.list_entries",
+    {
+      workspace_dir: workspaceDir,
+      kind,
+      query,
+      limit,
+    },
+  );
+  return Array.isArray(res.entries) ? res.entries : [];
+}

@@ -12,7 +12,6 @@ import { showConfirmDialog, showPromptDialog, showSelectDialog } from "../../sha
 import { appState } from "../../shared/state.js";
 import type { OpenInTarget, SessionSummary } from "../../shared/types.js";
 import {
-  archiveSessionIpc,
   deleteSessionIpc,
   forkSessionIpc,
   getSessionBundleIpc,
@@ -201,14 +200,6 @@ async function triggerRename(session: SessionSummary): Promise<void> {
     return;
   }
   await renameSessionIpc(session.id, nextTitle.trim());
-  await refreshSidebarContent();
-}
-
-async function triggerArchive(session: SessionSummary): Promise<void> {
-  await archiveSessionIpc(session.id, true);
-  if (appState.getActiveSessionId() === session.id) {
-    appState.selectSession(null, null);
-  }
   await refreshSidebarContent();
 }
 
@@ -513,17 +504,6 @@ export function toggleTopbarMoreMenu(anchorBtn: HTMLElement, model: TopbarDispla
     menu.appendChild(openInTrigger);
   }
 
-  const archiveBtn = createMenuButton({
-    label: "Archive",
-    iconClass: "icon-topbar-archive",
-    shortcut: "A",
-    onClick: () => {
-      void triggerArchive(session);
-    },
-  });
-  archiveBtn.addEventListener("mouseenter", dismissSubmenuOnly);
-  menu.appendChild(archiveBtn);
-
   const deleteBtn = createMenuButton({
     label: "Delete",
     iconClass: "icon-topbar-trash",
@@ -614,12 +594,6 @@ export function handleTopbarMenuKeydown(event: KeyboardEvent): boolean {
     void openNewWindowIpc().catch((err) => {
       console.warn("[Topbar:Menu] New window failed:", err);
     });
-    return true;
-  }
-  if (key === "a") {
-    event.preventDefault();
-    dismissTopbarMenus();
-    void triggerArchive(session);
     return true;
   }
 

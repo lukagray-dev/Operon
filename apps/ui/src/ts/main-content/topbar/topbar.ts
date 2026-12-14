@@ -10,10 +10,16 @@
 
 import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
 import { sidebarState } from "../../left-sidebar/state.js";
-import { showPromptDialog } from "../../shared/dialog.js";
+import { showActionDialog, showPromptDialog } from "../../shared/dialog.js";
 import { appState } from "../../shared/state.js";
 import type { HostKind } from "../../shared/types.js";
-import { createSessionIpc, renameSessionIpc } from "./ipc.js";
+import {
+  createSessionIpc,
+  getSessionBundleIpc,
+  renameSessionIpc,
+  saveSessionFileIpc,
+  shareSessionFileIpc,
+} from "./ipc.js";
 import {
   dismissTopbarMenus,
   handleTopbarMenuKeydown,
@@ -115,6 +121,94 @@ function showShareCopiedFeedback(): void {
   }, 1500);
 }
 
+function downloadJsonInBrowser(filename: string, content: string): void {
+  const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function handleShareSessionJson(sessionId: string): Promise<void> {
+  const bundle = await getSessionBundleIpc(sessionId);
+  const baseName = (bundle.title || sessionId).replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_").trim();
+  const filename = `${baseName || "conversation"}.json`;
+  const jsonContent = JSON.stringify(bundle, null, 2);
+
+  const choice = await showActionDialog({
+    title: "Share Conversation JSON",
+    message: `Choose how to share "${bundle.title || "Conversation"}" (${filename}):`,
+    icon: "info",
+    options: [
+      {
+        value: "native_share",
+        label: "Desktop Share Options...",
+        description: "Open the OS Share dialog (Nearby Share, Mail, installed apps)",
+      },
+      {
+        value: "save_json",
+        label: "Save JSON File...",
+        description: "Save the conversation JSON file to your computer",
+      },
+      {
+        value: "copy_json",
+        label: "Copy JSON",
+        description: "Copy the full conversation JSON to clipboard",
+      },
+      {
+        value: "copy_link",
+        label: "Copy Deep Link",
+        description: "Copy the operon://session link to clipboard",
+      },
+    ],
+  });
+
+  if (!choice) {
+    return;
+  }
+
+  switch (choice) {
+    case "native_share": {
+      try {
+        const res = await shareSessionFileIpc(filename, bundle.title || filename, jsonContent);
+        if (!res.supported) {
+          downloadJsonInBrowser(filename, jsonContent);
+        }
+      } catch {
+        downloadJsonInBrowser(filename, jsonContent);
+      }
+      showShareCopiedFeedback();
+      break;
+    }
+    case "save_json": {
+      try {
+        const res = await saveSessionFileIpc(filename, jsonContent);
+        if (!res.supported) {
+          downloadJsonInBrowser(filename, jsonContent);
+        } else if (!res.saved) {
+          return;
+        }
+      } catch {
+        downloadJsonInBrowser(filename, jsonContent);
+      }
+      showShareCopiedFeedback();
+      break;
+    }
+    case "copy_json":
+      await writeClipboardText(jsonContent);
+      showShareCopiedFeedback();
+      break;
+    case "copy_link":
+      await writeClipboardText(buildSessionDeeplink(sessionId));
+      showShareCopiedFeedback();
+      break;
+  }
+}
+
 function setupButtons(): void {
   const moreBtn = document.getElementById("btn-topbar-more");
   moreBtn?.addEventListener("click", (event) => {
@@ -147,13 +241,9 @@ function setupButtons(): void {
     if (!activeId) {
       return;
     }
-    void writeClipboardText(buildSessionDeeplink(activeId))
-      .then(() => {
-        showShareCopiedFeedback();
-      })
-      .catch((err) => {
-        console.warn("[Topbar] Share copy failed:", err);
-      });
+    void handleShareSessionJson(activeId).catch((err) => {
+      console.warn("[Topbar] Share failed:", err);
+    });
   });
 
   document.getElementById("btn-topbar-summary")?.addEventListener("click", () => {

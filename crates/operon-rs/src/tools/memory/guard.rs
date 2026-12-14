@@ -93,13 +93,16 @@ pub fn resolve_memory_path(paths: &OperonPaths, filename: &str) -> Result<PathBu
     let memory_dir = paths.memory_dir();
     fs::create_dir_all(&memory_dir).map_err(|e| OperonError::io(&memory_dir, e))?;
 
-    let canon_root = fs::canonicalize(&memory_dir).map_err(|e| OperonError::io(&memory_dir, e))?;
+    let canon_root = fs::canonicalize(&memory_dir)
+        .map(crate::policy::strip_windows_verbatim_prefix)
+        .map_err(|e| OperonError::io(&memory_dir, e))?;
     let candidate = canon_root.join(&valid_name);
 
     // If the target already exists, canonicalize it too so symlinks cannot escape `memory_root`.
     if candidate.exists() {
-        let canon_target =
-            fs::canonicalize(&candidate).map_err(|e| OperonError::io(&candidate, e))?;
+        let canon_target = fs::canonicalize(&candidate)
+            .map(crate::policy::strip_windows_verbatim_prefix)
+            .map_err(|e| OperonError::io(&candidate, e))?;
         if !canon_target.starts_with(&canon_root) {
             return Err(OperonError::PathOutsideRoot {
                 path: canon_target.display().to_string(),

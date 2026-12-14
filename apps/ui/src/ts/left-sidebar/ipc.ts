@@ -18,7 +18,7 @@ import type {
   SessionSummary,
 } from "../shared/types.js";
 
-/** Loads all non-archived sessions (optionally filtered by mode and search query). */
+/** Loads all active sessions (optionally filtered by mode and search query). */
 export async function listSessionsIpc(
   mode?: SessionMode,
   query?: string,

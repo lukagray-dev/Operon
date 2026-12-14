@@ -216,7 +216,6 @@ pub async fn fork_session(
         updated_at: forked_bundle.updated_at.clone(),
         message_count: SessionStore::count_visible_messages(&forked_bundle.messages),
         pinned: false,
-        archived: false,
         content_hash: compute_content_hash(&bytes),
     };
     store.insert_summary_in_index(summary.clone()).await?;

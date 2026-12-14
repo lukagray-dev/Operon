@@ -624,6 +624,184 @@ end try
     }
 }
 
+/// Sanitizes a filename for writing temporary or saved JSON export files.
+#[cfg(not(mobile))]
+fn sanitize_export_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|ch| {
+            if matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || ch.is_control() {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let base = cleaned.trim_matches(|c: char| c == ' ' || c == '.');
+    let stem = if base.is_empty() { "conversation" } else { base };
+    if stem.to_ascii_lowercase().ends_with(".json") {
+        stem.to_string()
+    } else {
+        format!("{stem}.json")
+    }
+}
+
+/// Opens a native OS Save File dialog for exporting a conversation JSON file.
+#[cfg(not(mobile))]
+fn save_native_json_file(filename: &str, content: &str) -> Result<Option<String>, String> {
+    let safe_name = sanitize_export_filename(filename);
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$dialog = New-Object System.Windows.Forms.SaveFileDialog
+$dialog.Title = "Save Conversation JSON"
+$dialog.Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*"
+$dialog.FileName = $env:OPERON_SAVE_FILENAME
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$result = $dialog.ShowDialog($owner)
+$owner.Dispose()
+if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.FileName) {
+    [Console]::Out.Write($dialog.FileName)
+}
+$dialog.Dispose()
+"#;
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+            .env("OPERON_SAVE_FILENAME", &safe_name)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|err| format!("failed to launch Save File dialog: {err}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Save File dialog failed: {}", stderr.trim()));
+        }
+
+        let selected = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if selected.is_empty() {
+            return Ok(None);
+        }
+        std::fs::write(&selected, content.as_bytes())
+            .map_err(|err| format!("failed to write '{selected}': {err}"))?;
+        Ok(Some(selected))
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (safe_name, content);
+        Ok(None)
+    }
+}
+
+/// Writes `content` to a temporary `.json` file and invokes the Windows Share Sheet
+/// (`IDataTransferManagerInterop::ShowShareUIForWindow`) on Windows Desktop.
+#[cfg(not(mobile))]
+fn share_native_json_file(
+    hwnd_value: isize,
+    filename: &str,
+    title: &str,
+    content: &str,
+) -> Result<bool, String> {
+    let safe_name = sanitize_export_filename(filename);
+    let temp_dir = std::env::temp_dir().join("operon-share");
+    std::fs::create_dir_all(&temp_dir)
+        .map_err(|err| format!("failed to create share temp dir: {err}"))?;
+    let temp_path = temp_dir.join(&safe_name);
+    std::fs::write(&temp_path, content.as_bytes())
+        .map_err(|err| format!("failed to write temp share file: {err}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+
+public static class OperonWinShare {
+    [ComImport]
+    [Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDataTransferManagerInterop {
+        IntPtr GetForWindow([In] IntPtr appWindow, [In] ref Guid riid);
+        void ShowShareUIForWindow(IntPtr appWindow);
+    }
+
+    [ComImport]
+    [Guid("00000035-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IActivationFactory { }
+
+    [DllImport("api-ms-win-core-winrt-l1-1-0.dll", PreserveSig = false)]
+    static extern void RoGetActivationFactory(
+        [MarshalAs(UnmanagedType.HString)] string activatableClassId,
+        [In] ref Guid iid,
+        [Out, MarshalAs(UnmanagedType.IUnknown)] out object factory);
+
+    public static void ShowForFile(long hwndVal, string filePath, string shareTitle) {
+        IntPtr hwnd = new IntPtr(hwndVal);
+        Guid dtmInteropGuid = new Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8");
+        object factoryObj;
+        RoGetActivationFactory("Windows.ApplicationModel.DataTransfer.DataTransferManager", ref dtmInteropGuid, out factoryObj);
+        var interop = (IDataTransferManagerInterop)factoryObj;
+        Guid dtmGuid = new Guid("a5caee9b-8708-49d1-8d36-67d25a8da00c");
+        IntPtr dtmPtr = interop.GetForWindow(hwnd, ref dtmGuid);
+        var dtm = (Windows.ApplicationModel.DataTransfer.DataTransferManager)Marshal.GetObjectForIUnknown(dtmPtr);
+        dtm.DataRequested += (sender, args) => {
+            var deferral = args.Request.GetDeferral();
+            try {
+                var data = args.Request.Data;
+                data.Properties.Title = string.IsNullOrEmpty(shareTitle) ? "Operon Conversation" : shareTitle;
+                data.Properties.Description = "Operon conversation JSON export";
+                var sf = Windows.Storage.StorageFile.GetFileFromPathAsync(filePath).GetAwaiter().GetResult();
+                data.SetStorageItems(new[] { sf });
+            } finally {
+                deferral.Complete();
+            }
+        };
+        interop.ShowShareUIForWindow(hwnd);
+    }
+}
+"@ -ReferencedAssemblies System.Runtime.WindowsRuntime, Windows.Foundation, Windows.ApplicationModel.DataTransfer, Windows.Storage
+[OperonWinShare]::ShowForFile([long]$env:OPERON_SHARE_HWND, $env:OPERON_SHARE_FILE, $env:OPERON_SHARE_TITLE)
+"#;
+        let path_str = temp_path.to_string_lossy().into_owned();
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
+            .env("OPERON_SHARE_HWND", hwnd_value.to_string())
+            .env("OPERON_SHARE_FILE", &path_str)
+            .env("OPERON_SHARE_TITLE", title)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|err| format!("failed to launch Windows Share UI: {err}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Windows Share UI failed: {}", stderr.trim()));
+        }
+        Ok(true)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (hwnd_value, title, temp_path);
+        Ok(false)
+    }
+}
+
 /// Fetches a Google user avatar (`https://*.googleusercontent.com`) in Rust and returns a
 /// `data:image/...;base64,...` URI so Edge WebView2 never logs Tracking Prevention warnings.
 #[cfg(not(mobile))]
@@ -707,6 +885,72 @@ async fn rpc_call(
 
             return Ok(match picked {
                 Ok(path) => rpc_ok(id, json!({ "supported": true, "path": path })),
+                Err(err) => rpc_err(id, -32603, err),
+            });
+        }
+
+        if parsed.get("method").and_then(Value::as_str) == Some("shell.save_file") {
+            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+            let filename = parsed
+                .get("params")
+                .and_then(|p| p.get("filename"))
+                .and_then(Value::as_str)
+                .unwrap_or("conversation.json")
+                .to_string();
+            let content = parsed
+                .get("params")
+                .and_then(|p| p.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or("{}")
+                .to_string();
+
+            let saved = tauri::async_runtime::spawn_blocking(move || {
+                save_native_json_file(&filename, &content)
+            })
+            .await
+            .map_err(|err| format!("save file task failed: {err}"))?;
+
+            return Ok(match saved {
+                Ok(Some(path)) => rpc_ok(id, json!({ "supported": true, "saved": true, "path": path })),
+                Ok(None) => rpc_ok(id, json!({ "supported": true, "saved": false, "path": null })),
+                Err(err) => rpc_err(id, -32603, err),
+            });
+        }
+
+        if parsed.get("method").and_then(Value::as_str) == Some("shell.share_file") {
+            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+            let filename = parsed
+                .get("params")
+                .and_then(|p| p.get("filename"))
+                .and_then(Value::as_str)
+                .unwrap_or("conversation.json")
+                .to_string();
+            let title = parsed
+                .get("params")
+                .and_then(|p| p.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("Operon Conversation")
+                .to_string();
+            let content = parsed
+                .get("params")
+                .and_then(|p| p.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or("{}")
+                .to_string();
+
+            #[cfg(target_os = "windows")]
+            let hwnd_val = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+            #[cfg(not(target_os = "windows"))]
+            let hwnd_val: isize = 0;
+
+            let shared = tauri::async_runtime::spawn_blocking(move || {
+                share_native_json_file(hwnd_val, &filename, &title, &content)
+            })
+            .await
+            .map_err(|err| format!("share file task failed: {err}"))?;
+
+            return Ok(match shared {
+                Ok(supported) => rpc_ok(id, json!({ "supported": supported })),
                 Err(err) => rpc_err(id, -32603, err),
             });
         }

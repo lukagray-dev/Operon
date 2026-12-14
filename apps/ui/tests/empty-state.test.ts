@@ -45,7 +45,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-07T10:00:00Z",
     message_count: 0,
     pinned: false,
-    archived: false,
     content_hash: "h_empty",
   },
   {
@@ -59,7 +58,6 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
     updated_at: "2026-12-07T10:05:00Z",
     message_count: 4,
     pinned: false,
-    archived: false,
     content_hash: "h_res",
   },
 ];

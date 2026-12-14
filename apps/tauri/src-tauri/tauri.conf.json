@@ -22,6 +22,7 @@
         "shadow": false,
         "backgroundColor": "#000000",
         "resizable": true,
+        "dragDropEnabled": false,
         "visible": false
       }
     ],

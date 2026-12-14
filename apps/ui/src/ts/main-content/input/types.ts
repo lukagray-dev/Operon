@@ -15,7 +15,44 @@ import type {
 } from "../../shared/types.js";
 
 /** Supported Liquid Glass popover triggers inside the input panel. */
-export type InputPopoverKind = "project" | "branch" | "attach" | "model";
+export type InputPopoverKind = "project" | "branch" | "attach" | "model" | "slash" | "mention";
+
+/** Slash command entry displayed in the `/` drop-up menu. */
+export interface SlashCommandDescriptor {
+  id: string;
+  command: string;
+  label: string;
+  description: string;
+  iconClass: string;
+  workOnly: boolean;
+}
+
+/** Category entry displayed in the `@` mention drop-up menu. */
+export type MentionCategoryId =
+  | "files"
+  | "directories"
+  | "rules"
+  | "conversation"
+  | "terminal"
+  | "google_drive";
+
+export interface MentionCategoryDescriptor {
+  id: MentionCategoryId;
+  label: string;
+  subtitle?: string;
+  iconClass: string;
+  requiresWorkspace: boolean;
+  /** Optional inline token inserted directly if there is no drill-down picker. */
+  directToken?: string;
+}
+
+/** Parsed `/` or `@` trigger query at the current textarea cursor. */
+export interface InputTriggerMatch {
+  trigger: "/" | "@";
+  query: string;
+  startIndex: number;
+  endIndex: number;
+}
 
 /** Draft file or image attachment queued in the input pill before sending. */
 export interface InputAttachmentDraft {
