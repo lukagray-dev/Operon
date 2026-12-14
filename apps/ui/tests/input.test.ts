@@ -36,7 +36,10 @@ import {
   shouldShowProjectBranchBar,
 } from "../src/ts/main-content/input/state.js";
 import type { InputLocalState } from "../src/ts/main-content/input/types.js";
-import { computeVoiceFrequencyBars } from "../src/ts/main-content/input/voice.js";
+import {
+  computeVoiceFrequencyBars,
+  WebViewVoiceController,
+} from "../src/ts/main-content/input/voice.js";
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
 import { appState } from "../src/ts/shared/state.js";
@@ -559,4 +562,170 @@ test("computeVoiceFrequencyBars normalizes frequency bins into 4 bounded levels"
   assert.deepEqual(silent, [0.18, 0.18, 0.18, 0.18]);
   const loud = computeVoiceFrequencyBars(new Uint8Array(16).fill(255));
   assert.deepEqual(loud, [1, 1, 1, 1]);
+});
+
+test("WebViewVoiceController uses native voice.start/voice.event/voice.stop on desktop", async () => {
+  let notificationHandler: ((raw: string) => void) | null = null;
+  const calledMethods: string[] = [];
+
+  const client = new RpcClient({
+    label: "Test Voice Transport",
+    async sendRaw(payload: string): Promise<string> {
+      const req = JSON.parse(payload) as { id: number; method: string };
+      calledMethods.push(req.method);
+      if (req.method === "voice.start") {
+        return JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { supported: true, engine: "windows_system_speech" },
+        });
+      }
+      if (req.method === "voice.stop") {
+        return JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { stopped: true },
+        });
+      }
+      throw new Error(`Unexpected RPC method: ${req.method}`);
+    },
+    onNotification(handler) {
+      notificationHandler = handler;
+      return () => {
+        notificationHandler = null;
+      };
+    },
+  });
+
+  resetRpcForTests(client);
+  try {
+    const controller = new WebViewVoiceController();
+    const transcripts: string[] = [];
+    const listeningStates: boolean[] = [];
+    const errors: string[] = [];
+
+    await controller.start(
+      {
+        getBaseText: () => "Hello",
+        onTranscript: (t) => transcripts.push(t),
+        onListeningChange: (l) => listeningStates.push(l),
+        onFrequencyFrame: () => {},
+        onError: (err) => errors.push(err),
+      },
+      "desktop",
+    );
+
+    assert.deepEqual(calledMethods, ["voice.start"]);
+    assert.equal(controller.isActive(), true);
+    assert.deepEqual(errors, []);
+
+    const emit = notificationHandler as ((raw: string) => void) | null;
+    assert.ok(emit, "expected voice.event subscription");
+    emit(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "voice.event",
+        params: { kind: "interim", text: "world" },
+      }),
+    );
+    emit(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "voice.event",
+        params: { kind: "final", text: "world today" },
+      }),
+    );
+
+    assert.deepEqual(transcripts, ["Hello world", "Hello world today"]);
+
+    controller.stop({
+      onListeningChange: (l) => listeningStates.push(l),
+      onFrequencyFrame: () => {},
+    });
+    assert.equal(controller.isActive(), false);
+    assert.deepEqual(listeningStates, [true, false]);
+    assert.deepEqual(calledMethods, ["voice.start", "voice.stop"]);
+  } finally {
+    resetRpcForTests(null);
+  }
+});
+
+test("WebViewVoiceController falls back to native voice when Chrome Web Speech hits network error", async () => {
+  const calledMethods: string[] = [];
+  const client = new RpcClient({
+    label: "Test Chrome Fallback Transport",
+    async sendRaw(payload: string): Promise<string> {
+      const req = JSON.parse(payload) as { id: number; method: string };
+      calledMethods.push(req.method);
+      if (req.method === "voice.start") {
+        return JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { supported: true, engine: "windows_system_speech" },
+        });
+      }
+      return JSON.stringify({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { stopped: true },
+      });
+    },
+    onNotification() {
+      return () => {};
+    },
+  });
+
+  class FakeSpeechRecognition extends EventTarget {
+    continuous = false;
+    interimResults = false;
+    lang = "";
+    onresult: ((event: Event) => void) | null = null;
+    onerror: ((event: Event & { error: string }) => void) | null = null;
+    onend: (() => void) | null = null;
+    start() {
+      const errEvt = new Event("error") as Event & { error: string };
+      errEvt.error = "network";
+      this.onerror?.(errEvt);
+    }
+    stop() {}
+    abort() {}
+  }
+
+  const g = globalThis as unknown as {
+    window?: Record<string, unknown>;
+  };
+  const prevWindow = g.window;
+  g.window = {
+    webkitSpeechRecognition: FakeSpeechRecognition,
+    cancelAnimationFrame: () => {},
+  };
+  resetRpcForTests(client);
+
+  try {
+    const controller = new WebViewVoiceController();
+    const errors: string[] = [];
+    await controller.start(
+      {
+        getBaseText: () => "",
+        onTranscript: () => {},
+        onListeningChange: () => {},
+        onFrequencyFrame: () => {},
+        onError: (err) => errors.push(err),
+      },
+      "chrome",
+    );
+
+    await new Promise((r) => setTimeout(r, 15));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(calledMethods, ["voice.start"]);
+    assert.equal(controller.isActive(), true);
+    controller.stop();
+  } finally {
+    resetRpcForTests(null);
+    if (prevWindow === undefined) {
+      delete g.window;
+    } else {
+      g.window = prevWindow;
+    }
+  }
 });

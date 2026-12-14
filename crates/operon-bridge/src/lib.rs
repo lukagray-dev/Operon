@@ -44,6 +44,8 @@ use tokio::sync::{Mutex, Notify, RwLock, mpsc, oneshot};
 use crate::host::browser_bridge::ReverseRpcBrowserHost;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::host::desktop_cdp::DesktopCdpBrowserHost;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::host::voice::VoiceManager;
 
 use crate::protocol::{
     ERR_INVALID_REQUEST, ERR_PARSE, InboundRpcEnvelope, RpcError, RpcResponse, rpc_id_key,
@@ -83,6 +85,9 @@ pub struct BridgeState {
     /// Shared Desktop/VS Code Chromium CDP backend (omitted on Mobile).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub desktop_cdp: Arc<DesktopCdpBrowserHost>,
+    /// Native desktop speech-to-text dictation manager (omitted on Mobile).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub voice: VoiceManager,
 }
 
 impl std::fmt::Debug for BridgeState {
@@ -159,6 +164,8 @@ impl BridgeState {
             native_messaging: AtomicBool::new(false),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             desktop_cdp,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            voice: VoiceManager::new(),
         }))
     }
 
@@ -507,6 +514,15 @@ mod tests {
         assert!(prov_list.iter().all(|p| {
             p["configured"] == false && p["models"].as_array().unwrap().is_empty()
         }));
+
+        let voice_stop: Value = serde_json::from_str(
+            &router
+                .handle_json_str(r#"{"jsonrpc":"2.0","id":6,"method":"voice.stop","params":{}}"#)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(voice_stop["result"]["stopped"], false);
     }
 
     #[tokio::test]

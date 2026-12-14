@@ -16,6 +16,7 @@ pub mod remote;
 pub mod session;
 pub mod settings;
 pub mod sync;
+pub mod voice;
 
 use serde_json::{Value, json};
 
@@ -77,6 +78,8 @@ pub async fn dispatch_method(
         }
 
         m if m.starts_with("remote.") => remote::handle(state, m, params).await,
+
+        m if m.starts_with("voice.") => voice::handle(state, m, params).await,
 
         _ => Err(RpcError::new(
             ERR_METHOD_NOT_FOUND,

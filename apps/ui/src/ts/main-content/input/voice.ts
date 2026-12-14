@@ -1,11 +1,26 @@
 /**
- * WebView Voice Input & Real-Time Audio Frequency Visualizer
+ * Cross-Surface Voice Input & Real-Time Audio Frequency Visualizer
  * (`apps/ui/src/ts/main-content/input/voice.ts`).
  *
- * Combines `SpeechRecognition` / `webkitSpeechRecognition` for live dictation
- * with `AudioContext` + `AnalyserNode` (`getUserMedia`) so the mic button
- * animates in real time from the user's actual voice frequency spectrum.
+ * Strategy by host:
+ * - `desktop` (Edge WebView2) & `vscode` (Electron WebView): Chromium WebViews ship
+ *   without Google's proprietary Web Speech API key, so `webkitSpeechRecognition`
+ *   fails immediately with `error: "network"`. Those surfaces route dictation
+ *   through the native backend (`voice.start` / `voice.stop` + `voice.event`
+ *   notifications) while still using WebView `getUserMedia` + `AnalyserNode` for
+ *   the real-time 4-bar audio spectrum animation.
+ * - `chrome` & `mobile`: Uses Web Speech (`SpeechRecognition` /
+ *   `webkitSpeechRecognition`) first, and on `chrome` transparently falls back to
+ *   the native `voice.start` bridge if Web Speech reports `network` or
+ *   `service-not-allowed`.
  */
+
+import { getRpc } from "../../shared/rpc.js";
+import type {
+  HostKind,
+  VoiceEventNotification,
+  VoiceStartResult,
+} from "../../shared/types.js";
 
 export interface VoiceInputCallbacks {
   getBaseText: () => string;
@@ -58,8 +73,23 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+function getSpeechLanguage(): string {
+  if (typeof navigator !== "undefined" && navigator.language) {
+    return navigator.language;
+  }
+  return "en-US";
+}
+
+function prefersNativeVoiceHost(host: HostKind): boolean {
+  return host === "desktop" || host === "vscode";
+}
+
+function supportsNativeVoiceFallback(host: HostKind): boolean {
+  return host === "desktop" || host === "vscode" || host === "chrome";
+}
+
 /**
- * Computes 4 normalized (`0.15..1.0`) frequency bar levels from an `AnalyserNode`
+ * Computes 4 normalized (`0.18..1.0`) frequency bar levels from an `AnalyserNode`
  * byte frequency buffer (`Uint8Array`).
  */
 export function computeVoiceFrequencyBars(
@@ -87,6 +117,8 @@ export function computeVoiceFrequencyBars(
 
 export class WebViewVoiceController {
   private recognition: SpeechRecognitionLike | null = null;
+  private nativeUnsub: (() => void) | null = null;
+  private nativeActive = false;
   private mediaStream: MediaStream | null = null;
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
@@ -95,27 +127,37 @@ export class WebViewVoiceController {
   private active = false;
   private prefixText = "";
   private finalTranscript = "";
+  private interimTranscript = "";
 
   public isActive(): boolean {
     return this.active;
   }
 
-  public async toggle(callbacks: VoiceInputCallbacks): Promise<void> {
+  public async toggle(
+    callbacks: VoiceInputCallbacks,
+    host: HostKind = "desktop",
+  ): Promise<void> {
     if (this.active) {
       this.stop(callbacks);
       return;
     }
-    await this.start(callbacks);
+    await this.start(callbacks, host);
   }
 
-  public async start(callbacks: VoiceInputCallbacks): Promise<void> {
+  public async start(
+    callbacks: VoiceInputCallbacks,
+    host: HostKind = "desktop",
+  ): Promise<void> {
     if (this.active) {
       return;
     }
 
     const RecognitionCtor = getSpeechRecognitionCtor();
-    const hasMedia = Boolean(navigator.mediaDevices?.getUserMedia);
-    if (!RecognitionCtor && !hasMedia) {
+    const canTryNative = supportsNativeVoiceFallback(host);
+    const hasMedia =
+      typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+
+    if (!RecognitionCtor && !canTryNative) {
       callbacks.onError("Voice input is not supported in this WebView.");
       return;
     }
@@ -124,11 +166,16 @@ export class WebViewVoiceController {
     const rawBase = callbacks.getBaseText();
     this.prefixText = rawBase.trim().length > 0 ? `${rawBase.trimEnd()} ` : "";
     this.finalTranscript = "";
+    this.interimTranscript = "";
     callbacks.onListeningChange(true);
 
     if (hasMedia) {
       try {
         this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!this.active) {
+          this.releaseMediaResources();
+          return;
+        }
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -143,61 +190,198 @@ export class WebViewVoiceController {
           this.pumpFrequencyLoop(callbacks);
         }
       } catch (err) {
-        if (!RecognitionCtor) {
+        if (!RecognitionCtor && !canTryNative) {
           this.stop(callbacks);
           callbacks.onError(
             err instanceof Error ? err.message : "Microphone permission denied.",
           );
           return;
         }
+        // When microphone access itself is explicitly denied, fail fast before starting recognition.
+        if (err instanceof DOMException && err.name === "NotAllowedError") {
+          this.stop(callbacks);
+          callbacks.onError("Microphone permission denied.");
+          return;
+        }
       }
     }
 
-    if (RecognitionCtor && this.active) {
-      try {
-        const rec = new RecognitionCtor();
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.lang = navigator.language || "en-US";
+    if (!this.active) {
+      return;
+    }
 
-        rec.onresult = (event) => {
-          let interim = "";
-          for (let i = event.resultIndex; i < event.results.length; i += 1) {
-            const result = event.results[i];
-            const piece = result?.[0]?.transcript ?? "";
-            if (result?.isFinal) {
-              this.finalTranscript += piece;
-            } else {
-              interim += piece;
-            }
-          }
-          const combined = `${this.prefixText}${this.finalTranscript}${interim}`.trimStart();
+    // Desktop (Edge WebView2) and VS Code (Electron) do not ship Google Web Speech keys;
+    // route directly through the native backend so dictation works offline with zero console errors.
+    if (prefersNativeVoiceHost(host)) {
+      const started = await this.startNativeRecognition(callbacks);
+      if (started || !this.active) {
+        return;
+      }
+      if (RecognitionCtor) {
+        this.startWebSpeechRecognition(RecognitionCtor, callbacks, false);
+        return;
+      }
+      this.stop(callbacks);
+      return;
+    }
+
+    if (RecognitionCtor) {
+      this.startWebSpeechRecognition(RecognitionCtor, callbacks, canTryNative);
+      return;
+    }
+
+    if (canTryNative) {
+      await this.startNativeRecognition(callbacks);
+      return;
+    }
+
+    this.stop(callbacks);
+    callbacks.onError("Voice input is not supported in this browser.");
+  }
+
+  private async startNativeRecognition(callbacks: VoiceInputCallbacks): Promise<boolean> {
+    let rpc;
+    try {
+      rpc = getRpc();
+    } catch (err) {
+      callbacks.onError(
+        err instanceof Error ? err.message : "Native voice backend is unavailable.",
+      );
+      this.stop(callbacks);
+      return false;
+    }
+
+    this.clearNativeSubscription();
+    this.nativeUnsub = rpc.onNotification<VoiceEventNotification>("voice.event", (evt) => {
+      if (!this.active || !this.nativeActive) {
+        return;
+      }
+      switch (evt.kind) {
+        case "interim": {
+          this.interimTranscript = evt.text?.trim() ?? "";
+          const combined =
+            `${this.prefixText}${this.finalTranscript}${this.interimTranscript}`.trimStart();
           callbacks.onTranscript(combined);
-        };
-
-        rec.onerror = (event) => {
-          if (event.error !== "aborted" && event.error !== "no-speech") {
-            callbacks.onError(`Voice recognition error: ${event.error}`);
+          break;
+        }
+        case "final": {
+          const piece = evt.text?.trim() ?? "";
+          if (piece) {
+            this.finalTranscript += `${piece} `;
           }
-          if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-            this.stop(callbacks);
-          }
-        };
-
-        rec.onend = () => {
+          this.interimTranscript = "";
+          const combined = `${this.prefixText}${this.finalTranscript}`.trim();
+          callbacks.onTranscript(combined);
+          break;
+        }
+        case "error": {
+          callbacks.onError(evt.message || "Native voice recognition error.");
+          this.stop(callbacks);
+          break;
+        }
+        case "ended": {
           if (this.active) {
             this.stop(callbacks);
           }
-        };
-
-        this.recognition = rec;
-        rec.start();
-      } catch (err) {
-        this.stop(callbacks);
-        callbacks.onError(
-          err instanceof Error ? err.message : "Failed to start voice recognition.",
-        );
+          break;
+        }
       }
+    });
+
+    try {
+      const res = await rpc.call<VoiceStartResult>("voice.start", {
+        lang: getSpeechLanguage(),
+      });
+      if (!this.active) {
+        this.clearNativeSubscription();
+        if (res.supported) {
+          void rpc.call("voice.stop", {}).catch(() => {});
+        }
+        return false;
+      }
+      if (!res.supported) {
+        this.clearNativeSubscription();
+        if (res.reason) {
+          callbacks.onError(res.reason);
+        }
+        return false;
+      }
+      this.nativeActive = true;
+      return true;
+    } catch (err) {
+      this.clearNativeSubscription();
+      callbacks.onError(
+        err instanceof Error ? err.message : "Failed to start native voice recognition.",
+      );
+      this.stop(callbacks);
+      return false;
+    }
+  }
+
+  private startWebSpeechRecognition(
+    RecognitionCtor: SpeechRecognitionCtor,
+    callbacks: VoiceInputCallbacks,
+    allowNativeFallback: boolean,
+  ): void {
+    try {
+      const rec = new RecognitionCtor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = getSpeechLanguage();
+
+      rec.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          const piece = result?.[0]?.transcript ?? "";
+          if (result?.isFinal) {
+            this.finalTranscript += piece;
+          } else {
+            interim += piece;
+          }
+        }
+        this.interimTranscript = interim;
+        const combined = `${this.prefixText}${this.finalTranscript}${interim}`.trimStart();
+        callbacks.onTranscript(combined);
+      };
+
+      rec.onerror = (event) => {
+        if (
+          allowNativeFallback &&
+          (event.error === "network" || event.error === "service-not-allowed")
+        ) {
+          this.clearWebSpeechInstance();
+          void this.startNativeRecognition(callbacks).then((started) => {
+            if (!started && this.active) {
+              this.stop(callbacks);
+            }
+          });
+          return;
+        }
+
+        if (event.error !== "aborted" && event.error !== "no-speech") {
+          const friendly =
+            event.error === "network"
+              ? "Speech service unavailable (network error)."
+              : `Voice recognition error: ${event.error}`;
+          callbacks.onError(friendly);
+          this.stop(callbacks);
+        }
+      };
+
+      rec.onend = () => {
+        if (this.active && !this.nativeActive) {
+          this.stop(callbacks);
+        }
+      };
+
+      this.recognition = rec;
+      rec.start();
+    } catch (err) {
+      this.stop(callbacks);
+      callbacks.onError(
+        err instanceof Error ? err.message : "Failed to start voice recognition.",
+      );
     }
   }
 
@@ -205,23 +389,54 @@ export class WebViewVoiceController {
     const wasActive = this.active;
     this.active = false;
 
-    if (this.rafId !== null) {
+    if (this.rafId !== null && typeof window !== "undefined") {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
 
-    if (this.recognition) {
+    this.clearWebSpeechInstance();
+    this.clearNativeSubscription();
+
+    if (this.nativeActive) {
+      this.nativeActive = false;
       try {
-        this.recognition.onresult = null;
-        this.recognition.onerror = null;
-        this.recognition.onend = null;
-        this.recognition.stop();
+        void getRpc().call("voice.stop", {}).catch(() => {});
       } catch {
-        // Ignore already-stopped recognition instances.
+        // Ignore when RpcClient is uninitialized (e.g., isolated unit test teardown).
       }
-      this.recognition = null;
     }
 
+    this.releaseMediaResources();
+
+    if (wasActive && callbacks) {
+      callbacks.onFrequencyFrame([0.2, 0.2, 0.2, 0.2]);
+      callbacks.onListeningChange(false);
+    }
+  }
+
+  private clearWebSpeechInstance(): void {
+    if (!this.recognition) {
+      return;
+    }
+    try {
+      this.recognition.onresult = null;
+      this.recognition.onerror = null;
+      this.recognition.onend = null;
+      this.recognition.stop();
+    } catch {
+      // Ignore already-stopped recognition instances.
+    }
+    this.recognition = null;
+  }
+
+  private clearNativeSubscription(): void {
+    if (this.nativeUnsub) {
+      this.nativeUnsub();
+      this.nativeUnsub = null;
+    }
+  }
+
+  private releaseMediaResources(): void {
     if (this.mediaStream) {
       for (const track of this.mediaStream.getTracks()) {
         track.stop();
@@ -235,11 +450,6 @@ export class WebViewVoiceController {
     }
     this.analyser = null;
     this.freqBins = null;
-
-    if (wasActive && callbacks) {
-      callbacks.onFrequencyFrame([0.2, 0.2, 0.2, 0.2]);
-      callbacks.onListeningChange(false);
-    }
   }
 
   private pumpFrequencyLoop(callbacks: VoiceInputCallbacks): void {

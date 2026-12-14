@@ -9,3 +9,5 @@ pub mod browser_bridge;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod desktop_cdp;
 pub mod event_pump;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod voice;

@@ -995,6 +995,17 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, { entries: list });
       }
 
+      case "voice.start": {
+        return okReply(id, {
+          supported: true,
+          engine: "mock_voice",
+        });
+      }
+
+      case "voice.stop": {
+        return okReply(id, { stopped: true });
+      }
+
       default: {
         const settingsReply = settingsStore.handleRpc(method, params);
         if (settingsReply.handled) {

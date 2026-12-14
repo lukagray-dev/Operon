@@ -41,3 +41,4 @@ ulid.workspace = true
 tokio = { workspace = true, features = ["io-std"] }
 tracing-subscriber.workspace = true
 reqwest.workspace = true
+base64.workspace = true

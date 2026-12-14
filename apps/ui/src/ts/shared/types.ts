@@ -746,3 +746,22 @@ export interface ShellOpenSettingsParams {
 export interface ShellOpenSettingsResult {
   opened_in_tab: boolean;
 }
+
+/** Result returned by `voice.start`. */
+export interface VoiceStartResult {
+  supported: boolean;
+  engine?: string;
+  reason?: string;
+}
+
+/** Result returned by `voice.stop`. */
+export interface VoiceStopResult {
+  stopped: boolean;
+}
+
+/** Unsolicited JSON-RPC 2.0 notification emitted on `"voice.event"`. */
+export interface VoiceEventNotification {
+  kind: "ready" | "interim" | "final" | "error" | "ended";
+  text?: string;
+  message?: string;
+}

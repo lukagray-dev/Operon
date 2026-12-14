@@ -82,6 +82,7 @@ let lastLoadedContextSessionId: string | null = null;
 let lastLoadedBranchWorkspace: string | null = null;
 let attachmentSeq = 1;
 let currentModel: InputDisplayModel | null = null;
+let voiceErrorTooltip: string | null = null;
 
 function getDisplayModel(): InputDisplayModel {
   currentModel = buildInputDisplayModel(
@@ -202,7 +203,7 @@ function renderInputPanel(): void {
     voiceBtn.setAttribute("aria-pressed", String(model.isVoiceListening));
     voiceBtn.setAttribute(
       "data-tooltip",
-      model.isVoiceListening ? "Stop voice input" : "Voice input",
+      model.isVoiceListening ? "Stop voice input" : (voiceErrorTooltip ?? "Voice input"),
     );
     voiceIcon.hidden = model.isVoiceListening;
     voiceIcon.classList.toggle("is-listening", model.isVoiceListening);
@@ -793,33 +794,38 @@ function setupInputControls(host: HostKind): void {
     }
 
     voiceBtn.addEventListener("click", () => {
-      void voiceController.toggle({
-        getBaseText: () => localState.draftText,
-        onTranscript: (nextText) => {
-          localState.draftText = nextText;
-          renderInputPanel();
-        },
-        onListeningChange: (listening) => {
-          localState.isVoiceListening = listening;
-          renderInputPanel();
-        },
-        onFrequencyFrame: (levels) => {
-          const bars = barsWrap?.querySelectorAll<HTMLElement>(".voice-freq-bar");
-          if (!bars) {
-            return;
-          }
-          levels.forEach((level, idx) => {
-            const bar = bars[idx];
-            if (bar) {
-              bar.style.transform = `scaleY(${level})`;
+      voiceErrorTooltip = null;
+      void voiceController.toggle(
+        {
+          getBaseText: () => localState.draftText,
+          onTranscript: (nextText) => {
+            localState.draftText = nextText;
+            renderInputPanel();
+          },
+          onListeningChange: (listening) => {
+            localState.isVoiceListening = listening;
+            renderInputPanel();
+          },
+          onFrequencyFrame: (levels) => {
+            const bars = barsWrap?.querySelectorAll<HTMLElement>(".voice-freq-bar");
+            if (!bars) {
+              return;
             }
-          });
+            levels.forEach((level, idx) => {
+              const bar = bars[idx];
+              if (bar) {
+                bar.style.transform = `scaleY(${level})`;
+              }
+            });
+          },
+          onError: (msg) => {
+            console.warn("[VoiceInput]", msg);
+            voiceErrorTooltip = msg;
+            voiceBtn.setAttribute("data-tooltip", msg);
+          },
         },
-        onError: (msg) => {
-          console.warn("[VoiceInput]", msg);
-          voiceBtn.setAttribute("data-tooltip", msg);
-        },
-      });
+        host,
+      );
     });
   }
 
