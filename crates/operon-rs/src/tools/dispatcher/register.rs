@@ -90,6 +90,7 @@ pub fn create_plan_loaded_tool() -> LoadedTool {
 /// Returns every Work-mode built-in tool descriptor (including non-mobile `browser_*` tools
 /// and excluding turn-scoped `create_plan`) paired with its current static permission decision.
 fn work_catalog(permissions: &PermissionsConfig) -> Vec<LoadedTool> {
+    #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(unused_mut))]
     let mut specs: Vec<(&str, &str, serde_json::Value)> = vec![
         (
             "ask_question",

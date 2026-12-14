@@ -68,3 +68,35 @@ test("operon --native-messaging handles 4-byte LE length-prefixed Chrome frames"
   assert.equal(resp.id, 99);
   assert.equal(resp.error.code, -32601);
 });
+
+test("operon handles Windows Chrome Native Messaging origin + --parent-window args", (t) => {
+  if (!existsSync(daemonBin)) {
+    t.skip(`Build daemon first with cargo build -p operon-bridge (${daemonBin})`);
+    return;
+  }
+
+  const payload = Buffer.from(
+    JSON.stringify({ jsonrpc: "2.0", id: 101, method: "settings.get", params: {} }),
+    "utf8",
+  );
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(payload.length, 0);
+
+  const proc = spawnSync(
+    daemonBin,
+    ["chrome-extension://kakafkhbjmimfkfccepjnoieaiopcmpk/", "--parent-window=123456"],
+    {
+      input: Buffer.concat([header, payload]),
+    },
+  );
+
+  assert.equal(proc.status, 0, proc.stderr?.toString("utf8"));
+  const outBuf = proc.stdout;
+  assert.ok(outBuf.length > 4);
+  const respLen = outBuf.readUInt32LE(0);
+  assert.equal(respLen, outBuf.length - 4);
+  const resp = JSON.parse(outBuf.subarray(4).toString("utf8"));
+  assert.equal(resp.jsonrpc, "2.0");
+  assert.equal(resp.id, 101);
+  assert.ok(resp.result?.app, "expected settings.get result.app payload");
+});

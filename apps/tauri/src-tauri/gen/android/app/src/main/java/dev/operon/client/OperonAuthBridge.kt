@@ -6,6 +6,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.annotation.Keep
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -15,6 +16,10 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Native Android bridge supporting Google OAuth 2.0 PKCE browser launch and
  * hardware-backed Android Keystore encryption for OAuth refresh tokens.
+ *
+ * All public methods are `@JvmStatic` + `@Keep` so Rust JNI (`mobile_auth.rs`)
+ * can load this singleton via `Application.getClassLoader()` from any Tokio worker
+ * thread without depending on `ndk_context` holding an `Activity` instance.
  */
 object OperonAuthBridge {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -24,6 +29,8 @@ object OperonAuthBridge {
     private const val GCM_TAG_BITS = 128
 
     /** Opens a validated `https://` URL in the Android system browser / Custom Tab handler. */
+    @JvmStatic
+    @Keep
     fun openExternalUrl(context: Context, rawUrl: String) {
         val clean = rawUrl.trim()
         require(clean.startsWith("https://") && clean.length > "https://".length) {
@@ -45,6 +52,8 @@ object OperonAuthBridge {
     }
 
     /** Encrypts `plaintext` using the hardware-backed AES-256-GCM key and returns Base64(iv || ct). */
+    @JvmStatic
+    @Keep
     fun keystoreEncrypt(plaintext: String): String {
         val secretKey = getOrCreateSecretKey()
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -59,6 +68,8 @@ object OperonAuthBridge {
     }
 
     /** Decrypts Base64(iv || ct) produced by [keystoreEncrypt] back into the UTF-8 secret. */
+    @JvmStatic
+    @Keep
     fun keystoreDecrypt(encoded: String): String {
         val combined = Base64.decode(encoded.trim(), Base64.NO_WRAP)
         require(combined.size > GCM_IV_BYTES) { "corrupted keystore payload" }
@@ -71,6 +82,7 @@ object OperonAuthBridge {
         return String(plain, Charsets.UTF_8)
     }
 
+    @Synchronized
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey

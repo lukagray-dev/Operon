@@ -19,11 +19,12 @@ use std::sync::Arc;
 use chrono::{Local, Utc};
 
 use crate::config::OperonPaths;
-use crate::config::schema::{
-    BROWSER_TOOL_NAMES, HostKind, PermissionPolicyDecision, PermissionsConfig, SessionMode,
-};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::config::schema::{BROWSER_TOOL_NAMES, HostKind, PermissionPolicyDecision};
+use crate::config::schema::{PermissionsConfig, SessionMode};
 use crate::context::sanitizer::timestamp::format_local_date_time;
 use crate::context::types::InitialSnapshot;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::policy::static_tool_decision;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::session::store::SessionStore;

@@ -36,7 +36,16 @@ enum FramingMode {
 
 fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
     let mut mode = FramingMode::StdioLines;
+    let mut skip_next_hwnd = false;
+
     for arg in args {
+        if skip_next_hwnd {
+            // Consume the HWND value following `--parent-window <hwnd>` on Windows Chromium hosts.
+            skip_next_hwnd = false;
+            mode = FramingMode::NativeMessaging;
+            continue;
+        }
+
         match arg.as_str() {
             "--stdio" => mode = FramingMode::StdioLines,
             "--native-messaging" => mode = FramingMode::NativeMessaging,
@@ -55,13 +64,28 @@ fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
                 );
                 return Ok(None);
             }
-            // Chrome passes the calling extension origin as an argv argument.
-            origin if origin.starts_with("chrome-extension://") => {
+            // Chromium / Edge pass the calling extension origin (and on Windows, `--parent-window=<hwnd>`).
+            origin
+                if origin.starts_with("chrome-extension://")
+                    || origin.starts_with("extension://") =>
+            {
+                mode = FramingMode::NativeMessaging;
+            }
+            parent_win if parent_win.starts_with("--parent-window=") => {
+                mode = FramingMode::NativeMessaging;
+            }
+            "--parent-window" => {
+                skip_next_hwnd = true;
                 mode = FramingMode::NativeMessaging;
             }
             unknown => return Err(format!("unknown argument: {unknown}")),
         }
     }
+
+    if skip_next_hwnd {
+        return Err("missing value for --parent-window".to_string());
+    }
+
     Ok(Some(mode))
 }
 
@@ -348,5 +372,30 @@ mod tests {
             parse_args(&args).unwrap(),
             Some(FramingMode::NativeMessaging)
         );
+    }
+
+    #[test]
+    fn windows_chrome_origin_and_parent_window_args_select_native_messaging() {
+        let args = vec![
+            "chrome-extension://kakafkhbjmimfkfccepjnoieaiopcmpk/".to_string(),
+            "--parent-window=197254".to_string(),
+        ];
+        assert_eq!(
+            parse_args(&args).unwrap(),
+            Some(FramingMode::NativeMessaging)
+        );
+
+        let split_args = vec![
+            "chrome-extension://kakafkhbjmimfkfccepjnoieaiopcmpk/".to_string(),
+            "--parent-window".to_string(),
+            "197254".to_string(),
+        ];
+        assert_eq!(
+            parse_args(&split_args).unwrap(),
+            Some(FramingMode::NativeMessaging)
+        );
+
+        assert!(parse_args(&["--unknown-flag".to_string()]).is_err());
+        assert!(parse_args(&["--parent-window".to_string()]).is_err());
     }
 }
