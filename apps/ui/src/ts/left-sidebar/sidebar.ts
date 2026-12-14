@@ -15,6 +15,7 @@
  */
 
 import { formatRpcErrorMessage } from "../shared/authError.js";
+import { resolveSafeAvatarUrl } from "../shared/avatar.js";
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from "../shared/dialog.js";
 import { getRpc } from "../shared/rpc.js";
 import { appState, type AppStateSnapshot } from "../shared/state.js";
@@ -184,11 +185,17 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
     if (authBtn) authBtn.hidden = true;
     if (profileBtn) profileBtn.hidden = false;
     if (avatarImg) {
-      const nextSrc = snapshot.authAccount.avatar_url || "./assets/icons/left-sidebar/user.svg";
+      const fallbackAvatar = "./assets/icons/left-sidebar/user.svg";
+      const rawAvatar = snapshot.authAccount.avatar_url || fallbackAvatar;
       avatarImg.referrerPolicy = "no-referrer";
-      if (avatarImg.dataset.avatarSrc !== nextSrc) {
-        avatarImg.dataset.avatarSrc = nextSrc;
-        avatarImg.src = nextSrc;
+      if (avatarImg.dataset.avatarRaw !== rawAvatar) {
+        avatarImg.dataset.avatarRaw = rawAvatar;
+        avatarImg.src = fallbackAvatar;
+        void resolveSafeAvatarUrl(rawAvatar, snapshot.hostKind, fallbackAvatar).then((resolved) => {
+          if (avatarImg.dataset.avatarRaw === rawAvatar) {
+            avatarImg.src = resolved;
+          }
+        });
       }
       avatarImg.alt = snapshot.authAccount.name;
     }

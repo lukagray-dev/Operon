@@ -624,6 +624,54 @@ end try
     }
 }
 
+/// Fetches a Google user avatar (`https://*.googleusercontent.com`) in Rust and returns a
+/// `data:image/...;base64,...` URI so Edge WebView2 never logs Tracking Prevention warnings.
+#[cfg(not(mobile))]
+async fn fetch_google_avatar_data_url(raw_url: &str) -> Result<String, String> {
+    use base64::Engine as _;
+
+    let trimmed = raw_url.trim();
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .ok_or_else(|| "avatar URL must use https://".to_string())?;
+    let host = without_scheme.split('/').next().unwrap_or("");
+    if !host.ends_with(".googleusercontent.com") {
+        return Err("avatar host must be *.googleusercontent.com".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("failed to build avatar HTTP client: {e}"))?;
+    let resp = client
+        .get(trimmed)
+        .send()
+        .await
+        .map_err(|e| format!("failed to fetch avatar: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("avatar fetch returned status {}", resp.status()));
+    }
+
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or("image/png").trim().to_string())
+        .filter(|s| s.starts_with("image/"))
+        .unwrap_or_else(|| "image/png".to_string());
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("failed to read avatar bytes: {e}"))?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        return Err("avatar image exceeds 2 MiB limit".to_string());
+    }
+
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:{content_type};base64,{encoded}"))
+}
+
 /// Desktop IPC command: intercepts `window.*` / `shell.*` on the active
 /// Tauri window and forwards all other JSON-RPC payloads asynchronously to `DaemonBridge`.
 #[cfg(not(mobile))]
@@ -676,6 +724,19 @@ async fn rpc_call(
                     Err(err) => rpc_err(id, -32603, err.to_string()),
                 },
                 Err(err) => rpc_err(id, -32603, err),
+            });
+        }
+
+        if parsed.get("method").and_then(Value::as_str) == Some("shell.fetch_avatar") {
+            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+            let url = parsed
+                .get("params")
+                .and_then(|p| p.get("url"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            return Ok(match fetch_google_avatar_data_url(url).await {
+                Ok(data_url) => rpc_ok(id, json!({ "data_url": data_url })),
+                Err(err) => rpc_err(id, -32602, err),
             });
         }
     }

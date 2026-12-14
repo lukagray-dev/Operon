@@ -10,6 +10,7 @@
  */
 
 import { formatRpcErrorMessage } from "../../../shared/authError.js";
+import { resolveSafeAvatarUrl } from "../../../shared/avatar.js";
 import { showPromptDialog } from "../../../shared/dialog.js";
 import { appState } from "../../../shared/state.js";
 import type { HostKind, SettingsBundle } from "../../../shared/types.js";
@@ -113,11 +114,17 @@ export function renderGeneralPanel(
     const identity = document.createElement("div");
     identity.className = "settings-account-identity";
 
+    const fallbackAvatar = "./assets/icons/settings/user.svg";
     const avatar = document.createElement("img");
     avatar.className = "settings-account-avatar";
     avatar.referrerPolicy = "no-referrer";
-    avatar.src = account.avatar_url || "./assets/icons/settings/user.svg";
+    avatar.src = fallbackAvatar;
     avatar.alt = account.name;
+    void resolveSafeAvatarUrl(account.avatar_url, host, fallbackAvatar).then((resolved) => {
+      if (avatar.isConnected) {
+        avatar.src = resolved;
+      }
+    });
 
     const meta = document.createElement("div");
     meta.className = "settings-account-meta";

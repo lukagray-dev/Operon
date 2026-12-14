@@ -26,6 +26,7 @@ path = "src/main.rs"
 tauri-build.workspace = true
 
 [dependencies]
+base64.workspace = true
 operon-bridge.workspace = true
 operon-rs.workspace = true
 reqwest.workspace = true

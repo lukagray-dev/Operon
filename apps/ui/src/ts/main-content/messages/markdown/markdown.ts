@@ -27,6 +27,7 @@ declare global {
     };
     hljs?: {
       highlightElement(element: HTMLElement): void;
+      getLanguage?(languageName: string): unknown;
       highlight(
         code: string,
         options: { language: string; ignoreIllegals?: boolean },
@@ -193,6 +194,12 @@ function highlightCodeBlocks(container: HTMLElement): void {
   const codeBlocks = container.querySelectorAll<HTMLElement>("pre code:not(.hljs)");
   for (const block of codeBlocks) {
     try {
+      const langClass = Array.from(block.classList).find((c) => c.startsWith("language-"));
+      const lang = langClass ? langClass.slice("language-".length).toLowerCase() : "";
+      if (lang && typeof hljs.getLanguage === "function" && !hljs.getLanguage(lang)) {
+        block.classList.add("hljs");
+        continue;
+      }
       hljs.highlightElement(block);
     } catch {
       // Fall back to unhighlighted monospace code cleanly.
