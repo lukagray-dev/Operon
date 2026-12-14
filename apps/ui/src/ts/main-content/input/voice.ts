@@ -169,6 +169,26 @@ export class WebViewVoiceController {
     this.interimTranscript = "";
     callbacks.onListeningChange(true);
 
+    if (!this.active) {
+      return;
+    }
+
+    // Desktop (Edge WebView2) and VS Code (Electron) do not ship Google Web Speech keys;
+    // route directly through the native backend so dictation works offline with zero console errors.
+    // On VS Code, Webview `getUserMedia` is often blocked by iframe permissions, while native
+    // `voice.start` captures from the OS default microphone directly — so never abort native
+    // voice if Webview `getUserMedia` is unavailable or denied.
+    if (prefersNativeVoiceHost(host)) {
+      if (hasMedia) {
+        void this.startVisualizerMedia(callbacks);
+      }
+      const started = await this.startNativeRecognition(callbacks);
+      if (!started && this.active) {
+        this.stop(callbacks);
+      }
+      return;
+    }
+
     if (hasMedia) {
       try {
         this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -191,37 +211,22 @@ export class WebViewVoiceController {
         }
       } catch (err) {
         if (!RecognitionCtor && !canTryNative) {
-          this.stop(callbacks);
           callbacks.onError(
             err instanceof Error ? err.message : "Microphone permission denied.",
           );
+          this.stop(callbacks);
           return;
         }
-        // When microphone access itself is explicitly denied, fail fast before starting recognition.
+        // When microphone access itself is explicitly denied, fail fast before starting Web Speech.
         if (err instanceof DOMException && err.name === "NotAllowedError") {
-          this.stop(callbacks);
           callbacks.onError("Microphone permission denied.");
+          this.stop(callbacks);
           return;
         }
       }
     }
 
     if (!this.active) {
-      return;
-    }
-
-    // Desktop (Edge WebView2) and VS Code (Electron) do not ship Google Web Speech keys;
-    // route directly through the native backend so dictation works offline with zero console errors.
-    if (prefersNativeVoiceHost(host)) {
-      const started = await this.startNativeRecognition(callbacks);
-      if (started || !this.active) {
-        return;
-      }
-      if (RecognitionCtor) {
-        this.startWebSpeechRecognition(RecognitionCtor, callbacks, false);
-        return;
-      }
-      this.stop(callbacks);
       return;
     }
 
@@ -235,8 +240,37 @@ export class WebViewVoiceController {
       return;
     }
 
-    this.stop(callbacks);
     callbacks.onError("Voice input is not supported in this browser.");
+    this.stop(callbacks);
+  }
+
+  private async startVisualizerMedia(callbacks: VoiceInputCallbacks): Promise<void> {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!this.active) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+        return;
+      }
+      this.mediaStream = stream;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx && this.active) {
+        this.audioCtx = new AudioCtx();
+        const source = this.audioCtx.createMediaStreamSource(stream);
+        this.analyser = this.audioCtx.createAnalyser();
+        this.analyser.fftSize = 64;
+        this.analyser.smoothingTimeConstant = 0.65;
+        source.connect(this.analyser);
+        this.freqBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+        this.pumpFrequencyLoop(callbacks);
+      }
+    } catch {
+      // VS Code Webview iframes may deny `getUserMedia`; native dictation still runs cleanly
+      // via `voice.start` and pulses frequency bars on incoming transcript events.
+    }
   }
 
   private async startNativeRecognition(callbacks: VoiceInputCallbacks): Promise<boolean> {
@@ -257,8 +291,17 @@ export class WebViewVoiceController {
         return;
       }
       switch (evt.kind) {
+        case "ready": {
+          if (!this.analyser) {
+            callbacks.onFrequencyFrame([0.28, 0.42, 0.36, 0.24]);
+          }
+          break;
+        }
         case "interim": {
           this.interimTranscript = evt.text?.trim() ?? "";
+          if (!this.analyser) {
+            callbacks.onFrequencyFrame([0.45, 0.78, 0.64, 0.4]);
+          }
           const combined =
             `${this.prefixText}${this.finalTranscript}${this.interimTranscript}`.trimStart();
           callbacks.onTranscript(combined);
@@ -270,6 +313,9 @@ export class WebViewVoiceController {
             this.finalTranscript += `${piece} `;
           }
           this.interimTranscript = "";
+          if (!this.analyser) {
+            callbacks.onFrequencyFrame([0.3, 0.46, 0.38, 0.26]);
+          }
           const combined = `${this.prefixText}${this.finalTranscript}`.trim();
           callbacks.onTranscript(combined);
           break;
@@ -307,6 +353,9 @@ export class WebViewVoiceController {
         return false;
       }
       this.nativeActive = true;
+      if (!this.analyser) {
+        callbacks.onFrequencyFrame([0.28, 0.42, 0.36, 0.24]);
+      }
       return true;
     } catch (err) {
       this.clearNativeSubscription();

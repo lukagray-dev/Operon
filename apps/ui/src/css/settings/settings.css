@@ -152,7 +152,7 @@ html[data-host="mobile"] .settings-content-topbar {
   height: 52px;
   min-height: 52px;
   padding: 0 12px;
-  justify-content: space-between;
+  justify-content: center;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -160,20 +160,10 @@ html[data-host="mobile"] .settings-header-banner {
   display: none;
 }
 
-html[data-host="mobile"] .settings-mobile-back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 10px 0 6px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background-color: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary);
-  font-family: var(--ui-font);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
+/* Mobile uses Android system back navigation instead of in-UI `< Settings` or `×` buttons. */
+html[data-host="mobile"] .settings-mobile-back-btn,
+html[data-host="mobile"] .settings-close-btn {
+  display: none;
 }
 
 html[data-host="mobile"] .settings-mobile-back-btn .ui-icon {

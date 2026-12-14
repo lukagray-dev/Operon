@@ -97,12 +97,19 @@ function resizeTextarea(textarea: HTMLTextAreaElement): void {
   textarea.style.height = "auto";
   const computed = window.getComputedStyle(textarea);
   const lineHeight = Number.parseFloat(computed.lineHeight) || 22;
-  const minHeight = Math.ceil(lineHeight);
+  const padTop = Number.parseFloat(computed.paddingTop) || 0;
+  const padBottom = Number.parseFloat(computed.paddingBottom) || 0;
+  const singleLineHeight = Math.ceil(lineHeight + padTop + padBottom);
+  if (textarea.value.length === 0) {
+    textarea.style.height = `${singleLineHeight}px`;
+    textarea.style.overflowY = "hidden";
+    return;
+  }
   const metrics = computeTextareaAutoHeight(
     textarea.scrollHeight,
     lineHeight,
     MAX_TEXTAREA_LINES,
-    minHeight,
+    singleLineHeight,
   );
   textarea.style.height = `${metrics.heightPx}px`;
   textarea.style.overflowY = metrics.shouldScroll ? "auto" : "hidden";

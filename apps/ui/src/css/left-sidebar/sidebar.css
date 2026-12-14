@@ -27,6 +27,51 @@ html[data-host="desktop"] .left-sidebar.collapsed {
   display: none;
 }
 
+/* Narrow Desktop Window (<= 680px): auto-collapsed floating overlay drawer + titlebar hover preview */
+html[data-host="desktop"] #main-viewport.is-desktop-compact .left-sidebar {
+  display: flex !important;
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  bottom: 8px;
+  width: min(75%, 296px) !important;
+  min-width: min(200px, 75%) !important;
+  max-width: 75% !important;
+  height: auto;
+  z-index: 600;
+  border-radius: var(--radius-panel);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(calc(-100% - 16px));
+  transition:
+    transform 240ms var(--ease-spring),
+    opacity 180ms ease;
+}
+
+html[data-host="desktop"] #main-viewport.is-desktop-compact .sidebar-resize-handle {
+  display: none;
+}
+
+html[data-host="desktop"] #main-viewport.is-desktop-compact.is-drawer-open .left-sidebar,
+html[data-host="desktop"] #main-viewport.is-desktop-compact.is-desktop-hover-sidebar .left-sidebar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+html[data-host="desktop"] #main-viewport.is-desktop-compact.is-drawer-open .drawer-backdrop {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 500;
+  background-color: rgba(0, 0, 0, 0.42);
+}
+
 /* ----------------------------------------------------------------------------
  * Top Mode Switcher Heading + Header Icon Actions (`Operon <Mode> v` [New] [Search])
  * ---------------------------------------------------------------------------- */

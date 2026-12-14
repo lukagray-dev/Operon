@@ -35,6 +35,11 @@ import {
 
 let activeConnectorId: string | null = null;
 
+/** Returns whether an individual MCP connector subview is currently open. */
+export function isConnectorsSubViewOpen(): boolean {
+  return activeConnectorId !== null;
+}
+
 /** Resets drill-down back to the connectors list when leaving the tab. */
 export function resetConnectorsSubView(): void {
   activeConnectorId = null;

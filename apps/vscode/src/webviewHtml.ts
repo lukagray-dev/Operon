@@ -27,7 +27,7 @@ export function renderWebviewHtml(
     (_match, attr: string, relPath: string) => `${attr}="${resolveAssetUri(relPath)}"`,
   );
 
-  // Set explicit host + view attributes without inline scripts so strict CSP stays intact.
+  // Set explicit host + view + asset-base attributes without inline scripts so strict CSP stays intact.
   const attrParts = ['data-host="vscode"'];
   if (options?.view) {
     attrParts.push(`data-view="${options.view}"`);
@@ -35,6 +35,8 @@ export function renderWebviewHtml(
   if (options?.initialTab && /^[a-z0-9-]+$/i.test(options.initialTab)) {
     attrParts.push(`data-settings-tab="${options.initialTab}"`);
   }
+  const assetBaseUri = resolveAssetUri("assets").replace(/\/+$/, "");
+  attrParts.push(`data-asset-base="${assetBaseUri}"`);
   rewritten = rewritten.replace(/data-host="desktop"/, attrParts.join(" "));
 
   // Inject CSP right after <head>.

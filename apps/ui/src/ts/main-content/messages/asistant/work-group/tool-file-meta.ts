@@ -8,11 +8,12 @@
  * so both collapsed tool rows and expanded diff cards display consistent metrics.
  */
 
+import { resolveAssetUrl } from "../../../../shared/host.js";
 import { computeAppendDiff, computeDiffBetweenTexts, computeWriteDiff } from "./diff-utils.js";
 import type { WorkGroupToolStatus } from "./types.js";
 
 /** Base path (relative to `index.html`) where dev-tools SVG icons live. */
-const DEV_TOOLS_ICON_BASE = "./assets/icons/dev-tools";
+const DEV_TOOLS_ICON_SUBPATH = "assets/icons/dev-tools";
 
 /**
  * Exact special-filename to dev-tools relative SVG path lookup.
@@ -193,13 +194,13 @@ export function resolveDevToolFileIcon(filePath: string): string | null {
 
   const exactRel = EXACT_FILENAME_ICONS[baseName];
   if (exactRel) {
-    return `${DEV_TOOLS_ICON_BASE}/${exactRel}`;
+    return resolveAssetUrl(`${DEV_TOOLS_ICON_SUBPATH}/${exactRel}`);
   }
 
   // Check multi-part TypeScript declaration extensions before single-dot fallback.
   for (const multiExt of ["d.ts", "d.mts", "d.cts"]) {
     if (baseName.endsWith(`.${multiExt}`)) {
-      return `${DEV_TOOLS_ICON_BASE}/${EXTENSION_ICONS[multiExt]}`;
+      return resolveAssetUrl(`${DEV_TOOLS_ICON_SUBPATH}/${EXTENSION_ICONS[multiExt]}`);
     }
   }
 
@@ -208,7 +209,7 @@ export function resolveDevToolFileIcon(filePath: string): string | null {
     const ext = baseName.slice(lastDot + 1);
     const extRel = EXTENSION_ICONS[ext];
     if (extRel) {
-      return `${DEV_TOOLS_ICON_BASE}/${extRel}`;
+      return resolveAssetUrl(`${DEV_TOOLS_ICON_SUBPATH}/${extRel}`);
     }
   }
 
@@ -339,7 +340,7 @@ export function buildToolHeaderPresentation(
         verb,
         fileIconSrc: resolveDevToolFileIcon(cleanFirst),
         fileName: base,
-        extraSuffix: paths.length > 1 ? `(+${paths.length - 1})` : null,
+        extraSuffix: null,
         diffStats: null,
         fallbackTitle: fallbackTitle || `${verb} ${base}`,
       };

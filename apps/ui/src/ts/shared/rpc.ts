@@ -277,8 +277,8 @@ function createVsCodeTransport(vscode: VsCodeApi): RawRpcTransport {
       return new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(req.id);
-          reject(new Error("VS Code RPC bridge timed out after 10s"));
-        }, 10_000);
+          reject(new Error("VS Code RPC bridge timed out after 120s"));
+        }, 120_000);
 
         pending.set(req.id, {
           resolve: (raw) => {

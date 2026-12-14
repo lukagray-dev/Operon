@@ -152,39 +152,66 @@ test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", (
 });
 
 test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
-  for (const host of ["vscode", "chrome"] as const) {
-    appState.resetForTests();
-    appState.initHostDefaults(host);
+  // VS Code hosts New Conversation & Settings in its view titlebar and omits Summary & Open in from `•••`.
+  appState.resetForTests();
+  appState.initHostDefaults("vscode");
 
-    const idle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
-    assert.equal(idle.showLeftTitle, false);
-    assert.equal(idle.showMoreButton, false);
-    assert.equal(idle.showSettingsButton, true);
-    assert.equal(idle.showNewChatButton, true);
-    assert.equal(idle.showRightSidebarButton, true);
-    assert.equal(idle.showShareButton, false);
-    assert.equal(idle.showSummaryButton, false);
+  const vsIdle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(vsIdle.showLeftTitle, false);
+  assert.equal(vsIdle.showMoreButton, false);
+  assert.equal(vsIdle.showSettingsButton, false);
+  assert.equal(vsIdle.showNewChatButton, false);
+  assert.equal(vsIdle.showRightSidebarButton, true);
+  assert.equal(vsIdle.showShareButton, false);
+  assert.equal(vsIdle.showSummaryButton, false);
 
-    // Research session has no workspace_dir: Open in shows `New window` but disables folder apps.
-    appState.selectSession("res_01", null);
-    const researchActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
-    assert.equal(researchActive.showLeftTitle, true);
-    assert.equal(researchActive.showMoreButton, true);
-    assert.equal(researchActive.showNewChatButton, true);
-    assert.equal(researchActive.showRightSidebarButton, true);
-    assert.equal(researchActive.overflowShareInMore, true);
-    assert.equal(researchActive.overflowSummaryInMore, true);
-    assert.equal(researchActive.overflowRightSidebarInMore, false);
-    assert.equal(researchActive.canOpenIn, true);
-    assert.equal(researchActive.canOpenWorkspaceTargets, false);
-    assert.equal(researchActive.canCopyWorkingDir, false);
-    assert.equal(researchActive.canMoveToProject, false);
+  appState.selectSession("wrk_01", "D:\\Operon");
+  const vsActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(vsActive.showLeftTitle, true);
+  assert.equal(vsActive.showMoreButton, true);
+  assert.equal(vsActive.showSettingsButton, false);
+  assert.equal(vsActive.showNewChatButton, false);
+  assert.equal(vsActive.showRightSidebarButton, true);
+  assert.equal(vsActive.overflowShareInMore, true);
+  assert.equal(vsActive.overflowSummaryInMore, false);
+  assert.equal(vsActive.overflowRightSidebarInMore, false);
+  assert.equal(vsActive.canOpenIn, false);
+  assert.equal(vsActive.canOpenWorkspaceTargets, false);
+  assert.equal(vsActive.canCopyWorkingDir, true);
+  assert.equal(vsActive.canMoveToProject, true);
 
-    // Connector session is Work mode but must not allow Move to project.
-    appState.selectSession("chn_01", null);
-    const connectorActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
-    assert.equal(connectorActive.canMoveToProject, false);
-  }
+  // Chrome keeps Settings & New Chat in the topbar plus Summary & Open in inside `•••`.
+  appState.resetForTests();
+  appState.initHostDefaults("chrome");
+
+  const idle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(idle.showLeftTitle, false);
+  assert.equal(idle.showMoreButton, false);
+  assert.equal(idle.showSettingsButton, true);
+  assert.equal(idle.showNewChatButton, true);
+  assert.equal(idle.showRightSidebarButton, true);
+  assert.equal(idle.showShareButton, false);
+  assert.equal(idle.showSummaryButton, false);
+
+  // Research session has no workspace_dir: Open in shows `New window` but disables folder apps.
+  appState.selectSession("res_01", null);
+  const researchActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(researchActive.showLeftTitle, true);
+  assert.equal(researchActive.showMoreButton, true);
+  assert.equal(researchActive.showNewChatButton, true);
+  assert.equal(researchActive.showRightSidebarButton, true);
+  assert.equal(researchActive.overflowShareInMore, true);
+  assert.equal(researchActive.overflowSummaryInMore, true);
+  assert.equal(researchActive.overflowRightSidebarInMore, false);
+  assert.equal(researchActive.canOpenIn, true);
+  assert.equal(researchActive.canOpenWorkspaceTargets, false);
+  assert.equal(researchActive.canCopyWorkingDir, false);
+  assert.equal(researchActive.canMoveToProject, false);
+
+  // Connector session is Work mode but must not allow Move to project.
+  appState.selectSession("chn_01", null);
+  const connectorActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(connectorActive.canMoveToProject, false);
 
   appState.resetForTests();
 });

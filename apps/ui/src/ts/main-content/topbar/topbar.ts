@@ -209,6 +209,20 @@ async function handleShareSessionJson(sessionId: string): Promise<void> {
   }
 }
 
+function triggerTopbarNewChat(): void {
+  dismissTopbarMenus();
+  const target = resolveTopbarNewChatTarget(appState.getSnapshot(), sidebarState.getSessions());
+  void createSessionIpc(target.mode, target.workspaceDir)
+    .then(async (created) => {
+      appState.setActiveMode(created.mode);
+      appState.selectSession(created.id, created.workspace_dir);
+      await refreshSidebarContent();
+    })
+    .catch((err) => {
+      console.warn("[Topbar] New conversation failed:", err);
+    });
+}
+
 function setupButtons(): void {
   const moreBtn = document.getElementById("btn-topbar-more");
   moreBtn?.addEventListener("click", (event) => {
@@ -223,17 +237,7 @@ function setupButtons(): void {
   });
 
   document.getElementById("btn-topbar-new-chat")?.addEventListener("click", () => {
-    dismissTopbarMenus();
-    const target = resolveTopbarNewChatTarget(appState.getSnapshot(), sidebarState.getSessions());
-    void createSessionIpc(target.mode, target.workspaceDir)
-      .then(async (created) => {
-        appState.setActiveMode(created.mode);
-        appState.selectSession(created.id, created.workspace_dir);
-        await refreshSidebarContent();
-      })
-      .catch((err) => {
-        console.warn("[Topbar] New conversation failed:", err);
-      });
+    triggerTopbarNewChat();
   });
 
   document.getElementById("btn-topbar-share")?.addEventListener("click", () => {
@@ -315,7 +319,7 @@ export function initTopbar(_host: HostKind): void {
   window.addEventListener("message", (event: MessageEvent) => {
     const payload = event.data as { type?: string } | null;
     if (payload?.type === "operon.host.new_conversation") {
-      document.getElementById("btn-topbar-new-chat")?.click();
+      triggerTopbarNewChat();
     }
   });
 }

@@ -429,7 +429,24 @@ test("resolveDevToolFileIcon and collapsed tool edit stats resolve real SVGs and
   assert.equal(readPres.verb, "Read");
   assert.equal(readPres.fileName, "Cargo.toml");
   assert.equal(readPres.fileIconSrc, "./assets/icons/dev-tools/language/toml.svg");
+  assert.equal(readPres.extraSuffix, null);
   assert.equal(readPres.diffStats, null);
+
+  // Multi-file reads must never display `(+N)` or diff counts beside the filename.
+  const multiReadPres = buildToolHeaderPresentation(
+    "read_files",
+    JSON.stringify({
+      paths: ["src/DeviceIdManager.kt", "src/MainActivity.kt", "src/SimCardManager.kt"],
+    }),
+    "completed",
+  );
+  assert.equal(multiReadPres.fileName, "DeviceIdManager.kt");
+  assert.equal(multiReadPres.extraSuffix, null);
+  assert.equal(multiReadPres.diffStats, null);
+  assert.equal(
+    getToolFriendlyTitle("read_files", JSON.stringify({ paths: ["a.kt", "b.kt"] })),
+    "Reading a.kt",
+  );
 
   assert.equal(computeToolEditDiffStats("run_command", JSON.stringify({ command: "ls" })), null);
 

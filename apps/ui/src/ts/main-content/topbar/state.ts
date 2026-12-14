@@ -19,8 +19,11 @@ const VIEWPORT_MARGIN_PX = 8;
  *   Summary, and Right Sidebar when open, or only Right Sidebar when no session is open.
  * - `mobile`: Center capsule shows `Operon <Mode>` when idle or the session title when open;
  *   Right capsule shows `Settings` + `New Chat` when idle, or `•••` + `New Chat` when open.
- * - `vscode` & `chrome`: Left shows sidebar toggle + session title when open; Right shows
- *   `•••` (when open), `New Chat`, and `Right Sidebar`, moving Share & Summary into `•••`.
+ * - `vscode`: Left shows sidebar toggle + session title when open; Right shows `•••`
+ *   (when open) and Right Sidebar (New Conversation & Settings live in VS Code's view
+ *   titlebar, and Summary / Open in are omitted from `•••`).
+ * - `chrome`: Left shows sidebar toggle + session title when open; Right shows `•••`
+ *   (when open), Settings, New Chat, and Right Sidebar, moving Share & Summary into `•••`.
  */
 export function buildTopbarDisplayModel(
   snapshot: AppStateSnapshot,
@@ -35,6 +38,7 @@ export function buildTopbarDisplayModel(
   const host = snapshot.hostKind;
   const isMobile = host === "mobile";
   const isDesktop = host === "desktop";
+  const isVsCode = host === "vscode";
   const isResearchMode = snapshot.activeMode === "research";
 
   return {
@@ -51,9 +55,9 @@ export function buildTopbarDisplayModel(
     showMobileSessionTitle: isMobile && hasActiveSession,
     showMoreButton: hasActiveSession,
     // On Mobile, when no session is open, Capsule 3 hosts Settings alongside New Chat.
-    // On VS Code & Chrome, Settings is always accessible in the topbar alongside New Chat.
-    showSettingsButton: isMobile ? !hasActiveSession : !isDesktop,
-    showNewChatButton: !isDesktop,
+    // On Chrome, Settings and New Chat live in the topbar; VS Code hosts them in its own view titlebar.
+    showSettingsButton: isMobile ? !hasActiveSession : !isDesktop && !isVsCode,
+    showNewChatButton: !isDesktop && !isVsCode,
     showShareButton: isDesktop && hasActiveSession,
     showSummaryButton: isDesktop && hasActiveSession,
     showRightSidebarButton: !isMobile,
@@ -61,15 +65,16 @@ export function buildTopbarDisplayModel(
     summaryActive: hasActiveSession && snapshot.overviewOpen,
     rightSidebarActive: snapshot.rightSidebarOpen,
 
-    // Anything excluded from a surface's topbar moves into that surface's `•••` menu.
+    // Anything excluded from a surface's topbar moves into that surface's `•••` menu
+    // (VS Code omits Summary and Open in per IDE surface rules).
     overflowShareInMore: !isDesktop && hasActiveSession,
-    overflowSummaryInMore: !isDesktop && hasActiveSession,
+    overflowSummaryInMore: !isDesktop && !isVsCode && hasActiveSession,
     overflowRightSidebarInMore: isMobile && hasActiveSession,
     overflowSettingsInMore: isMobile && hasActiveSession,
 
     canCopyWorkingDir: !isMobile && Boolean(activeSession?.workspace_dir),
-    canOpenIn: !isMobile,
-    canOpenWorkspaceTargets: !isMobile && Boolean(activeSession?.workspace_dir),
+    canOpenIn: !isMobile && !isVsCode,
+    canOpenWorkspaceTargets: !isMobile && !isVsCode && Boolean(activeSession?.workspace_dir),
     canMoveToProject:
       !isMobile &&
       activeSession !== null &&

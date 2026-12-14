@@ -28,17 +28,33 @@ import {
   renderAppearancePanel,
 } from "./main-content/appearance/appearance.js";
 import {
+  isConnectorsSubViewOpen,
   renderConnectorsPanel,
   resetConnectorsSubView,
 } from "./main-content/connectors/connectors.js";
 import { renderGeneralPanel } from "./main-content/general/general.js";
 import { refreshMemoryPanelData, renderMemoryPanel } from "./main-content/memory/memory.js";
-import { renderModelsPanel, resetModelsSubView } from "./main-content/models/models.js";
+import {
+  isModelsSubViewOpen,
+  renderModelsPanel,
+  resetModelsSubView,
+} from "./main-content/models/models.js";
 import { renderPermissionsPanel } from "./main-content/permissions/permissions.js";
 import { settingsState } from "./state.js";
 
 let initialized = false;
 let tabRoutingInFlight = false;
+let mobileBackHandler: (() => boolean) | null = null;
+
+/**
+ * Handles Android/Mobile system back navigation while Settings is open:
+ * - Drill-down subview (`models` provider / `connectors` server) -> back to tab root
+ * - Mobile detail page -> back to `categories` index
+ * - Mobile `categories` index -> closes Settings back to main view
+ */
+export function handleSettingsMobileBack(): boolean {
+  return mobileBackHandler ? mobileBackHandler() : false;
+}
 
 function applyBootBundleToAppState(bundle: SettingsBundle): void {
   applyUiPreferencesToDocument(bundle.app.ui);
@@ -191,8 +207,21 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
 
   mountSettingsSidebar(sidebarEl, host);
 
+  const isHostTabSurface =
+    (host === "vscode" || host === "chrome") && viewKind === "workspace";
+
+  const isModalVisible = (): boolean => {
+    if (viewKind === "settings") {
+      return true;
+    }
+    if (isHostTabSurface && tabRoutingInFlight) {
+      return false;
+    }
+    return appState.getSettingsOpen();
+  };
+
   const syncShellVisibility = () => {
-    const isOpen = appState.getSettingsOpen() || viewKind === "settings";
+    const isOpen = isModalVisible();
     overlay.hidden = !isOpen;
     overlay.classList.toggle("is-open", isOpen);
 
@@ -210,7 +239,7 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
 
   const renderIfVisible = (force = false) => {
     syncShellVisibility();
-    const isOpen = appState.getSettingsOpen() || viewKind === "settings";
+    const isOpen = isModalVisible();
     if (!isOpen) {
       lastRenderedKey = "";
       lastRenderedBundle = null;
@@ -252,39 +281,64 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
   // Load initial settings immediately at boot so bundled fonts & defaults apply everywhere.
   void refreshBundle(true);
 
+  mobileBackHandler = () => {
+    if (viewKind !== "workspace" || !appState.getSettingsOpen()) {
+      return false;
+    }
+    const activeTab = settingsState.getActiveTab();
+    if (activeTab === "models" && isModelsSubViewOpen()) {
+      resetModelsSubView();
+      renderIfVisible(true);
+      return true;
+    }
+    if (activeTab === "connectors" && isConnectorsSubViewOpen()) {
+      resetConnectorsSubView();
+      renderIfVisible(true);
+      return true;
+    }
+    if (settingsState.getMobileView() === "detail") {
+      cleanupAppearanceOrbs();
+      settingsState.setMobileView("categories");
+      return true;
+    }
+    appState.setSettingsOpen(false);
+    return true;
+  };
+
   let prevOpen = appState.getSettingsOpen();
   appState.subscribe((snap) => {
-    if (snap.activeSettingsTab !== settingsState.getActiveTab()) {
-      settingsState.setActiveTab(snap.activeSettingsTab);
-    }
-
     const justOpened = snap.settingsOpen && !prevOpen;
     prevOpen = snap.settingsOpen;
 
     if (justOpened) {
       // VS Code & Chrome sidebars delegate Settings to a full editor/browser tab.
-      if (
-        (host === "vscode" || host === "chrome") &&
-        viewKind === "workspace" &&
-        !tabRoutingInFlight
-      ) {
+      if (isHostTabSurface && !tabRoutingInFlight) {
         tabRoutingInFlight = true;
         void openSettingsHostTabIpc(snap.activeSettingsTab)
           .then((res) => {
+            tabRoutingInFlight = false;
             if (res.opened_in_tab) {
               appState.setSettingsOpen(false);
             } else {
               // Standalone browser `?mock=1` preview fallback: open in-page modal.
+              if (snap.activeSettingsTab !== settingsState.getActiveTab()) {
+                settingsState.setActiveTab(snap.activeSettingsTab);
+              }
               void refreshBundle(true);
             }
           })
           .catch(() => {
-            void refreshBundle(true);
-          })
-          .finally(() => {
             tabRoutingInFlight = false;
+            if (snap.activeSettingsTab !== settingsState.getActiveTab()) {
+              settingsState.setActiveTab(snap.activeSettingsTab);
+            }
+            void refreshBundle(true);
           });
         return;
+      }
+
+      if (snap.activeSettingsTab !== settingsState.getActiveTab()) {
+        settingsState.setActiveTab(snap.activeSettingsTab);
       }
 
       if (host === "mobile") {
@@ -292,6 +346,10 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
       }
       void refreshBundle(true);
       return;
+    }
+
+    if (snap.activeSettingsTab !== settingsState.getActiveTab()) {
+      settingsState.setActiveTab(snap.activeSettingsTab);
     }
 
     renderIfVisible(false);

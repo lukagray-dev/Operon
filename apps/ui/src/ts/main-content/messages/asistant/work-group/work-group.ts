@@ -95,9 +95,6 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
           .pop()
           ?.replace(/#\d+.*$/, "")
       : "";
-    if (paths.length > 1 && first) {
-      return `Reading ${first} (+${paths.length - 1})`;
-    }
     return first ? `Reading ${first}` : "Reading files";
   }
 

@@ -14,6 +14,7 @@ import { initMessages } from "./main-content/messages/messages.js";
 import { initTopbar } from "./main-content/topbar/topbar.js";
 import { initRemoteCockpit } from "./remote/cockpit.js";
 import { initSettings } from "./settings/settings.js";
+import { initMobileNavigation } from "./shared/mobileNav.js";
 import {
   applyHostAttribute,
   applyViewAttribute,
@@ -53,6 +54,7 @@ function bootstrap(): void {
   initInputPanel(host);
   initRemoteCockpit(host);
   initSettings(host, viewKind);
+  initMobileNavigation(host);
   initTooltips();
 }
 

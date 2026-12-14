@@ -246,9 +246,7 @@ export function renderFileReadCard(item: WorkGroupToolItem): HTMLElement {
     iconImg.setAttribute("aria-hidden", "true");
     leftGroup.appendChild(iconImg);
   }
-  leftGroup.appendChild(
-    buildPathLabel(pathsArr.length > 1 ? `${rawPath} (+${pathsArr.length - 1})` : rawPath),
-  );
+  leftGroup.appendChild(buildPathLabel(rawPath));
   card.appendChild(
     createCardHeader(leftGroup, item.tool_status, () => rawContent, "Copy file content"),
   );

@@ -16,6 +16,7 @@
 
 import { formatRpcErrorMessage } from "../shared/authError.js";
 import { resolveSafeAvatarUrl } from "../shared/avatar.js";
+import { resolveAssetUrl } from "../shared/host.js";
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from "../shared/dialog.js";
 import { pickDirectoryWithFallback } from "../shared/directoryPicker.js";
 import { getRpc } from "../shared/rpc.js";
@@ -37,9 +38,32 @@ import {
 import { buildSidebarRenderModel, sidebarState } from "./state.js";
 import type { SidebarProjectGroup } from "./types.js";
 
+const DESKTOP_COMPACT_BREAKPOINT_PX = 680;
+
 let activeContextMenu: HTMLElement | null = null;
 let modeDropdownOpen = false;
 let profileDropupOpen = false;
+let desktopCompactActive = false;
+let desktopAutoCollapsed = false;
+let pointerInBrand = false;
+let pointerInSidebar = false;
+let hoverCloseTimer: number | undefined;
+
+function isCompactDesktopViewport(): boolean {
+  return appState.getHostKind() === "desktop" && window.innerWidth <= DESKTOP_COMPACT_BREAKPOINT_PX;
+}
+
+function shouldAutoCloseSidebarDrawer(): boolean {
+  return appState.getHostKind() !== "desktop" || isCompactDesktopViewport();
+}
+
+function closeHoverOverlayImmediately(): void {
+  if (hoverCloseTimer !== undefined) {
+    window.clearTimeout(hoverCloseTimer);
+    hoverCloseTimer = undefined;
+  }
+  document.getElementById("main-viewport")?.classList.remove("is-desktop-hover-sidebar");
+}
 
 /** Closes any floating `...` session context menu currently attached to `document.body`. */
 export function dismissContextMenu(): void {
@@ -131,7 +155,22 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
   const toggleIcon = document.getElementById("main-sidebar-toggle-icon");
 
   if (host === "desktop") {
-    sidebar?.classList.toggle("collapsed", !snapshot.sidebarOpen);
+    const compact = isCompactDesktopViewport();
+    viewport?.classList.toggle("is-desktop-compact", compact);
+    if (compact) {
+      sidebar?.classList.remove("collapsed");
+      viewport?.classList.toggle("is-drawer-open", snapshot.sidebarOpen);
+      if (snapshot.sidebarOpen) {
+        closeHoverOverlayImmediately();
+      }
+    } else {
+      sidebar?.classList.toggle("collapsed", !snapshot.sidebarOpen);
+      viewport?.classList.remove("is-drawer-open");
+      closeHoverOverlayImmediately();
+      if (snapshot.sidebarOpen) {
+        desktopAutoCollapsed = false;
+      }
+    }
   } else {
     viewport?.classList.toggle("is-drawer-open", snapshot.sidebarOpen);
     if (host === "mobile" && viewport && !viewport.classList.contains("is-dragging")) {
@@ -186,7 +225,7 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
     if (authBtn) authBtn.hidden = true;
     if (profileBtn) profileBtn.hidden = false;
     if (avatarImg) {
-      const fallbackAvatar = "./assets/icons/left-sidebar/user.svg";
+      const fallbackAvatar = resolveAssetUrl("./assets/icons/left-sidebar/user.svg");
       const rawAvatar = snapshot.authAccount.avatar_url || fallbackAvatar;
       avatarImg.referrerPolicy = "no-referrer";
       if (avatarImg.dataset.avatarRaw !== rawAvatar) {
@@ -257,8 +296,9 @@ function setupTopActions(): void {
     appState.setActiveMode(mode);
     const created = await createSessionIpc(mode, null);
     appState.selectSession(created.id, created.workspace_dir);
-    if (appState.getHostKind() !== "desktop") {
+    if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
+      closeHoverOverlayImmediately();
     }
     await refreshSidebarContent();
   };
@@ -278,22 +318,25 @@ function setupTopActions(): void {
 
   document.getElementById("btn-sidebar-schedule")?.addEventListener("click", () => {
     appState.toggleAutomation();
-    if (appState.getHostKind() !== "desktop") {
+    if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
+      closeHoverOverlayImmediately();
     }
   });
 
   document.getElementById("btn-sidebar-library")?.addEventListener("click", () => {
     appState.toggleLibrary();
-    if (appState.getHostKind() !== "desktop") {
+    if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
+      closeHoverOverlayImmediately();
     }
   });
 
   document.getElementById("btn-sidebar-connectors")?.addEventListener("click", () => {
     appState.openSettings("connectors");
-    if (appState.getHostKind() !== "desktop") {
+    if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
+      closeHoverOverlayImmediately();
     }
   });
 
@@ -447,8 +490,9 @@ function setupProfileFooter(): void {
     profileDropupOpen = false;
     syncPopoverClasses();
     appState.setSettingsOpen(true);
-    if (appState.getHostKind() !== "desktop") {
+    if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
+      closeHoverOverlayImmediately();
     }
   });
 
@@ -502,6 +546,9 @@ function setupDesktopResizeHandle(host: HostKind): void {
   let startWidth = 288;
 
   handle.addEventListener("mousedown", (event: MouseEvent) => {
+    if (isCompactDesktopViewport()) {
+      return;
+    }
     isResizing = true;
     startX = event.clientX;
     startWidth = sidebar.getBoundingClientRect().width;
@@ -579,8 +626,9 @@ function createSessionRow(
 
   row.addEventListener("click", () => {
     appState.selectSession(session.id, session.workspace_dir);
-    if (appState.getHostKind() !== "desktop") {
+    if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
+      closeHoverOverlayImmediately();
     }
     renderSidebarSections();
   });
@@ -819,8 +867,9 @@ function renderProjectsSection(projects: SidebarProjectGroup[], mode: SessionMod
         .then(async (created) => {
           appState.setActiveMode("work");
           appState.selectSession(created.id, created.workspace_dir);
-          if (appState.getHostKind() !== "desktop") {
+          if (shouldAutoCloseSidebarDrawer()) {
             appState.setSidebarOpen(false);
+            closeHoverOverlayImmediately();
           }
           await refreshSidebarContent();
         })
@@ -922,6 +971,102 @@ export function renderSidebarSections(): void {
   );
 }
 
+function setupDesktopCompactHoverAndResize(host: HostKind): void {
+  if (host !== "desktop") {
+    return;
+  }
+
+  const viewport = document.getElementById("main-viewport");
+  const sidebar = document.getElementById("left-sidebar");
+  const brandContainer = document.getElementById("brand-container");
+
+  const syncCompactBreakpoint = () => {
+    const nextCompact = isCompactDesktopViewport();
+    viewport?.classList.toggle("is-desktop-compact", nextCompact);
+
+    if (nextCompact && !desktopCompactActive) {
+      desktopCompactActive = true;
+      closeHoverOverlayImmediately();
+      if (appState.getSidebarOpen()) {
+        desktopAutoCollapsed = true;
+        appState.setSidebarOpen(false);
+      }
+    } else if (!nextCompact && desktopCompactActive) {
+      desktopCompactActive = false;
+      pointerInBrand = false;
+      pointerInSidebar = false;
+      closeHoverOverlayImmediately();
+      viewport?.classList.remove("is-drawer-open");
+      if (desktopAutoCollapsed && !appState.getSidebarOpen()) {
+        desktopAutoCollapsed = false;
+        appState.setSidebarOpen(true);
+      }
+    }
+  };
+
+  const scheduleHoverClose = () => {
+    if (hoverCloseTimer !== undefined) {
+      window.clearTimeout(hoverCloseTimer);
+    }
+    hoverCloseTimer = window.setTimeout(() => {
+      hoverCloseTimer = undefined;
+      if (
+        !pointerInBrand &&
+        !pointerInSidebar &&
+        !modeDropdownOpen &&
+        !profileDropupOpen &&
+        !activeContextMenu
+      ) {
+        viewport?.classList.remove("is-desktop-hover-sidebar");
+      }
+    }, 180);
+  };
+
+  brandContainer?.addEventListener("mouseenter", () => {
+    pointerInBrand = true;
+    if (hoverCloseTimer !== undefined) {
+      window.clearTimeout(hoverCloseTimer);
+      hoverCloseTimer = undefined;
+    }
+    if (isCompactDesktopViewport() && !appState.getSidebarOpen()) {
+      viewport?.classList.add("is-desktop-hover-sidebar");
+    }
+  });
+
+  brandContainer?.addEventListener("mouseleave", () => {
+    pointerInBrand = false;
+    if (isCompactDesktopViewport()) {
+      scheduleHoverClose();
+    }
+  });
+
+  brandContainer?.addEventListener("click", () => {
+    if (isCompactDesktopViewport()) {
+      closeHoverOverlayImmediately();
+    } else {
+      desktopAutoCollapsed = false;
+    }
+  });
+
+  sidebar?.addEventListener("mouseenter", () => {
+    pointerInSidebar = true;
+    if (hoverCloseTimer !== undefined) {
+      window.clearTimeout(hoverCloseTimer);
+      hoverCloseTimer = undefined;
+    }
+  });
+
+  sidebar?.addEventListener("mouseleave", () => {
+    pointerInSidebar = false;
+    if (isCompactDesktopViewport() && !appState.getSidebarOpen()) {
+      scheduleHoverClose();
+    }
+  });
+
+  syncCompactBreakpoint();
+  window.addEventListener("resize", syncCompactBreakpoint);
+}
+
 /**
  * Initializes the shared Left Sidebar across `desktop`, `mobile`, `vscode`, and `chrome`.
  */
@@ -933,6 +1078,7 @@ export function initLeftSidebar(host: HostKind): void {
   setupProfileFooter();
   setupDrawerTriggers(host);
   setupDesktopResizeHandle(host);
+  setupDesktopCompactHoverAndResize(host);
 
   syncSidebarWithAppState(appState.getSnapshot(), host);
   renderSidebarSections();
@@ -949,6 +1095,9 @@ export function initLeftSidebar(host: HostKind): void {
   window.addEventListener("click", () => {
     dismissContextMenu();
     closeSidebarPopovers();
+    if (isCompactDesktopViewport() && !pointerInBrand && !pointerInSidebar) {
+      closeHoverOverlayImmediately();
+    }
   });
 
   window.addEventListener("resize", () => {
@@ -961,7 +1110,8 @@ export function initLeftSidebar(host: HostKind): void {
     }
     dismissContextMenu();
     closeSidebarPopovers();
-    if (host !== "desktop" && appState.getSidebarOpen()) {
+    closeHoverOverlayImmediately();
+    if (shouldAutoCloseSidebarDrawer() && appState.getSidebarOpen()) {
       appState.setSidebarOpen(false);
     }
   });

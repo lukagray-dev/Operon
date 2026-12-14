@@ -889,12 +889,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   // Open Operon Settings in a full browser tab instead of the narrow Chrome Side Panel.
   if (parsedRequest && parsedRequest.method === "shell.open_settings") {
-    const tabParam =
+    const requestedTab =
       parsedRequest.params && typeof parsedRequest.params.tab === "string"
-        ? `&tab=${encodeURIComponent(parsedRequest.params.tab)}`
+        ? parsedRequest.params.tab.trim()
         : "";
+    const tabParam = requestedTab ? `&tab=${encodeURIComponent(requestedTab)}` : "";
     const settingsUrl = chrome.runtime.getURL(`ui/index.html?host=chrome&view=settings${tabParam}`);
-    chrome.tabs.create({ url: settingsUrl }, () => {
+    const settingsPattern = chrome.runtime.getURL("ui/index.html*");
+
+    const replyOpened = () => {
       sendResponse({
         ok: true,
         payload: JSON.stringify({
@@ -903,6 +906,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           result: { opened_in_tab: true },
         }),
       });
+    };
+
+    chrome.tabs.query({ url: settingsPattern }, (tabs) => {
+      const existing = Array.isArray(tabs)
+        ? tabs.find((t) => typeof t.id === "number" && (t.url || "").includes("view=settings"))
+        : undefined;
+
+      if (existing && typeof existing.id === "number") {
+        const updateProps = requestedTab ? { active: true, url: settingsUrl } : { active: true };
+        chrome.tabs.update(existing.id, updateProps, () => {
+          if (typeof existing.windowId === "number") {
+            chrome.windows.update(existing.windowId, { focused: true }, replyOpened);
+          } else {
+            replyOpened();
+          }
+        });
+        return;
+      }
+
+      chrome.tabs.create({ url: settingsUrl, active: true }, replyOpened);
     });
     return true;
   }

@@ -44,6 +44,7 @@
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  container-type: inline-size;
   transition: transform 240ms var(--ease-spring);
 }
 
@@ -146,6 +147,7 @@
  * ---------------------------------------------------------------------------- */
 .input-pill {
   width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -251,6 +253,7 @@
   align-items: flex-end;
   gap: 8px;
   width: 100%;
+  min-width: 0;
   min-height: 32px;
 }
 
@@ -333,9 +336,18 @@
   overflow-y: hidden;
 }
 
+.prompt-textarea:placeholder-shown {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .prompt-textarea::placeholder {
   color: var(--text-secondary);
   opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .input-trailing-actions {
@@ -429,8 +441,9 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .input-footer-icon-btn {
@@ -533,7 +546,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
   cursor: pointer;
   font-family: var(--ui-font);
   font-size: 13px;
@@ -567,6 +582,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 auto;
   max-width: 210px;
 }
 
@@ -909,9 +926,10 @@
 }
 
 /* ----------------------------------------------------------------------------
- * Surface Responsive Adjustments (`mobile`, `chrome`, `vscode`)
+ * Surface Responsive Adjustments (`mobile`, `chrome`, `vscode`) & Narrow Widths
  * ---------------------------------------------------------------------------- */
 html[data-host="mobile"] .main-workspace-stage,
+html[data-host="vscode"] .main-workspace-stage,
 html[data-host="chrome"] .main-workspace-stage {
   padding: 0 0 6px 0;
 }
@@ -921,9 +939,17 @@ html[data-host="chrome"] .main-messages-area {
   padding: 0 12px;
 }
 
+html[data-host="vscode"] .main-messages-area {
+  padding: 0 10px;
+}
+
 html[data-host="mobile"] .main-input-region,
 html[data-host="chrome"] .main-input-region {
   width: calc(100% - 24px);
+}
+
+html[data-host="vscode"] .main-input-region {
+  width: calc(100% - 20px);
 }
 
 html[data-host="mobile"] .prompt-textarea {
@@ -932,11 +958,13 @@ html[data-host="mobile"] .prompt-textarea {
 }
 
 html[data-host="mobile"] .input-model-name,
+html[data-host="vscode"] .input-model-name,
 html[data-host="chrome"] .input-model-name {
   max-width: 148px;
 }
 
 html[data-host="mobile"] .input-footer,
+html[data-host="vscode"] .input-footer,
 html[data-host="chrome"] .input-footer {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -947,6 +975,127 @@ html[data-host="mobile"] .input-disclaimer,
 html[data-host="vscode"] .input-disclaimer,
 html[data-host="chrome"] .input-disclaimer {
   display: none;
+}
+
+/* Container-aware narrow optimization across all 4 surfaces (VS Code, Chrome, Desktop, Mobile) */
+@container (max-width: 440px) {
+  .input-disclaimer {
+    display: none;
+  }
+
+  .input-footer {
+    justify-content: flex-end;
+    padding: 3px 6px 0 6px;
+  }
+}
+
+@container (max-width: 300px) {
+  .input-shell.has-context-bar {
+    border-radius: 20px;
+    padding: 3px;
+  }
+
+  .input-context-bar {
+    height: 28px;
+    padding: 0 6px 2px 6px;
+    gap: 6px;
+  }
+
+  .input-context-chip {
+    padding: 0 4px;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .input-pill {
+    padding: 5px 6px;
+    border-radius: 22px;
+    gap: 4px;
+  }
+
+  .input-shell.has-context-bar .input-pill {
+    border-radius: 17px;
+  }
+
+  .input-main-row {
+    gap: 4px;
+    min-height: 28px;
+  }
+
+  .input-icon-btn,
+  .input-send-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .input-trailing-actions {
+    gap: 2px;
+  }
+
+  .prompt-textarea {
+    padding: 3px 2px;
+  }
+
+  .input-footer {
+    padding: 3px 4px 0 4px;
+  }
+
+  .input-footer-controls {
+    gap: 2px;
+  }
+
+  .input-model-btn {
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .input-model-name {
+    max-width: 112px;
+  }
+}
+
+@container (max-width: 220px) {
+  .input-pill {
+    padding: 4px 5px;
+    border-radius: 18px;
+  }
+
+  .input-main-row {
+    gap: 2px;
+    min-height: 26px;
+  }
+
+  .input-icon-btn,
+  .input-send-btn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .input-icon-btn .ui-icon,
+  .input-send-btn .ui-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .input-footer-icon-btn,
+  .input-context-indicator {
+    width: 22px;
+    height: 22px;
+  }
+
+  .input-model-btn {
+    padding: 0 4px;
+    gap: 4px;
+  }
+
+  .input-model-reasoning {
+    display: none;
+  }
+
+  .input-model-name {
+    max-width: 82px;
+  }
 }
 
 /* ----------------------------------------------------------------------------

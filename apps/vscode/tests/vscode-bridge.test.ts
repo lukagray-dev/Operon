@@ -39,7 +39,7 @@ test("renderWebviewHtml injects vscode host and standalone settings view attribu
     { view: "settings", initialTab: "models" },
   );
 
-  assert.match(rendered, /data-host="vscode" data-view="settings" data-settings-tab="models"/);
+  assert.match(rendered, /data-host="vscode" data-view="settings" data-settings-tab="models" data-asset-base="https:\/\/webview\.vscode-cdn\.net\/ui\/assets"/);
 });
 
 test("DaemonClient completes live JSON-RPC 2.0 roundtrip against operon binary", async (t) => {

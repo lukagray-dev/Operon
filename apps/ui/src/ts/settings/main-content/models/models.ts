@@ -57,6 +57,11 @@ function getProviderMeta(providerId: string): ProviderMetadata {
   );
 }
 
+/** Returns whether the provider setup subview is currently open. */
+export function isModelsSubViewOpen(): boolean {
+  return editingProviderId !== null;
+}
+
 /** Resets sub-view navigation back to the providers list when leaving the tab. */
 export function resetModelsSubView(): void {
   editingProviderId = null;

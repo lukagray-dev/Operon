@@ -4,8 +4,10 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detectHost } from "../src/ts/shared/host.js";
+import { detectHost, resolveAssetUrl } from "../src/ts/shared/host.js";
+import { resolveMobileBackAction } from "../src/ts/shared/mobileNav.js";
 import { getRpc, initRpc, RpcClient, type RawRpcTransport } from "../src/ts/shared/rpc.js";
+import { appState } from "../src/ts/shared/state.js";
 
 test("detectHost identifies all four Operon surfaces accurately", () => {
   assert.equal(detectHost({ hasVsCodeApi: true }), "vscode");
@@ -73,4 +75,86 @@ test("initRpc and getRpc return the same singleton client instance", () => {
   const second = initRpc("desktop");
   assert.equal(first, second);
   assert.equal(getRpc(), first);
+});
+
+test("resolveAssetUrl rewrites ./assets paths when data-asset-base is present", () => {
+  assert.equal(resolveAssetUrl("./assets/logo.svg"), "./assets/logo.svg");
+
+  const g = globalThis as unknown as { document?: Record<string, unknown> };
+  const prevDoc = g.document;
+  g.document = {
+    documentElement: {
+      dataset: {
+        assetBase: "https://file+.vscode-resource.vscode-cdn.net/d%3A/Operon/apps/ui/dist/assets/",
+      },
+    },
+  };
+  try {
+    assert.equal(
+      resolveAssetUrl("./assets/icons/dev-tools/language/kotlin.svg"),
+      "https://file+.vscode-resource.vscode-cdn.net/d%3A/Operon/apps/ui/dist/assets/icons/dev-tools/language/kotlin.svg",
+    );
+  } finally {
+    if (prevDoc === undefined) {
+      delete g.document;
+    } else {
+      g.document = prevDoc;
+    }
+  }
+});
+
+test("resolveMobileBackAction prioritizes dialogs, popovers, settings, panels, and drawer before exit", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("mobile");
+
+  assert.equal(
+    resolveMobileBackAction({
+      hasDialog: true,
+      hasPopover: true,
+      snapshot: appState.getSnapshot(),
+    }),
+    "dialog",
+  );
+
+  assert.equal(
+    resolveMobileBackAction({
+      hasDialog: false,
+      hasPopover: true,
+      snapshot: appState.getSnapshot(),
+    }),
+    "popover",
+  );
+
+  appState.setSettingsOpen(true);
+  appState.setSidebarOpen(true);
+  assert.equal(
+    resolveMobileBackAction({
+      hasDialog: false,
+      hasPopover: false,
+      snapshot: appState.getSnapshot(),
+    }),
+    "settings",
+  );
+
+  appState.setSettingsOpen(false);
+  assert.equal(
+    resolveMobileBackAction({
+      hasDialog: false,
+      hasPopover: false,
+      snapshot: appState.getSnapshot(),
+    }),
+    "left_sidebar",
+  );
+
+  appState.setSidebarOpen(false);
+  assert.equal(
+    resolveMobileBackAction({
+      hasDialog: false,
+      hasPopover: false,
+      snapshot: appState.getSnapshot(),
+    }),
+    "exit",
+  );
+
+  appState.resetForTests();
 });

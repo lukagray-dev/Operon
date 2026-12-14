@@ -729,3 +729,76 @@ test("WebViewVoiceController falls back to native voice when Chrome Web Speech h
     }
   }
 });
+
+test("WebViewVoiceController on vscode succeeds with native voice even when WebView getUserMedia is denied", async () => {
+  const calledMethods: string[] = [];
+  const frames: Array<[number, number, number, number]> = [];
+  const errors: string[] = [];
+
+  const client = new RpcClient({
+    label: "Test VS Code Voice Transport",
+    async sendRaw(payload: string): Promise<string> {
+      const req = JSON.parse(payload) as { id: number; method: string };
+      calledMethods.push(req.method);
+      if (req.method === "voice.start") {
+        return JSON.stringify({
+          jsonrpc: "2.0",
+          id: req.id,
+          result: { supported: true, engine: "windows_system_speech" },
+        });
+      }
+      return JSON.stringify({
+        jsonrpc: "2.0",
+        id: req.id,
+        result: { stopped: true },
+      });
+    },
+    onNotification() {
+      return () => {};
+    },
+  });
+
+  const g = globalThis as unknown as {
+    navigator?: unknown;
+  };
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      language: "en-US",
+      mediaDevices: {
+        async getUserMedia() {
+          throw new DOMException("Permission denied by WebView iframe", "NotAllowedError");
+        },
+      },
+    },
+  });
+  resetRpcForTests(client);
+
+  try {
+    const controller = new WebViewVoiceController();
+    await controller.start(
+      {
+        getBaseText: () => "",
+        onTranscript: () => {},
+        onListeningChange: () => {},
+        onFrequencyFrame: (bars) => frames.push(bars),
+        onError: (err) => errors.push(err),
+      },
+      "vscode",
+    );
+
+    assert.deepEqual(errors, []);
+    assert.deepEqual(calledMethods, ["voice.start"]);
+    assert.equal(controller.isActive(), true);
+    assert.ok(frames.length >= 1);
+    controller.stop();
+  } finally {
+    resetRpcForTests(null);
+    if (prevNavDesc) {
+      Object.defineProperty(globalThis, "navigator", prevNavDesc);
+    } else {
+      delete g.navigator;
+    }
+  }
+});

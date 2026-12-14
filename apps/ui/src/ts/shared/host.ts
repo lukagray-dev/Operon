@@ -126,3 +126,21 @@ export function applyViewAttribute(view: AppViewKind): void {
     document.documentElement.dataset.view = view;
   }
 }
+
+/**
+ * Resolves a relative `./assets/...` path to a host-safe URL.
+ *
+ * In VS Code Webviews, dynamically constructed `<img>` elements cannot use
+ * document-relative `./assets/...` because the document origin is `vscode-webview://`.
+ * `webviewHtml.ts` injects `<html data-asset-base="...">` pointing to `asWebviewUri(uiRoot/assets)`.
+ */
+export function resolveAssetUrl(relativePath: string): string {
+  const clean = relativePath.replace(/^\.\//, "");
+  if (typeof document !== "undefined") {
+    const assetBase = document.documentElement?.dataset.assetBase?.trim();
+    if (assetBase && clean.startsWith("assets/")) {
+      return `${assetBase.replace(/\/+$/, "")}/${clean.slice("assets/".length)}`;
+    }
+  }
+  return `./${clean}`;
+}

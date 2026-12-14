@@ -7,6 +7,7 @@
  * 4-action footer (`Copy`, `Like`, `Dislike`, `Fork`, plus Operon brand logo & time).
  */
 
+import { resolveAssetUrl } from "../../../shared/host.js";
 import type { MessageFeedbackValue, SourceEntry } from "../../../shared/types.js";
 import {
   copyTextToClipboard,
@@ -277,7 +278,7 @@ function createAssistantActionBar(
 
   const logoImg = document.createElement("img");
   logoImg.className = "assistant-brand-logo";
-  logoImg.src = "./assets/logo.svg";
+  logoImg.src = resolveAssetUrl("./assets/logo.svg");
   logoImg.alt = "Operon";
   bar.appendChild(logoImg);
 
