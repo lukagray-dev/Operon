@@ -64,8 +64,12 @@ export function renderGeneralPanel(
       }
       appState.setAutoApprove(app.behavior.global_auto_approve_default);
       appState.setBehaviorPreferences({
+        globalAutoApproveDefault: app.behavior.global_auto_approve_default,
         autoScrollStream: app.behavior.auto_scroll_stream,
         autoCollapseReasoningTools: app.behavior.auto_collapse_reasoning_tools,
+        notifyOnPermissionRequest: app.behavior.notify_on_permission_request,
+        notifyOnResponseComplete: app.behavior.notify_on_response_complete,
+        autoUpdateChecks: app.behavior.auto_update_checks,
       });
       return true;
     } catch (err) {

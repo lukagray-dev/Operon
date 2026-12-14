@@ -62,8 +62,12 @@ export interface AppStateSnapshot {
   activeBranchName: string | null;
   activeStreamingSessionId: string | null;
   autoApprove: boolean;
+  globalAutoApproveDefault: boolean;
   autoScrollStream: boolean;
   autoCollapseReasoningTools: boolean;
+  notifyOnPermissionRequest: boolean;
+  notifyOnResponseComplete: boolean;
+  autoUpdateChecks: boolean;
   uiPreferences: AppUiPreferences;
   selectedModelByMode: Record<SessionMode, SelectedModelConfig>;
   authAccount: GoogleAccountProfile | null;
@@ -191,8 +195,12 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   activeBranchName: null,
   activeStreamingSessionId: null,
   autoApprove: false,
+  globalAutoApproveDefault: false,
   autoScrollStream: true,
   autoCollapseReasoningTools: false,
+  notifyOnPermissionRequest: true,
+  notifyOnResponseComplete: true,
+  autoUpdateChecks: true,
   uiPreferences: createDefaultUiPreferences(),
   selectedModelByMode: createDefaultSelectedModels(),
   authAccount: null,
@@ -377,14 +385,43 @@ export class AppStateManager {
     this.update({ uiPreferences: merged });
   }
 
+  public getBehaviorPreferences(): {
+    globalAutoApproveDefault: boolean;
+    autoScrollStream: boolean;
+    autoCollapseReasoningTools: boolean;
+    notifyOnPermissionRequest: boolean;
+    notifyOnResponseComplete: boolean;
+    autoUpdateChecks: boolean;
+  } {
+    return {
+      globalAutoApproveDefault: this.state.globalAutoApproveDefault,
+      autoScrollStream: this.state.autoScrollStream,
+      autoCollapseReasoningTools: this.state.autoCollapseReasoningTools,
+      notifyOnPermissionRequest: this.state.notifyOnPermissionRequest,
+      notifyOnResponseComplete: this.state.notifyOnResponseComplete,
+      autoUpdateChecks: this.state.autoUpdateChecks,
+    };
+  }
+
   public setBehaviorPreferences(opts: {
+    globalAutoApproveDefault?: boolean;
     autoScrollStream?: boolean;
     autoCollapseReasoningTools?: boolean;
+    notifyOnPermissionRequest?: boolean;
+    notifyOnResponseComplete?: boolean;
+    autoUpdateChecks?: boolean;
   }): void {
     this.update({
+      globalAutoApproveDefault:
+        opts.globalAutoApproveDefault ?? this.state.globalAutoApproveDefault,
       autoScrollStream: opts.autoScrollStream ?? this.state.autoScrollStream,
       autoCollapseReasoningTools:
         opts.autoCollapseReasoningTools ?? this.state.autoCollapseReasoningTools,
+      notifyOnPermissionRequest:
+        opts.notifyOnPermissionRequest ?? this.state.notifyOnPermissionRequest,
+      notifyOnResponseComplete:
+        opts.notifyOnResponseComplete ?? this.state.notifyOnResponseComplete,
+      autoUpdateChecks: opts.autoUpdateChecks ?? this.state.autoUpdateChecks,
     });
   }
 

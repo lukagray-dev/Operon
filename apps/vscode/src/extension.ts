@@ -268,6 +268,19 @@ function attachRpcBridge(
       return;
     }
 
+    if (parsedRequest.method === "shell.notify") {
+      const title =
+        typeof parsedRequest.params?.title === "string" ? parsedRequest.params.title.trim() : "";
+      const body =
+        typeof parsedRequest.params?.body === "string" ? parsedRequest.params.body.trim() : "";
+      const message = title && body ? `${title}: ${body}` : title || body;
+      if (message) {
+        void vscode.window.showInformationMessage(message);
+      }
+      await replyOk({ ok: true });
+      return;
+    }
+
     try {
       const reply = await daemon.sendRaw(msg.payload);
       await webview.postMessage({ type: "operon.rpc.reply", payload: reply });

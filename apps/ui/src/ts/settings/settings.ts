@@ -45,8 +45,12 @@ function applyBootBundleToAppState(bundle: SettingsBundle): void {
   appState.setUiPreferences(bundle.app.ui);
   appState.setAutoApprove(bundle.app.behavior.global_auto_approve_default);
   appState.setBehaviorPreferences({
+    globalAutoApproveDefault: bundle.app.behavior.global_auto_approve_default,
     autoScrollStream: bundle.app.behavior.auto_scroll_stream,
     autoCollapseReasoningTools: bundle.app.behavior.auto_collapse_reasoning_tools,
+    notifyOnPermissionRequest: bundle.app.behavior.notify_on_permission_request,
+    notifyOnResponseComplete: bundle.app.behavior.notify_on_response_complete,
+    autoUpdateChecks: bundle.app.behavior.auto_update_checks,
   });
   if (bundle.profile_redacted.google_account) {
     appState.setAuthAccount(bundle.profile_redacted.google_account);

@@ -49,6 +49,7 @@ export async function createSessionIpc(
     params.title = title.trim();
   }
   const result = await getRpc().call<SessionCreateResult>("session.create", params);
+  appState.setAutoApprove(appState.getBehaviorPreferences().globalAutoApproveDefault);
   return result.session;
 }
 

@@ -13,6 +13,7 @@ import {
   exitApplicationIpc,
   openExternalUrlIpc,
 } from "./ipc.js";
+import { runManualUpdateCheck } from "./updater-ui.js";
 
 const DOCUMENTATION_URL = "https://github.com/lukagray-dev/Operon/tree/main/docs";
 const REPORT_BUG_URL = "https://github.com/lukagray-dev/Operon/issues";
@@ -193,7 +194,7 @@ function setupWindowMenuActions(): void {
 function setupHelpMenuActions(): void {
   bindMenuAction("menu-item-documentation", () => openExternalUrlIpc(DOCUMENTATION_URL));
   bindMenuAction("menu-item-check-update", () => {
-    // State-driven placeholder until the updater UI module is mounted.
+    void runManualUpdateCheck();
   });
   bindMenuAction("menu-item-report-bug", () => openExternalUrlIpc(REPORT_BUG_URL));
   bindMenuAction("menu-item-about", () => {

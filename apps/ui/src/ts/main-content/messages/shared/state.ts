@@ -7,6 +7,7 @@
  * deltas with fine-grained listener callbacks for 60fps DOM updates.
  */
 
+import { appState } from "../../../shared/state.js";
 import type {
   MessageFeedbackValue,
   SessionBundle,
@@ -754,6 +755,7 @@ export class MessagesStateManager {
   public finishStreamingTurn(): void {
     if (!this.streamingTurnId) return;
     const finishedId = this.streamingTurnId;
+    const shouldAutoCollapse = appState.getBehaviorPreferences().autoCollapseReasoningTools;
     const active = this.getAssistantTurnById(finishedId);
     if (active) {
       active.blocks.forEach((b) => {
@@ -761,6 +763,12 @@ export class MessagesStateManager {
           b.data.is_active = false;
           if (b.data.elapsed_secs <= 0 && this.streamStartMs) {
             b.data.elapsed_secs = Math.max(1, Math.round((Date.now() - this.streamStartMs) / 1000));
+          }
+          if (shouldAutoCollapse) {
+            b.data.is_expanded = false;
+            b.data.items.forEach((item) => {
+              item.is_expanded = false;
+            });
           }
         }
       });

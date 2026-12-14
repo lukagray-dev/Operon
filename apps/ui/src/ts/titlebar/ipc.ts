@@ -68,5 +68,6 @@ export async function createNewSessionIpc(
     workspace_dir: mode === "research" ? null : workspaceDir,
     host: appState.getHostKind(),
   });
+  appState.setAutoApprove(appState.getBehaviorPreferences().globalAutoApproveDefault);
   return result.session;
 }

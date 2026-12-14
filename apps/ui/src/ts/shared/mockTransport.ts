@@ -544,6 +544,25 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         windowState.newWindowCount += 1;
         return okReply(id, { ok: true });
 
+      case "shell.notify":
+        return okReply(id, { ok: true });
+
+      case "updater.status":
+      case "updater.check":
+        return okReply(id, {
+          status: "up-to-date",
+          currentVersion: "0.1.0",
+          availableVersion: null,
+          releaseUrl: null,
+          sha256Verified: false,
+          errorMessage: null,
+          arch: "x86_64",
+          installKind: "portable",
+        });
+
+      case "updater.restart":
+        return okReply(id, { ok: true });
+
       case "shell.open_external": {
         const url = typeof params.url === "string" ? params.url.trim() : "";
         if (!url) return errReply(id, -32602, "Invalid params: url must be a non-empty string");

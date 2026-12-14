@@ -23,7 +23,7 @@
     "service_worker": "src/background.js",
     "type": "module"
   },
-  "permissions": ["sidePanel", "nativeMessaging", "activeTab", "tabs", "scripting"],
+  "permissions": ["sidePanel", "nativeMessaging", "activeTab", "tabs", "scripting", "notifications"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": {
     "extension_pages": "default-src 'self'; img-src 'self' data: https://*.googleusercontent.com; style-src 'self'; script-src 'self';"

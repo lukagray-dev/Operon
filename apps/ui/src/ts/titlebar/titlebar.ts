@@ -9,6 +9,7 @@
 import type { HostKind } from "../shared/types.js";
 import { setupBrandLogoToggle, setupWindowActions } from "./actions.js";
 import { setupMenus } from "./menu.js";
+import { setupTitlebarUpdater } from "./updater-ui.js";
 
 /**
  * Mounts titlebar event listeners when running inside the Desktop surface.
@@ -22,5 +23,6 @@ export function initTitlebar(host: HostKind): boolean {
   setupBrandLogoToggle();
   setupMenus();
   setupWindowActions();
+  setupTitlebarUpdater();
   return true;
 }

@@ -11,6 +11,8 @@
 mod daemon;
 #[cfg(not(mobile))]
 mod desktop_behavior;
+#[cfg(not(mobile))]
+mod updater;
 #[cfg(target_os = "android")]
 mod mobile_auth;
 
@@ -292,6 +294,56 @@ pub(crate) fn create_desktop_window(app: &AppHandle) -> Result<WebviewWindow, St
     create_desktop_window_with_label(app, &label)
 }
 
+/// Displays a native OS notification for Desktop `shell.notify` without blocking the UI thread.
+#[cfg(not(mobile))]
+fn show_native_notification(title: &str, body: &str) {
+    let clean_title = if title.trim().is_empty() {
+        "Operon".to_string()
+    } else {
+        title.trim().to_string()
+    };
+    let clean_body = body.trim().to_string();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let script = r#"
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$t = [System.Security.SecurityElement]::Escape($env:OPERON_NOTIFY_TITLE)
+$b = [System.Security.SecurityElement]::Escape($env:OPERON_NOTIFY_BODY)
+$xml.LoadXml("<toast><visual><binding template='ToastText02'><text id='1'>$t</text><text id='2'>$b</text></binding></visual></toast>")
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('dev.operon.client').Show($toast)
+"#;
+            let _ = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", script])
+                .env("OPERON_NOTIFY_TITLE", &clean_title)
+                .env("OPERON_NOTIFY_BODY", &clean_body)
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let script = "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run";
+            let _ = std::process::Command::new("osascript")
+                .args(["-e", script, &clean_title, &clean_body])
+                .output();
+        }
+
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("notify-send")
+                .args([&clean_title, &clean_body])
+                .output();
+        }
+    });
+}
+
 /// Handles Desktop-only window chrome and OS shell JSON-RPC requests locally.
 /// Returns `None` for all engine/domain RPC methods so they pass straight to `DaemonBridge`.
 #[cfg(not(mobile))]
@@ -364,9 +416,23 @@ fn try_handle_desktop_shell_rpc(
         }),
 
         "window.exit" => {
+            updater::schedule_staged_update_on_exit(app, false);
             app.exit(0);
             Some(rpc_ok(id, json!({ "ok": true })))
         }
+
+        "updater.status" => {
+            let status = updater::get_update_status(app);
+            Some(match serde_json::to_value(status) {
+                Ok(val) => rpc_ok(id, val),
+                Err(err) => rpc_err(id, -32603, err.to_string()),
+            })
+        }
+
+        "updater.restart" => Some(match updater::restart_to_update(app) {
+            Ok(()) => rpc_ok(id, json!({ "ok": true })),
+            Err(err) => rpc_err(id, -32603, err),
+        }),
 
         "shell.open_external" => {
             let raw_url = parsed
@@ -398,6 +464,21 @@ fn try_handle_desktop_shell_rpc(
                 Ok(()) => rpc_ok(id, json!({ "ok": true })),
                 Err(err) => rpc_err(id, -32602, err),
             })
+        }
+
+        "shell.notify" => {
+            let title = parsed
+                .get("params")
+                .and_then(|p| p.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("Operon");
+            let body = parsed
+                .get("params")
+                .and_then(|p| p.get("body"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            show_native_notification(title, body);
+            Some(rpc_ok(id, json!({ "ok": true })))
         }
 
         _ => None,
@@ -581,6 +662,22 @@ async fn rpc_call(
                 Err(err) => rpc_err(id, -32603, err),
             });
         }
+
+        if parsed.get("method").and_then(Value::as_str) == Some("updater.check") {
+            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+            let manual = parsed
+                .get("params")
+                .and_then(|p| p.get("manual"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            return Ok(match updater::check_for_updates(app, manual).await {
+                Ok(status) => match serde_json::to_value(status) {
+                    Ok(val) => rpc_ok(id, val),
+                    Err(err) => rpc_err(id, -32603, err.to_string()),
+                },
+                Err(err) => rpc_err(id, -32603, err),
+            });
+        }
     }
 
     if let Some(reply) = try_handle_desktop_shell_rpc(&window, &app, &payload) {
@@ -723,6 +820,7 @@ pub fn run() {
     #[cfg(not(mobile))]
     let builder = builder
         .manage(DaemonBridge::new())
+        .manage(updater::UpdaterState::default())
         .setup(|app| {
             let bridge = app.state::<DaemonBridge>();
             bridge.set_app_handle(app.handle().clone());
@@ -761,10 +859,17 @@ pub fn run() {
             _ => {}
         });
 
-    builder
+    let app = builder
         .invoke_handler(tauri::generate_handler![rpc_call])
-        .run(tauri::generate_context!())
-        .expect("error while running Operon Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building Operon Tauri application");
+
+    app.run(|_app_handle, _event| {
+        #[cfg(not(mobile))]
+        if let tauri::RunEvent::Exit = _event {
+            updater::schedule_staged_update_on_exit(_app_handle, false);
+        }
+    });
 }
 
 #[cfg(all(test, not(mobile)))]

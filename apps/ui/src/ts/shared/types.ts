@@ -104,6 +104,33 @@ export interface WindowMaximizedResult {
   maximized: boolean;
 }
 
+export type ShellNotifyKind = "permission_request" | "response_complete";
+
+export interface ShellNotifyParams {
+  title: string;
+  body: string;
+  kind: ShellNotifyKind;
+}
+
+export type UpdateStatusKind =
+  | "idle"
+  | "checking"
+  | "up-to-date"
+  | "downloading"
+  | "ready"
+  | "error";
+
+export interface UpdateStatusPayload {
+  status: UpdateStatusKind;
+  currentVersion: string;
+  availableVersion: string | null;
+  releaseUrl: string | null;
+  sha256Verified: boolean;
+  errorMessage: string | null;
+  arch: string;
+  installKind: string;
+}
+
 /** Generic acknowledgement result for side-effect RPC methods (`window.minimize`, etc.). */
 export interface RpcOkResult {
   ok: boolean;

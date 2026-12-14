@@ -14,6 +14,7 @@
 
 import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
 import { showConfirmDialog } from "../../shared/dialog.js";
+import { notifyResponseComplete } from "../../shared/notifications.js";
 import { getRpc } from "../../shared/rpc.js";
 import { appState } from "../../shared/state.js";
 import type {
@@ -101,6 +102,10 @@ export function smartAutoScroll(force = false): void {
   if (force) {
     userIsScrolledUp = false;
     viewport.scrollTop = viewport.scrollHeight;
+    return;
+  }
+
+  if (!appState.getBehaviorPreferences().autoScrollStream) {
     return;
   }
 
@@ -434,6 +439,10 @@ export function initMessages(_host: HostKind): void {
 
     if (event.type === "Done" || event.type === "Cancelled" || event.type === "Error") {
       clearApprovalForSession(session_id);
+    }
+
+    if (event.type === "Done") {
+      notifyResponseComplete();
     }
 
     if (appState.getActiveSessionId() === session_id) {

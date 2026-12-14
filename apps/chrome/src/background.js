@@ -937,6 +937,48 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  // Display native Chrome notification when `notify_on_*` triggers `shell.notify`.
+  if (parsedRequest && parsedRequest.method === "shell.notify") {
+    const title =
+      parsedRequest.params && typeof parsedRequest.params.title === "string"
+        ? parsedRequest.params.title.trim()
+        : "Operon";
+    const body =
+      parsedRequest.params && typeof parsedRequest.params.body === "string"
+        ? parsedRequest.params.body.trim()
+        : "";
+    if (chrome.notifications && chrome.notifications.create) {
+      chrome.notifications.create(
+        {
+          type: "basic",
+          iconUrl: chrome.runtime.getURL("icons/128x128.png"),
+          title: title || "Operon",
+          message: body || "",
+        },
+        () => {
+          sendResponse({
+            ok: true,
+            payload: JSON.stringify({
+              jsonrpc: "2.0",
+              id: parsedRequest.id ?? null,
+              result: { ok: true },
+            }),
+          });
+        },
+      );
+      return true;
+    }
+    sendResponse({
+      ok: true,
+      payload: JSON.stringify({
+        jsonrpc: "2.0",
+        id: parsedRequest.id ?? null,
+        result: { ok: true },
+      }),
+    });
+    return false;
+  }
+
   const key = toIdKey(parsedRequest?.id);
   try {
     const port = ensureNativePort();

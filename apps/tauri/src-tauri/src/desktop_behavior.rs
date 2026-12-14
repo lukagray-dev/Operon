@@ -233,7 +233,10 @@ fn build_tray_icon(app: &AppHandle) -> Result<TrayIcon, String> {
             MENU_NEW_WINDOW_ID => {
                 let _ = crate::create_desktop_window(app);
             }
-            MENU_QUIT_ID => app.exit(0),
+            MENU_QUIT_ID => {
+                crate::updater::schedule_staged_update_on_exit(app, false);
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

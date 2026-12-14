@@ -285,8 +285,17 @@
         <!-- Draggable Center Spacer -->
         <div class="titlebar-drag-spacer"></div>
 
-        <!-- Right Window Actions: Minimize / Maximize / Close -->
+        <!-- Right Window Actions: Update Ready / Minimize / Maximize / Close -->
         <div class="titlebar-actions">
+          <button
+            id="btn-restart-to-update"
+            class="titlebar-update-btn hidden"
+            type="button"
+            title="Restart to apply update"
+            aria-label="Restart to apply update"
+          >
+            <span>Restart to update</span>
+          </button>
           <button
             id="btn-minimize"
             class="action-btn"

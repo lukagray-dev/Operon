@@ -10,6 +10,7 @@
  *   (never bypassing `OutOfBoundsDirPrompt` silently).
  */
 
+import { notifyPermissionRequest } from "../../shared/notifications.js";
 import { appState } from "../../shared/state.js";
 import type { ApprovalDecision } from "../../shared/types.js";
 import { respondToApprovalIpc } from "../messages/shared/ipc.js";
@@ -87,6 +88,7 @@ export function handleApprovalPromptEvent(
   }
 
   const { displayAction, displayTarget } = formatApprovalDisplayInfo(tool, path, argsJson);
+  notifyPermissionRequest(tool, displayTarget);
   pendingBySession.set(sessionId, {
     request_id: requestId,
     session_id: sessionId,
