@@ -740,6 +740,15 @@ html[data-host="mobile"] .settings-content-viewport {
   font-family: var(--mono-font);
   font-size: 11.5px;
   color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.settings-status-note.is-error {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.08);
+  color: #fca5a5;
 }
 
 .settings-empty-inline {

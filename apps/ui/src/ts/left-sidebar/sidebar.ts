@@ -14,6 +14,7 @@
  *   and `vscode` / `chrome` (40% overlay drawer + top-left trigger).
  */
 
+import { formatRpcErrorMessage } from "../shared/authError.js";
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from "../shared/dialog.js";
 import { getRpc } from "../shared/rpc.js";
 import { appState, type AppStateSnapshot } from "../shared/state.js";
@@ -385,20 +386,39 @@ function setupSectionCollapseToggles(): void {
   });
 }
 
+let authRequestInFlight = false;
+
 function setupProfileFooter(): void {
-  const authBtn = document.getElementById("btn-sidebar-auth");
+  const authBtn = document.getElementById("btn-sidebar-auth") as HTMLButtonElement | null;
   const profileBtn = document.getElementById("btn-sidebar-profile");
   const profileDropup = document.getElementById("sidebar-profile-dropup");
   const settingsItem = document.getElementById("profile-menu-settings");
   const signOutItem = document.getElementById("profile-menu-signout");
 
   authBtn?.addEventListener("click", () => {
+    if (authRequestInFlight) {
+      return;
+    }
+    authRequestInFlight = true;
+    authBtn.disabled = true;
+
     void signInGoogleIpc()
       .then((res) => {
         appState.setAuthAccount(res.signed_in ? res.account : null);
       })
-      .catch((err) => {
+      .catch(async (err) => {
         console.warn("[LeftSidebar] Google Sign-In/Up failed:", err);
+        await showConfirmDialog({
+          icon: "warning",
+          title: "Google Sign-In Failed",
+          message: formatRpcErrorMessage(err),
+          confirmText: "Close",
+          hideCancel: true,
+        });
+      })
+      .finally(() => {
+        authRequestInFlight = false;
+        authBtn.disabled = false;
       });
   });
 

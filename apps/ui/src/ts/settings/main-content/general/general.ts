@@ -9,6 +9,7 @@
  * 5. Session & Chat Defaults (`global_auto_approve_default`, `auto_scroll_stream`, etc.).
  */
 
+import { formatRpcErrorMessage } from "../../../shared/authError.js";
 import { showPromptDialog } from "../../../shared/dialog.js";
 import { appState } from "../../../shared/state.js";
 import type { HostKind, SettingsBundle } from "../../../shared/types.js";
@@ -32,7 +33,9 @@ import {
 import { MEDIA_SYNC_SIZE_OPTIONS } from "./types.js";
 
 let syncStatusMessage = "";
+let syncStatusIsError = false;
 let syncInFlight = false;
+let signInInFlight = false;
 
 function formatBytesLimit(bytes: number): string {
   const match = MEDIA_SYNC_SIZE_OPTIONS.find((opt) => opt.bytes === bytes);
@@ -52,7 +55,7 @@ export function renderGeneralPanel(
   const nonDesktopBadge = host !== "desktop" ? "Desktop only" : null;
   const mobileOnlyBadge = host === "mobile" ? "Desktop only" : null;
 
-  const persistApp = async () => {
+  const persistApp = async (): Promise<boolean> => {
     try {
       const res = await persistGeneralAppConfigIpc(app);
       const current = settingsState.getBundle();
@@ -64,8 +67,10 @@ export function renderGeneralPanel(
         autoScrollStream: app.behavior.auto_scroll_stream,
         autoCollapseReasoningTools: app.behavior.auto_collapse_reasoning_tools,
       });
+      return true;
     } catch (err) {
       console.warn("[GeneralSettings] Failed to save config.json:", err);
+      return false;
     }
   };
 
@@ -139,6 +144,7 @@ export function renderGeneralPanel(
     syncBtn.appendChild(syncText);
     syncBtn.addEventListener("click", () => {
       syncInFlight = true;
+      syncStatusIsError = false;
       syncStatusMessage = "Syncing with Google Drive appDataFolder...";
       renderGeneralPanel(container, bundle, host);
       void syncNowIpc()
@@ -148,12 +154,14 @@ export function renderGeneralPanel(
             typeof res.uploaded === "number" ||
             typeof res.downloaded === "number" ||
             typeof res.conflicts === "number";
+          syncStatusIsError = false;
           syncStatusMessage = hasStats
             ? `Last synced at ${timeText} (${res.uploaded ?? 0} uploaded, ${res.downloaded ?? 0} downloaded, ${res.conflicts ?? 0} conflicts)`
             : `Last synced at ${timeText}`;
         })
         .catch((err) => {
-          syncStatusMessage = `Sync failed: ${err instanceof Error ? err.message : String(err)}`;
+          syncStatusIsError = true;
+          syncStatusMessage = `Sync failed: ${formatRpcErrorMessage(err)}`;
         })
         .finally(() => {
           syncInFlight = false;
@@ -167,17 +175,27 @@ export function renderGeneralPanel(
     signOutBtn.className = "settings-btn-danger-outline";
     signOutBtn.textContent = "Sign Out";
     signOutBtn.addEventListener("click", () => {
-      void signOutGoogleIpc().then(() => {
-        appState.setAuthAccount(null);
-        profile.google_account = null;
-        const latest = settingsState.getBundle();
-        if (latest) {
-          settingsState.setBundle({
-            ...latest,
-            profile_redacted: { ...latest.profile_redacted, google_account: null },
-          });
-        }
-      });
+      void signOutGoogleIpc()
+        .then(() => {
+          syncStatusIsError = false;
+          syncStatusMessage = "";
+          appState.setAuthAccount(null);
+          profile.google_account = null;
+          const latest = settingsState.getBundle();
+          if (latest) {
+            settingsState.setBundle({
+              ...latest,
+              profile_redacted: { ...latest.profile_redacted, google_account: null },
+            });
+          } else {
+            renderGeneralPanel(container, bundle, host);
+          }
+        })
+        .catch((err) => {
+          syncStatusIsError = true;
+          syncStatusMessage = `Sign-out failed: ${formatRpcErrorMessage(err)}`;
+          renderGeneralPanel(container, settingsState.getBundle() ?? bundle, host);
+        });
     });
 
     actions.appendChild(syncBtn);
@@ -200,16 +218,28 @@ export function renderGeneralPanel(
     const signInBtn = document.createElement("button");
     signInBtn.type = "button";
     signInBtn.className = "settings-btn-primary";
+    signInBtn.disabled = signInInFlight;
     const gIcon = document.createElement("span");
     gIcon.className = "settings-google-badge-icon";
     gIcon.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
-    label.textContent = "Sign-In/Up with Google";
+    label.textContent = signInInFlight ? "Signing in..." : "Sign-In/Up with Google";
     signInBtn.appendChild(gIcon);
     signInBtn.appendChild(label);
 
     signInBtn.addEventListener("click", () => {
-      void signInGoogleIpc().then((res) => {
+      if (signInInFlight) {
+        return;
+      }
+      signInInFlight = true;
+      syncStatusIsError = false;
+      syncStatusMessage = "Waiting for Google Sign-In in your browser...";
+      renderGeneralPanel(container, settingsState.getBundle() ?? bundle, host);
+
+      void (async () => {
+        const res = await signInGoogleIpc();
+        syncStatusIsError = false;
+        syncStatusMessage = "";
         appState.setAuthAccount(res.signed_in ? res.account : null);
         profile.google_account = res.account;
         const latest = settingsState.getBundle();
@@ -219,7 +249,15 @@ export function renderGeneralPanel(
             profile_redacted: { ...latest.profile_redacted, google_account: res.account },
           });
         }
-      });
+      })()
+        .catch((err) => {
+          syncStatusIsError = true;
+          syncStatusMessage = formatRpcErrorMessage(err);
+        })
+        .finally(() => {
+          signInInFlight = false;
+          renderGeneralPanel(container, settingsState.getBundle() ?? bundle, host);
+        });
     });
 
     accountRow.appendChild(signedOutText);
@@ -229,7 +267,10 @@ export function renderGeneralPanel(
   syncCard.appendChild(accountRow);
   if (syncStatusMessage) {
     const statusLine = document.createElement("div");
-    statusLine.className = "settings-status-note";
+    statusLine.className = `settings-status-note ${syncStatusIsError ? "is-error" : ""}`.trim();
+    if (syncStatusIsError) {
+      statusLine.setAttribute("role", "alert");
+    }
     statusLine.textContent = syncStatusMessage;
     syncCard.appendChild(statusLine);
   }
@@ -301,6 +342,9 @@ export function renderGeneralPanel(
     placeholder: "wss://relay.operon.dev",
     mono: true,
     ariaLabel: "Remote Control Relay URL",
+    onInput: (val) => {
+      app.sync.remote_relay_url = val.trim();
+    },
     onBlur: (val) => {
       app.sync.remote_relay_url = val.trim();
       void persistApp();
@@ -311,26 +355,6 @@ export function renderGeneralPanel(
       title: "Remote Relay URL",
       description: "WebSocket URL (wss:// or ws://) of your stateless operon-relay server",
       control: relayUrlField.wrapper,
-    }),
-  );
-
-  appendSyncDiv();
-  const clientIdField = createTextField({
-    id: "input-gen-google-client-id",
-    value: app.sync.google_client_id ?? "",
-    placeholder: "123456-abc.apps.googleusercontent.com",
-    mono: true,
-    ariaLabel: "Google OAuth Client ID",
-    onBlur: (val) => {
-      app.sync.google_client_id = val.trim();
-      void persistApp();
-    },
-  });
-  syncCard.appendChild(
-    createSettingsRow({
-      title: "Google OAuth Client ID",
-      description: "Optional Desktop OAuth 2.0 Client ID override when OPERON_GOOGLE_CLIENT_ID is unset",
-      control: clientIdField.wrapper,
     }),
   );
   container.appendChild(syncCard);

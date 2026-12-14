@@ -2,6 +2,7 @@
  * JSON-RPC 2.0 adapter for the Mobile Remote Cockpit (`apps/ui/src/ts/remote/ipc.ts`).
  */
 
+import { buildGoogleSignInParams, type GoogleSignInOverrides } from "../shared/authError.js";
 import { getRpc } from "../shared/rpc.js";
 import type {
   AuthStatusResult,
@@ -33,6 +34,6 @@ export function disconnectRemoteDeviceIpc(): Promise<RemoteStatusResult> {
 }
 
 /** Initiates Google OAuth PKCE sign-in directly from the Remote Cockpit prompt. */
-export function signInRemoteGoogleIpc(): Promise<AuthStatusResult> {
-  return getRpc().call<AuthStatusResult>("auth.signin", {});
+export function signInRemoteGoogleIpc(overrides?: GoogleSignInOverrides): Promise<AuthStatusResult> {
+  return getRpc().call<AuthStatusResult>("auth.signin", buildGoogleSignInParams(overrides));
 }

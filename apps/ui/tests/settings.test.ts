@@ -11,8 +11,14 @@ import {
   saveMcpConfigIpc,
   savePermissionsConfigIpc,
   saveProfileConfigIpc,
+  signInGoogleIpc,
   syncNowIpc,
 } from "../src/ts/settings/ipc.js";
+import {
+  buildGoogleSignInParams,
+  formatRpcErrorMessage,
+  isMissingGoogleClientIdError,
+} from "../src/ts/shared/authError.js";
 import { SETTINGS_CATEGORIES } from "../src/ts/settings/left-sidebar/categories.js";
 import { testMcpConnectionIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
 import {
@@ -239,6 +245,54 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
     assert.ok(changedScopes.some((s) => s.includes("memory")));
   } finally {
     unsub();
+    resetRpcForTests(null);
+  }
+});
+
+test("Google OAuth error helpers and RPC sign-in formatting behave cleanly", async () => {
+  const missingErr = new Error(
+    "RPC -32602: validation error: Google Sign-In is not configured in this build (OPERON_GOOGLE_CLIENT_ID is unset).",
+  );
+  assert.equal(isMissingGoogleClientIdError(missingErr), false);
+  assert.equal(
+    isMissingGoogleClientIdError(new Error("Google OAuth Client ID is not configured")),
+    true,
+  );
+  assert.equal(
+    formatRpcErrorMessage(missingErr),
+    "Google Sign-In is not configured in this build (OPERON_GOOGLE_CLIENT_ID is unset).",
+  );
+  assert.deepEqual(
+    buildGoogleSignInParams({ client_id: "  abc.apps.googleusercontent.com ", client_secret: "  " }),
+    { client_id: "abc.apps.googleusercontent.com" },
+  );
+
+  // Verify signInGoogleIpc calls auth.signin over JSON-RPC
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const client = new RpcClient({
+    label: "test-oauth-transport",
+    sendRaw: async (payload: string) => {
+      const parsed = JSON.parse(payload) as {
+        id: number;
+        method: string;
+        params: Record<string, unknown>;
+      };
+      calls.push({ method: parsed.method, params: parsed.params });
+      return JSON.stringify({
+        jsonrpc: "2.0",
+        id: parsed.id,
+        result: { signed_in: true, account: null },
+      });
+    },
+  });
+  resetRpcForTests(client);
+  try {
+    await signInGoogleIpc();
+    assert.deepEqual(calls[0], {
+      method: "auth.signin",
+      params: {},
+    });
+  } finally {
     resetRpcForTests(null);
   }
 });

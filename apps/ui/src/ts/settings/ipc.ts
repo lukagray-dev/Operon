@@ -5,6 +5,7 @@
  * so Desktop, Mobile, VS Code, Chrome, and `?mock=1` previews behave identically.
  */
 
+import { buildGoogleSignInParams, type GoogleSignInOverrides } from "../shared/authError.js";
 import { getRpc } from "../shared/rpc.js";
 import type {
   AppConfig,
@@ -63,8 +64,8 @@ export function getAuthStatusIpc(): Promise<AuthStatusResult> {
 }
 
 /** Initiates Google OAuth PKCE sign-in (`auth.signin`). */
-export function signInGoogleIpc(): Promise<AuthStatusResult> {
-  return getRpc().call<AuthStatusResult>("auth.signin", {});
+export function signInGoogleIpc(overrides?: GoogleSignInOverrides): Promise<AuthStatusResult> {
+  return getRpc().call<AuthStatusResult>("auth.signin", buildGoogleSignInParams(overrides));
 }
 
 /** Revokes local Google OAuth tokens (`auth.signout`). */

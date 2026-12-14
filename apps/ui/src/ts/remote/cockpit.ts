@@ -10,6 +10,7 @@
  */
 
 import { refreshSidebarContent } from "../left-sidebar/sidebar.js";
+import { formatRpcErrorMessage } from "../shared/authError.js";
 import { appState } from "../shared/state.js";
 import type { HostKind, RemoteDeviceInfo } from "../shared/types.js";
 import {
@@ -37,7 +38,7 @@ async function refreshDevices(): Promise<void> {
     const devices = await listRemoteDevicesIpc();
     appState.setRemoteDevices(devices);
   } catch (err) {
-    cockpitError = err instanceof Error ? err.message : String(err);
+    cockpitError = formatRpcErrorMessage(err);
   } finally {
     isLoadingDevices = false;
     renderRemoteCockpit();
@@ -57,7 +58,7 @@ async function handleConnectDevice(device: RemoteDeviceInfo): Promise<void> {
     appState.selectSession(null, res.device?.workspace_dir ?? device.workspace_dir ?? null);
     await refreshSidebarContent();
   } catch (err) {
-    cockpitError = err instanceof Error ? err.message : String(err);
+    cockpitError = formatRpcErrorMessage(err);
     renderRemoteCockpit();
   }
 }
@@ -208,7 +209,7 @@ function renderPickerPanel(panel: HTMLElement): void {
           }
         })
         .catch((err) => {
-          cockpitError = err instanceof Error ? err.message : String(err);
+          cockpitError = formatRpcErrorMessage(err);
           renderRemoteCockpit();
         });
     });

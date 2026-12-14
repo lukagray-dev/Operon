@@ -15,6 +15,7 @@ import {
   selectTargetDevice,
 } from "../scripts/lib/android-adb.mjs";
 import { computeChromeUnpackedId } from "../scripts/lib/chrome-id.mjs";
+import { loadRepoEnv, parseDotEnv } from "../scripts/lib/env.mjs";
 import {
   ingestLitellmCatalog,
   ingestOpenRouterCatalog,
@@ -24,6 +25,39 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
+
+test("parseDotEnv and loadRepoEnv handle comments, quotes, and preserve existing env vars", () => {
+  const parsed = parseDotEnv(
+    [
+      "# comment",
+      'OPERON_GOOGLE_CLIENT_ID="id-from-dotenv"',
+      "export OPERON_GOOGLE_CLIENT_SECRET='sec-from-dotenv'",
+      "EMPTY_KEY=",
+    ].join("\n"),
+  );
+  assert.equal(parsed.OPERON_GOOGLE_CLIENT_ID, "id-from-dotenv");
+  assert.equal(parsed.OPERON_GOOGLE_CLIENT_SECRET, "sec-from-dotenv");
+  assert.equal(parsed.EMPTY_KEY, "");
+
+  const tmpRoot = resolve(repoRoot, ".temp", "dotenv-test");
+  mkdirSync(tmpRoot, { recursive: true });
+  writeFileSync(
+    resolve(tmpRoot, ".env"),
+    "OPERON_DOTENV_TEST_A=from-file\nOPERON_DOTENV_TEST_B=from-file-b\n",
+    "utf8",
+  );
+  process.env.OPERON_DOTENV_TEST_A = "from-ci-secret";
+  delete process.env.OPERON_DOTENV_TEST_B;
+  try {
+    loadRepoEnv(tmpRoot);
+    assert.equal(process.env.OPERON_DOTENV_TEST_A, "from-ci-secret");
+    assert.equal(process.env.OPERON_DOTENV_TEST_B, "from-file-b");
+  } finally {
+    delete process.env.OPERON_DOTENV_TEST_A;
+    delete process.env.OPERON_DOTENV_TEST_B;
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
 
 test("parseAdbDevices and selectTargetDevice prioritize physical USB-debugging phones", () => {
   const sample = [

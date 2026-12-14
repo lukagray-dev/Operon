@@ -12,9 +12,11 @@
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadRepoEnv } from "./lib/env.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
+loadRepoEnv(repoRoot);
 const tauriDir = resolve(repoRoot, "apps", "tauri");
 const isRelease = process.argv.includes("--release");
 

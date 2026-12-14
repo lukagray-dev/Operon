@@ -13,6 +13,7 @@ export interface ConfirmDialogOptions {
   message: string;
   confirmText?: string;
   cancelText?: string;
+  hideCancel?: boolean;
   isDanger?: boolean;
   icon?: DialogIconKind;
 }
@@ -122,17 +123,20 @@ export function showConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
     isDanger,
   );
 
-  const cancelBtn = document.createElement("button");
-  cancelBtn.type = "button";
-  cancelBtn.className = "dialog-btn dialog-btn-cancel";
-  cancelBtn.textContent = options.cancelText ?? "Cancel";
+  let cancelBtn: HTMLButtonElement | null = null;
+  if (!options.hideCancel) {
+    cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "dialog-btn dialog-btn-cancel";
+    cancelBtn.textContent = options.cancelText ?? "Cancel";
+    footer.appendChild(cancelBtn);
+  }
 
   const confirmBtn = document.createElement("button");
   confirmBtn.type = "button";
   confirmBtn.className = `dialog-btn dialog-btn-confirm ${isDanger ? "danger" : ""}`;
   confirmBtn.textContent = options.confirmText ?? (isDanger ? "Delete" : "Confirm");
 
-  footer.appendChild(cancelBtn);
   footer.appendChild(confirmBtn);
   document.body.appendChild(overlay);
   confirmBtn.focus();
@@ -155,7 +159,7 @@ export function showConfirmDialog(options: ConfirmDialogOptions): Promise<boolea
     };
 
     window.addEventListener("keydown", onKeydown);
-    cancelBtn.addEventListener("click", () => cleanup(false));
+    cancelBtn?.addEventListener("click", () => cleanup(false));
     confirmBtn.addEventListener("click", () => cleanup(true));
     overlay.addEventListener("click", (event) => {
       if (event.target === overlay) {

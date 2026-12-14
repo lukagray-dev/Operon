@@ -19,9 +19,11 @@ import {
   resolveNdkHome,
   selectTargetDevice,
 } from "./lib/android-adb.mjs";
+import { loadRepoEnv } from "./lib/env.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
+loadRepoEnv(repoRoot);
 const tauriDir = resolve(repoRoot, "apps", "tauri");
 const androidGenDir = resolve(tauriDir, "src-tauri", "gen", "android");
 const isRelease = process.argv.includes("--release");

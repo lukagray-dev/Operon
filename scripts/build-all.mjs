@@ -13,9 +13,11 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadRepoEnv } from "./lib/env.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
+loadRepoEnv(repoRoot);
 const isRelease = process.argv.includes("--release");
 const profile = isRelease ? "release" : "debug";
 const isWin = process.platform === "win32";

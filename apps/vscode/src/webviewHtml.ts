@@ -19,7 +19,7 @@ export function renderWebviewHtml(
   resolveAssetUri: (relativePath: string) => string,
   options?: RenderWebviewHtmlOptions,
 ): string {
-  const cspTag = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${cspSource} data:; font-src ${cspSource}; style-src ${cspSource}; script-src ${cspSource};" />`;
+  const cspTag = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${cspSource} data: https://*.googleusercontent.com; font-src ${cspSource}; style-src ${cspSource}; script-src ${cspSource};" />`;
 
   // Rewrite href="./..." and src="./..." to Webview-safe URIs while preserving HTML structure.
   let rewritten = rawHtml.replace(

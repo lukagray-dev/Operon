@@ -696,7 +696,7 @@ impl GoogleAuthManager {
             })
             .ok_or_else(|| {
                 OperonError::Validation(
-                    "Google OAuth Client ID is not configured. Set OPERON_GOOGLE_CLIENT_ID or enter it in Settings -> General -> Google Account & Drive Sync."
+                    "Google Sign-In is not configured in this build (OPERON_GOOGLE_CLIENT_ID is unset)."
                         .to_string(),
                 )
             })?;

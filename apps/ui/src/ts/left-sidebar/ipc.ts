@@ -6,6 +6,7 @@
  * real `operon-bridge` Rust daemon across Desktop, Mobile, VS Code, and Chrome.
  */
 
+import { buildGoogleSignInParams, type GoogleSignInOverrides } from "../shared/authError.js";
 import { getRpc } from "../shared/rpc.js";
 import { appState } from "../shared/state.js";
 import type {
@@ -102,8 +103,8 @@ export async function getAuthStatusIpc(): Promise<AuthStatusResult> {
 }
 
 /** Initiates Google Sign-In/Up (or activates dummy signed-in profile in `?mock=1`). */
-export async function signInGoogleIpc(): Promise<AuthStatusResult> {
-  return getRpc().call<AuthStatusResult>("auth.signin");
+export async function signInGoogleIpc(overrides?: GoogleSignInOverrides): Promise<AuthStatusResult> {
+  return getRpc().call<AuthStatusResult>("auth.signin", buildGoogleSignInParams(overrides));
 }
 
 /** Signs out of the connected Google account and clears cached session tokens. */
