@@ -51,7 +51,8 @@ export function buildTopbarDisplayModel(
     showMobileSessionTitle: isMobile && hasActiveSession,
     showMoreButton: hasActiveSession,
     // On Mobile, when no session is open, Capsule 3 hosts Settings alongside New Chat.
-    showSettingsButton: isMobile && !hasActiveSession,
+    // On VS Code & Chrome, Settings is always accessible in the topbar alongside New Chat.
+    showSettingsButton: isMobile ? !hasActiveSession : !isDesktop,
     showNewChatButton: !isDesktop,
     showShareButton: isDesktop && hasActiveSession,
     showSummaryButton: isDesktop && hasActiveSession,

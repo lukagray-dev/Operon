@@ -20,8 +20,32 @@
       {
         "command": "operon.open",
         "title": "Operon: Open Panel"
+      },
+      {
+        "command": "operon.newConversation",
+        "title": "New Conversation",
+        "icon": "$(add)"
+      },
+      {
+        "command": "operon.openSettings",
+        "title": "Settings",
+        "icon": "$(settings-gear)"
       }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "operon.newConversation",
+          "when": "view == operon.sidebar",
+          "group": "navigation@1"
+        },
+        {
+          "command": "operon.openSettings",
+          "when": "view == operon.sidebar",
+          "group": "navigation@2"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {

@@ -69,6 +69,28 @@ impl OAuthBrowserLauncher for AndroidBrowserLauncher {
     }
 }
 
+/// Extracts the pending Java exception `toString()` message and clears it.
+fn describe_and_clear_java_exception(env: &mut jni::JNIEnv<'_>) -> Option<String> {
+    let Ok(has_exc) = env.exception_check() else {
+        return None;
+    };
+    if !has_exc {
+        return None;
+    }
+    let exc = env.exception_occurred().ok();
+    let _ = env.exception_clear();
+    let exc_obj = exc?;
+    if exc_obj.is_null() {
+        return None;
+    }
+    let msg_val = env
+        .call_method(&exc_obj, "toString", "()Ljava/lang/String;", &[])
+        .ok()?;
+    let msg_obj = msg_val.l().ok()?;
+    let j_str = JString::from(msg_obj);
+    env.get_string(&j_str).ok().map(Into::into)
+}
+
 /// Launches `MainActivity.openExternalUrl(url)` via JNI.
 pub fn open_android_external_url(url: &str) -> Result<(), String> {
     let ctx = ndk_context::android_context();
@@ -92,8 +114,9 @@ pub fn open_android_external_url(url: &str) -> Result<(), String> {
         &[JValue::Object(&j_url)],
     );
     if let Err(err) = res {
-        let _ = env.exception_clear();
-        return Err(format!("openExternalUrl JNI call failed: {err}"));
+        let detail = describe_and_clear_java_exception(&mut env)
+            .unwrap_or_else(|| err.to_string());
+        return Err(format!("openExternalUrl JNI call failed: {detail}"));
     }
     Ok(())
 }
@@ -121,8 +144,9 @@ fn call_activity_string_fn(method_name: &str, input: &str) -> Result<String, Str
     ) {
         Ok(val) => val,
         Err(err) => {
-            let _ = env.exception_clear();
-            return Err(format!("{method_name} JNI call failed: {err}"));
+            let detail = describe_and_clear_java_exception(&mut env)
+                .unwrap_or_else(|| err.to_string());
+            return Err(format!("{method_name} JNI call failed: {detail}"));
         }
     };
 

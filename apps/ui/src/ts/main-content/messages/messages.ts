@@ -69,15 +69,76 @@ function getMessageRowElement(messageId: string): HTMLElement | null {
   return rows.length > 0 ? rows[rows.length - 1] : null;
 }
 
-function setupScrollTracking(): void {
+let scrollTopBtnEl: HTMLButtonElement | null = null;
+let scrollBottomBtnEl: HTMLButtonElement | null = null;
+
+function updateScrollNavButtons(): void {
   const viewport = document.getElementById("main-messages-area");
   if (!viewport) return;
+
+  const isScrollable = viewport.scrollHeight > viewport.clientHeight + 48;
+  const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
+
+  if (scrollTopBtnEl) {
+    scrollTopBtnEl.hidden = !isScrollable || viewport.scrollTop <= 80;
+  }
+  if (scrollBottomBtnEl) {
+    scrollBottomBtnEl.hidden = !isScrollable || distanceFromBottom <= 80;
+  }
+}
+
+function setupScrollTracking(): void {
+  const viewport = document.getElementById("main-messages-area");
+  const stage = document.getElementById("main-workspace-stage");
+  if (!viewport) return;
+
+  if (stage) {
+    if (!document.getElementById("btn-scroll-top")) {
+      const topBtn = document.createElement("button");
+      topBtn.id = "btn-scroll-top";
+      topBtn.type = "button";
+      topBtn.className = "messages-scroll-nav-btn messages-scroll-nav-btn--top";
+      topBtn.setAttribute("aria-label", "Scroll to top");
+      topBtn.setAttribute("data-tooltip", "Scroll to top");
+      topBtn.hidden = true;
+      const upIcon = document.createElement("span");
+      upIcon.className = "ui-icon icon-messages-arrow-up";
+      upIcon.setAttribute("aria-hidden", "true");
+      topBtn.appendChild(upIcon);
+      topBtn.addEventListener("click", () => {
+        viewport.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      stage.appendChild(topBtn);
+      scrollTopBtnEl = topBtn;
+    }
+
+    if (!document.getElementById("btn-scroll-bottom")) {
+      const bottomBtn = document.createElement("button");
+      bottomBtn.id = "btn-scroll-bottom";
+      bottomBtn.type = "button";
+      bottomBtn.className = "messages-scroll-nav-btn messages-scroll-nav-btn--bottom";
+      bottomBtn.setAttribute("aria-label", "Scroll to bottom");
+      bottomBtn.setAttribute("data-tooltip", "Scroll to bottom");
+      bottomBtn.hidden = true;
+      const downIcon = document.createElement("span");
+      downIcon.className = "ui-icon icon-messages-arrow-down";
+      downIcon.setAttribute("aria-hidden", "true");
+      bottomBtn.appendChild(downIcon);
+      bottomBtn.addEventListener("click", () => {
+        userIsScrolledUp = false;
+        viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
+      });
+      stage.appendChild(bottomBtn);
+      scrollBottomBtnEl = bottomBtn;
+    }
+  }
 
   viewport.addEventListener(
     "scroll",
     () => {
       const distanceFromBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
       userIsScrolledUp = distanceFromBottom > 36;
+      updateScrollNavButtons();
     },
     { passive: true },
   );
@@ -102,6 +163,7 @@ export function smartAutoScroll(force = false): void {
   if (force) {
     userIsScrolledUp = false;
     viewport.scrollTop = viewport.scrollHeight;
+    updateScrollNavButtons();
     return;
   }
 

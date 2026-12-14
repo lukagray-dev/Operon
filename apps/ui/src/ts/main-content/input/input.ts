@@ -59,8 +59,10 @@ import type {
   InputLocalState,
   InputTriggerMatch,
 } from "./types.js";
+import { WebViewVoiceController } from "./voice.js";
 
 const MAX_TEXTAREA_LINES = 6.5;
+const voiceController = new WebViewVoiceController();
 
 const localState: InputLocalState = {
   draftText: "",
@@ -194,6 +196,7 @@ function renderInputPanel(): void {
 
   const voiceBtn = document.getElementById("btn-input-voice");
   const voiceIcon = document.getElementById("icon-input-voice");
+  const voiceBars = document.getElementById("voice-freq-bars");
   if (voiceBtn && voiceIcon) {
     voiceBtn.classList.toggle("is-listening", model.isVoiceListening);
     voiceBtn.setAttribute("aria-pressed", String(model.isVoiceListening));
@@ -201,7 +204,11 @@ function renderInputPanel(): void {
       "data-tooltip",
       model.isVoiceListening ? "Stop voice input" : "Voice input",
     );
+    voiceIcon.hidden = model.isVoiceListening;
     voiceIcon.classList.toggle("is-listening", model.isVoiceListening);
+    if (voiceBars) {
+      voiceBars.hidden = !model.isVoiceListening;
+    }
   }
 
   const sendBtn = document.getElementById("btn-input-send") as HTMLButtonElement | null;
@@ -465,6 +472,7 @@ async function submitPrompt(): Promise<void> {
     appState.selectSession(created.id, created.workspace_dir);
   }
 
+  voiceController.stop();
   localState.draftText = "";
   localState.attachments = [];
   localState.draftHasUserMessage = true;
@@ -768,10 +776,52 @@ function setupInputControls(host: HostKind): void {
     );
   });
 
-  voiceBtn?.addEventListener("click", () => {
-    localState.isVoiceListening = !localState.isVoiceListening;
-    renderInputPanel();
-  });
+  if (voiceBtn) {
+    let barsWrap = document.getElementById("voice-freq-bars");
+    if (!barsWrap) {
+      barsWrap = document.createElement("span");
+      barsWrap.id = "voice-freq-bars";
+      barsWrap.className = "voice-freq-bars";
+      barsWrap.setAttribute("aria-hidden", "true");
+      barsWrap.hidden = true;
+      for (let i = 0; i < 4; i += 1) {
+        const bar = document.createElement("span");
+        bar.className = "voice-freq-bar";
+        barsWrap.appendChild(bar);
+      }
+      voiceBtn.appendChild(barsWrap);
+    }
+
+    voiceBtn.addEventListener("click", () => {
+      void voiceController.toggle({
+        getBaseText: () => localState.draftText,
+        onTranscript: (nextText) => {
+          localState.draftText = nextText;
+          renderInputPanel();
+        },
+        onListeningChange: (listening) => {
+          localState.isVoiceListening = listening;
+          renderInputPanel();
+        },
+        onFrequencyFrame: (levels) => {
+          const bars = barsWrap?.querySelectorAll<HTMLElement>(".voice-freq-bar");
+          if (!bars) {
+            return;
+          }
+          levels.forEach((level, idx) => {
+            const bar = bars[idx];
+            if (bar) {
+              bar.style.transform = `scaleY(${level})`;
+            }
+          });
+        },
+        onError: (msg) => {
+          console.warn("[VoiceInput]", msg);
+          voiceBtn.setAttribute("data-tooltip", msg);
+        },
+      });
+    });
+  }
 
   sendBtn?.addEventListener("click", () => {
     void submitPrompt();

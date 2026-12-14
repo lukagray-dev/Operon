@@ -36,6 +36,7 @@ import {
   shouldShowProjectBranchBar,
 } from "../src/ts/main-content/input/state.js";
 import type { InputLocalState } from "../src/ts/main-content/input/types.js";
+import { computeVoiceFrequencyBars } from "../src/ts/main-content/input/voice.js";
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
 import { appState } from "../src/ts/shared/state.js";
@@ -550,4 +551,12 @@ test("detectInputTrigger triggers at start or after whitespace and filters slash
     (c) => c.label,
   );
   assert.deepEqual(researchMentions, ["Rules", "Conversation", "Terminal", "Google Drive"]);
+});
+
+test("computeVoiceFrequencyBars normalizes frequency bins into 4 bounded levels", () => {
+  assert.deepEqual(computeVoiceFrequencyBars(new Uint8Array(0)), [0.2, 0.2, 0.2, 0.2]);
+  const silent = computeVoiceFrequencyBars(new Uint8Array(16).fill(0));
+  assert.deepEqual(silent, [0.18, 0.18, 0.18, 0.18]);
+  const loud = computeVoiceFrequencyBars(new Uint8Array(16).fill(255));
+  assert.deepEqual(loud, [1, 1, 1, 1]);
 });

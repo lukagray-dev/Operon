@@ -288,20 +288,33 @@
   background-color: var(--text-primary);
 }
 
-/* Voice active listening animation */
+/* Voice active listening frequency bars */
 .input-icon-btn.is-listening {
   background-color: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.24);
 }
 
-.icon-input-voice.is-listening {
-  -webkit-mask-image: none;
-  mask-image: none;
-  background-color: transparent !important;
-  background-image: url("../../../assets/icons/animations/listening.svg");
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
+.voice-freq-bars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 16px;
+  height: 16px;
+}
+
+.voice-freq-bars[hidden] {
+  display: none;
+}
+
+.voice-freq-bar {
+  width: 2.5px;
+  height: 14px;
+  border-radius: 2px;
+  background-color: var(--text-primary);
+  transform-origin: center;
+  transform: scaleY(0.25);
+  transition: transform 45ms linear;
 }
 
 /* Auto-growing Prompt Textarea (grows up to ~6.5 lines before scrolling) */
@@ -931,11 +944,9 @@ html[data-host="chrome"] .input-footer {
 }
 
 html[data-host="mobile"] .input-disclaimer,
+html[data-host="vscode"] .input-disclaimer,
 html[data-host="chrome"] .input-disclaimer {
-  order: 2;
-  flex: 1 0 100%;
-  text-align: center;
-  font-size: 11px;
+  display: none;
 }
 
 /* ----------------------------------------------------------------------------

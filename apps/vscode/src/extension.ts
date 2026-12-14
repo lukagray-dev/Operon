@@ -296,12 +296,19 @@ function attachRpcBridge(
 }
 
 class OperonSidebarProvider implements vscode.WebviewViewProvider {
+  private activeView: vscode.WebviewView | undefined;
+
   constructor(
     private readonly extensionPath: string,
     private readonly daemon: DaemonClient,
   ) {}
 
+  public postNewConversation(): void {
+    void this.activeView?.webview.postMessage({ type: "operon.host.new_conversation" });
+  }
+
   resolveWebviewView(webviewView: vscode.WebviewView): void {
+    this.activeView = webviewView;
     const uiRoot = resolveUiRoot(this.extensionPath);
     webviewView.webview.options = {
       enableScripts: true,
@@ -310,7 +317,12 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
 
     webviewView.webview.html = buildHtmlForWebview(webviewView.webview, this.extensionPath);
     const bridgeSub = attachRpcBridge(webviewView.webview, this.daemon, this.extensionPath);
-    webviewView.onDidDispose(() => bridgeSub.dispose());
+    webviewView.onDidDispose(() => {
+      if (this.activeView === webviewView) {
+        this.activeView = undefined;
+      }
+      bridgeSub.dispose();
+    });
   }
 }
 
@@ -324,6 +336,19 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("operon.sidebar", sidebarProvider, {
       webviewOptions: { retainContextWhenHidden: true },
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("operon.newConversation", async () => {
+      await vscode.commands.executeCommand("operon.sidebar.focus");
+      sidebarProvider.postNewConversation();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("operon.openSettings", () => {
+      openOrRevealSettingsPanel(context.extensionPath, daemon);
     }),
   );
 

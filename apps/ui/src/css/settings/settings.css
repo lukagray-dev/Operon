@@ -92,16 +92,22 @@ html[data-view="settings"] .settings-modal-shell {
   animation: none;
 }
 
-/* Mobile Full-Viewport Page Mode */
+/* Mobile Full-Viewport Page Mode (respects OS status bar / navigation bar safe areas) */
 html[data-host="mobile"] .settings-overlay {
   background-color: var(--bg-canvas);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  align-items: stretch;
+  justify-content: stretch;
 }
 
 html[data-host="mobile"] .settings-modal-shell {
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   max-width: none;
   max-height: none;
   border: none;
@@ -143,8 +149,15 @@ html[data-view="settings"] .settings-content-topbar {
 }
 
 html[data-host="mobile"] .settings-content-topbar {
+  height: 52px;
+  min-height: 52px;
+  padding: 0 12px;
   justify-content: space-between;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+html[data-host="mobile"] .settings-header-banner {
+  display: none;
 }
 
 html[data-host="mobile"] .settings-mobile-back-btn {

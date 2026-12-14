@@ -159,7 +159,7 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
     const idle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
     assert.equal(idle.showLeftTitle, false);
     assert.equal(idle.showMoreButton, false);
-    assert.equal(idle.showSettingsButton, false);
+    assert.equal(idle.showSettingsButton, true);
     assert.equal(idle.showNewChatButton, true);
     assert.equal(idle.showRightSidebarButton, true);
     assert.equal(idle.showShareButton, false);

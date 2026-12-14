@@ -311,4 +311,11 @@ export function initTopbar(_host: HostKind): void {
   window.addEventListener("keydown", (event: KeyboardEvent) => {
     handleTopbarMenuKeydown(event);
   });
+
+  window.addEventListener("message", (event: MessageEvent) => {
+    const payload = event.data as { type?: string } | null;
+    if (payload?.type === "operon.host.new_conversation") {
+      document.getElementById("btn-topbar-new-chat")?.click();
+    }
+  });
 }

@@ -48,3 +48,63 @@ html[data-host="chrome"] .messages-container {
   gap: 16px;
   padding: 12px 4px 16px 4px;
 }
+
+/* Floating Scroll-to-Top / Scroll-to-Bottom Pill Buttons */
+.messages-scroll-nav-btn {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(24, 24, 26, 0.84);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    var(--glass-specular-top),
+    0 6px 18px rgba(0, 0, 0, 0.55);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 140ms var(--ease-spring);
+}
+
+.messages-scroll-nav-btn[hidden] {
+  display: none;
+}
+
+.messages-scroll-nav-btn:hover {
+  background: rgba(42, 42, 46, 0.92);
+  border-color: rgba(255, 255, 255, 0.26);
+  transform: translateX(-50%) scale(1.06);
+}
+
+.messages-scroll-nav-btn--top {
+  top: 12px;
+}
+
+.messages-scroll-nav-btn--bottom {
+  bottom: 108px;
+}
+
+.messages-scroll-nav-btn .ui-icon {
+  width: 16px;
+  height: 16px;
+  background-color: var(--text-primary);
+}
+
+.icon-messages-arrow-up {
+  -webkit-mask-image: url("../../../assets/icons/right-sidebar/arrow-up.svg");
+  mask-image: url("../../../assets/icons/right-sidebar/arrow-up.svg");
+}
+
+.icon-messages-arrow-down {
+  -webkit-mask-image: url("../../../assets/icons/right-sidebar/arrow-down.svg");
+  mask-image: url("../../../assets/icons/right-sidebar/arrow-down.svg");
+}

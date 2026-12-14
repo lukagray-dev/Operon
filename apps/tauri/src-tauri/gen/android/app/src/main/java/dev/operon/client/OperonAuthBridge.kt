@@ -29,10 +29,19 @@ object OperonAuthBridge {
         require(clean.startsWith("https://") && clean.length > "https://".length) {
             "only https:// URLs are permitted"
         }
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
+        val baseIntent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        val appCtx = context.applicationContext ?: context
+        try {
+            appCtx.startActivity(baseIntent)
+        } catch (_: Exception) {
+            val chooser = Intent.createChooser(baseIntent, "Open with browser").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appCtx.startActivity(chooser)
+        }
     }
 
     /** Encrypts `plaintext` using the hardware-backed AES-256-GCM key and returns Base64(iv || ct). */
