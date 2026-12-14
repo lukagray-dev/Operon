@@ -21,9 +21,15 @@ const REPO_RAW_README_URL = "https://raw.githubusercontent.com/lukagray-dev/Oper
 let cachedSystemInfo: SystemInfoResult | null = null;
 let cachedRemoteReadme: string | null = null;
 
-async function fetchRepoReadmeMarkdown(): Promise<string> {
+async function fetchRepoReadmeMarkdown(host: HostKind): Promise<string> {
   if (cachedRemoteReadme !== null) {
     return cachedRemoteReadme;
+  }
+
+  // VS Code and Chrome WebViews enforce strict `connect-src 'self'` CSPs; skip remote fetch
+  // there so the console stays free of CSP violation errors and use the bundled README directly.
+  if (host === "vscode" || host === "chrome") {
+    return bundledReadmeMarkdown;
   }
 
   try {
@@ -157,7 +163,7 @@ export function renderAboutPanel(
       cachedRemoteReadme = null;
       readmeBody.textContent = "Refreshing repository README.md...";
     }
-    const markdown = await fetchRepoReadmeMarkdown();
+    const markdown = await fetchRepoReadmeMarkdown(host);
     if (!container.isConnected) {
       return;
     }

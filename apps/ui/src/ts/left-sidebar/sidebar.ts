@@ -184,7 +184,12 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
     if (authBtn) authBtn.hidden = true;
     if (profileBtn) profileBtn.hidden = false;
     if (avatarImg) {
-      avatarImg.src = snapshot.authAccount.avatar_url || "./assets/icons/left-sidebar/user.svg";
+      const nextSrc = snapshot.authAccount.avatar_url || "./assets/icons/left-sidebar/user.svg";
+      avatarImg.referrerPolicy = "no-referrer";
+      if (avatarImg.dataset.avatarSrc !== nextSrc) {
+        avatarImg.dataset.avatarSrc = nextSrc;
+        avatarImg.src = nextSrc;
+      }
       avatarImg.alt = snapshot.authAccount.name;
     }
     if (profileName) profileName.textContent = snapshot.authAccount.name;

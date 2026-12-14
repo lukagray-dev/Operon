@@ -115,6 +115,7 @@ export function renderGeneralPanel(
 
     const avatar = document.createElement("img");
     avatar.className = "settings-account-avatar";
+    avatar.referrerPolicy = "no-referrer";
     avatar.src = account.avatar_url || "./assets/icons/settings/user.svg";
     avatar.alt = account.name;
 
