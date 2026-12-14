@@ -347,8 +347,7 @@ html[data-host="desktop"] #main-viewport.is-desktop-compact.is-drawer-open .draw
   background-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Mobile and VS Code omit consumer local schedules per docs/UI-ARCHITECTURE-AND-MOCKING.md */
-html[data-host="mobile"] .btn-sidebar-schedule,
+/* VS Code omits consumer local schedules per docs/UI-ARCHITECTURE-AND-MOCKING.md */
 html[data-host="vscode"] .btn-sidebar-schedule {
   display: none;
 }
@@ -632,9 +631,7 @@ html[data-host="mobile"] .item-more-btn {
   margin-left: 12px;
 }
 
-/* Surface Rules for Projects & Inbound Connectors */
-html[data-host="mobile"] #section-projects,
-html[data-host="mobile"] #section-connectors,
+/* Surface Rules for Inbound Connectors (Mobile Work sidebar mirrors Desktop Work sidebar) */
 html[data-host="vscode"] #section-connectors,
 html[data-host="chrome"] #section-connectors {
   display: none;

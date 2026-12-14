@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::BridgeState;
-use crate::host::event_pump::emit_storage_changed;
+use crate::host::event_pump::{emit_drive_sync_storage_changed, emit_storage_changed};
 use crate::protocol::{ERR_INVALID_PARAMS, ERR_METHOD_NOT_FOUND, RpcError};
 
 #[derive(Debug, Default, Deserialize)]
@@ -118,19 +118,7 @@ pub async fn handle(
             if (result.downloaded > 0 || result.deleted > 0 || result.conflicts > 0)
                 && let Some(sink) = state.sink()
             {
-                let _ = emit_storage_changed(
-                    sink.as_ref(),
-                    &StorageChangedEvent {
-                        paths: vec!["~/.operon/index.json".to_string()],
-                        scopes: vec![
-                            StorageScope::Index,
-                            StorageScope::Config,
-                            StorageScope::Memory,
-                            StorageScope::Session,
-                        ],
-                    },
-                )
-                .await;
+                let _ = emit_drive_sync_storage_changed(sink.as_ref()).await;
             }
 
             serde_json::to_value(result).map_err(|e| {

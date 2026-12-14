@@ -16,7 +16,7 @@ use std::io;
 use std::process;
 use std::sync::Arc;
 
-use operon_bridge::host::event_pump::spawn_storage_event_pump;
+use operon_bridge::host::event_pump::spawn_storage_event_pump_with_sync;
 use operon_bridge::remote::host::spawn_remote_host_loop;
 use operon_bridge::transport::{LineSink, MAX_NATIVE_MSG_BYTES, NativeMessagingSink, RpcSink};
 use operon_bridge::{RpcRouter, spawn_periodic_drive_sync};
@@ -210,7 +210,11 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
     let (_watcher_guard, pump_handle) = match router.state().start_watcher() {
         Ok((watcher, rx)) => (
             Some(watcher),
-            Some(spawn_storage_event_pump(rx, Arc::clone(&sink))),
+            Some(spawn_storage_event_pump_with_sync(
+                rx,
+                Arc::clone(&sink),
+                Arc::clone(router.state()),
+            )),
         ),
         Err(err) => {
             tracing::warn!("filesystem watcher unavailable: {err}");

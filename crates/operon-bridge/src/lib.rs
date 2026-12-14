@@ -80,6 +80,8 @@ pub struct BridgeState {
     pub broadcast_sink: Arc<BroadcastSink>,
     /// Signal waking the background `remote::host` connector when auth or settings change.
     remote_wake: Arc<Notify>,
+    /// Signal waking `spawn_periodic_drive_sync` when local `notify` filesystem changes settle.
+    drive_sync_wake: Arc<Notify>,
     /// Whether this bridge connection is running over Chrome Native Messaging (`--native-messaging`).
     pub native_messaging: AtomicBool,
     /// Shared Desktop/VS Code Chromium CDP backend (omitted on Mobile).
@@ -161,6 +163,7 @@ impl BridgeState {
             discovered_models_cache: Arc::new(RwLock::new(HashMap::new())),
             broadcast_sink: Arc::new(BroadcastSink::new()),
             remote_wake: Arc::new(Notify::new()),
+            drive_sync_wake: Arc::new(Notify::new()),
             native_messaging: AtomicBool::new(false),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             desktop_cdp,
@@ -188,6 +191,17 @@ impl BridgeState {
     #[must_use]
     pub fn remote_wake_notify(&self) -> &Arc<Notify> {
         &self.remote_wake
+    }
+
+    /// Wakes the background Drive sync loop for a debounced real-time sync pass.
+    pub fn request_drive_sync(&self) {
+        self.drive_sync_wake.notify_one();
+    }
+
+    /// Returns the [`Notify`] handle woken by `notify` watcher events and local edits.
+    #[must_use]
+    pub fn drive_sync_wake_notify(&self) -> &Arc<Notify> {
+        &self.drive_sync_wake
     }
 
     /// Marks whether this bridge instance is serving Chrome Native Messaging.
@@ -270,14 +284,18 @@ impl RpcRouter {
     }
 
     /// Starts the debounced `~/.operon/` filesystem watcher over `BridgeState` and pumps
-    /// `storage.changed` notifications into `sink`, returning the watcher handle.
+    /// `storage.changed` notifications (plus real-time Drive sync wakeups) into `sink`.
     pub fn start_storage_pump(
         &self,
         sink: Arc<dyn crate::transport::RpcSink>,
     ) -> EngineResult<(OperonWatcher, tokio::task::JoinHandle<()>)> {
         self.state.set_sink(Arc::clone(&sink));
         let (watcher, rx) = self.state.start_watcher()?;
-        let handle = crate::host::event_pump::spawn_storage_event_pump(rx, sink);
+        let handle = crate::host::event_pump::spawn_storage_event_pump_with_sync(
+            rx,
+            sink,
+            Arc::clone(&self.state),
+        );
         Ok((watcher, handle))
     }
 
@@ -383,19 +401,56 @@ impl RpcRouter {
     }
 }
 
-/// Spawns a periodic background Drive `appDataFolder` sync loop (every 5 minutes when signed in).
+const DRIVE_WATCHER_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(750);
+const DRIVE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+
+async fn run_background_drive_sync_once(state: &BridgeState) {
+    if let Ok(Some(result)) = state.drive_sync.sync_if_enabled().await
+        && (result.downloaded > 0 || result.deleted > 0 || result.conflicts > 0)
+        && let Some(sink) = state.sink()
+    {
+        let _ = crate::host::event_pump::emit_drive_sync_storage_changed(sink.as_ref()).await;
+    }
+}
+
+/// Spawns the real-time + periodic background Google Drive `appDataFolder` sync loop.
+///
+/// - Reacts immediately (with a `750ms` coalescing debounce) whenever the local `notify`
+///   watcher (`OperonWatcher`) detects edits under `~/.operon/`.
+/// - Polls Drive `appDataFolder` every `30s` to pull changes uploaded by other devices,
+///   emitting `storage.changed` so open sidebars and sessions refresh automatically.
 #[must_use]
 pub fn spawn_periodic_drive_sync(state: Arc<BridgeState>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         // Initial boot sync after brief delay so startup remains instant.
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        let _ = state.drive_sync.sync_if_enabled().await;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        run_background_drive_sync_once(&state).await;
 
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+        let mut interval = tokio::time::interval(DRIVE_POLL_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         interval.tick().await;
+
+        let wake = state.drive_sync_wake_notify().clone();
         loop {
-            interval.tick().await;
-            let _ = state.drive_sync.sync_if_enabled().await;
+            tokio::select! {
+                () = wake.notified() => {
+                    // Coalesce rapid local writes (e.g. session create + index.json update).
+                    let debounce = tokio::time::sleep(DRIVE_WATCHER_DEBOUNCE);
+                    tokio::pin!(debounce);
+                    loop {
+                        tokio::select! {
+                            () = &mut debounce => break,
+                            () = wake.notified() => {
+                                debounce.as_mut().reset(tokio::time::Instant::now() + DRIVE_WATCHER_DEBOUNCE);
+                            }
+                        }
+                    }
+                    run_background_drive_sync_once(&state).await;
+                }
+                _ = interval.tick() => {
+                    run_background_drive_sync_once(&state).await;
+                }
+            }
         }
     })
 }
@@ -1461,5 +1516,48 @@ mod tests {
         let serialized = serde_json::to_string(&get_resp).unwrap();
         assert!(serialized.contains("Chrome Form"));
         assert!(serialized.contains("[e1] textbox"));
+    }
+
+    #[tokio::test]
+    async fn storage_event_pump_with_sync_wakes_drive_sync_and_emits_notification() {
+        use crate::host::event_pump::spawn_storage_event_pump_with_sync;
+        use crate::transport::CallbackSink;
+        use operon_rs::events::{StorageChangedEvent, StorageScope};
+
+        let tmp = TempRoot::new("pump-sync");
+        let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).expect("router");
+        let frames = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let frames_cap = Arc::clone(&frames);
+        let sink: Arc<dyn RpcSink> = Arc::new(CallbackSink::new(move |frame: &str| {
+            frames_cap.lock().unwrap().push(frame.to_string());
+            Ok(())
+        }));
+
+        let (tx, rx) = mpsc::channel(4);
+        let pump = spawn_storage_event_pump_with_sync(rx, sink, Arc::clone(router.state()));
+        let wake = router.state().drive_sync_wake_notify().clone();
+        let waiter = tokio::spawn(async move {
+            tokio::time::timeout(std::time::Duration::from_secs(2), wake.notified()).await
+        });
+        tokio::task::yield_now().await;
+
+        tx.send(StorageChangedEvent {
+            paths: vec!["~/.operon/sessions/work/wrk_1/wrk_1.json".to_string()],
+            scopes: vec![StorageScope::Session],
+        })
+        .await
+        .unwrap();
+
+        assert!(
+            waiter.await.unwrap().is_ok(),
+            "local watcher event should immediately wake Drive sync"
+        );
+        drop(tx);
+        let _ = pump.await;
+        let emitted = frames.lock().unwrap();
+        assert!(
+            emitted.iter().any(|f| f.contains("\"method\":\"storage.changed\"")),
+            "expected storage.changed notification frame on sink"
+        );
     }
 }

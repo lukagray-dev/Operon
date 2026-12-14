@@ -11,14 +11,18 @@
 //! - Pushes frames to stdio, Chrome Native Messaging, Tauri Mobile events, or `remote::host`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use operon_rs::events::{SessionEvent, StorageChangedEvent};
+use operon_rs::events::{SessionEvent, StorageChangedEvent, StorageScope};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::BridgeState;
 use crate::protocol::RpcNotification;
 use crate::transport::{RpcSink, send_json};
+
+const REMOTE_DOWNLOAD_WATCHER_COOLDOWN: Duration = Duration::from_secs(2);
 
 /// Serializes and emits a single `storage.changed` JSON-RPC notification over `sink`.
 pub async fn emit_storage_changed(
@@ -47,6 +51,23 @@ pub async fn emit_session_event(
     send_json(sink, &notif).await
 }
 
+/// Emits a broad `storage.changed` notification after Drive sync pulls remote updates/deletions.
+pub async fn emit_drive_sync_storage_changed(sink: &dyn RpcSink) -> Result<(), String> {
+    emit_storage_changed(
+        sink,
+        &StorageChangedEvent {
+            paths: vec!["~/.operon/index.json".to_string()],
+            scopes: vec![
+                StorageScope::Index,
+                StorageScope::Config,
+                StorageScope::Memory,
+                StorageScope::Session,
+            ],
+        },
+    )
+    .await
+}
+
 /// Spawns a background task forwarding debounced `StorageChangedEvent`s from
 /// `operon_rs::config::OperonWatcher` to `sink`.
 #[must_use]
@@ -56,6 +77,30 @@ pub fn spawn_storage_event_pump(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         while let Some(ev) = rx.recv().await {
+            if let Err(err) = emit_storage_changed(sink.as_ref(), &ev).await {
+                tracing::debug!("storage event pump stopping on sink error: {err}");
+                break;
+            }
+        }
+    })
+}
+
+/// Spawns the `OperonWatcher` (`notify`) pump forwarding `storage.changed` to the UI
+/// AND triggering debounced real-time Google Drive sync when local files change.
+#[must_use]
+pub fn spawn_storage_event_pump_with_sync(
+    mut rx: mpsc::Receiver<StorageChangedEvent>,
+    sink: Arc<dyn RpcSink>,
+    state: Arc<BridgeState>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Some(ev) = rx.recv().await {
+            if !state
+                .drive_sync
+                .is_within_remote_apply_cooldown(REMOTE_DOWNLOAD_WATCHER_COOLDOWN)
+            {
+                state.request_drive_sync();
+            }
             if let Err(err) = emit_storage_changed(sink.as_ref(), &ev).await {
                 tracing::debug!("storage event pump stopping on sink error: {err}");
                 break;

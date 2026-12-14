@@ -269,3 +269,25 @@ test("left-sidebar IPC covers Google sign-in/out dropup and all session context 
     resetRpcForTests(null);
   }
 });
+
+test("mobile Work mode sidebar model preserves synced Drive projects identically to desktop", async () => {
+  const client = new RpcClient(createMockTransport("mobile"));
+  resetRpcForTests(client);
+  appState.resetForTests();
+  appState.initHostDefaults("mobile");
+  appState.setActiveMode("work");
+
+  try {
+    const projectChat = await createSessionIpc("work", "D:\\SyncedRepo", "Synced Task");
+    const sessions = await listSessionsIpc();
+    const model = buildSidebarRenderModel(sessions, appState.getActiveMode(), "");
+
+    const syncedGroup = model.projects.find((p) => p.workspace === "D:\\SyncedRepo");
+    assert.ok(syncedGroup, "expected Work project folder in Mobile sidebar model");
+    assert.equal(syncedGroup.name, "SyncedRepo");
+    assert.ok(syncedGroup.sessions.some((s) => s.id === projectChat.id));
+  } finally {
+    appState.resetForTests();
+    resetRpcForTests(null);
+  }
+});

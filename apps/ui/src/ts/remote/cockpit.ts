@@ -10,6 +10,7 @@
  */
 
 import { refreshSidebarContent } from "../left-sidebar/sidebar.js";
+import { messagesState } from "../main-content/messages/shared/state.js";
 import { formatRpcErrorMessage } from "../shared/authError.js";
 import { appState } from "../shared/state.js";
 import type { HostKind, RemoteDeviceInfo } from "../shared/types.js";
@@ -122,9 +123,14 @@ function renderConnectedBanner(banner: HTMLElement, device: RemoteDeviceInfo): v
 }
 
 function renderPickerPanel(panel: HTMLElement): void {
-  const model = buildRemoteCockpitDisplayModel(appState.getSnapshot());
-  panel.hidden = !model.showPickerPanel;
-  if (!model.showPickerPanel) {
+  const snapshot = appState.getSnapshot();
+  const model = buildRemoteCockpitDisplayModel(snapshot);
+  // Let users read locally synced Drive Work threads cleanly when a populated session is open.
+  const viewingPopulatedSession =
+    snapshot.activeSessionId !== null && messagesState.getItems().length > 0;
+  const visible = model.showPickerPanel && !viewingPopulatedSession;
+  panel.hidden = !visible;
+  if (!visible) {
     panel.replaceChildren();
     return;
   }
@@ -313,6 +319,14 @@ export function initRemoteCockpit(host: HostKind): void {
       });
     })
     .catch(() => {});
+
+  messagesState.onFullReset(() => {
+    renderRemoteCockpit();
+  });
+
+  messagesState.subscribe(() => {
+    renderRemoteCockpit();
+  });
 
   appState.subscribe((snapshot) => {
     if (

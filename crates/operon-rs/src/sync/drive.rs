@@ -17,7 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -136,6 +137,10 @@ pub struct DriveSyncEngine {
     http: ProviderHttpClient,
     endpoints: DriveEndpoints,
     sync_lock: Arc<AsyncMutex<()>>,
+    /// Unix-epoch millisecond timestamp of the most recent local disk mutation
+    /// written by `DriveSyncEngine` while applying remote changes (prevents
+    /// `OperonWatcher` from immediately bouncing downloaded writes back to sync).
+    last_remote_apply_ms: AtomicU64,
 }
 
 impl std::fmt::Debug for DriveSyncEngine {
@@ -172,7 +177,30 @@ impl DriveSyncEngine {
             http,
             endpoints,
             sync_lock: Arc::new(AsyncMutex::new(())),
+            last_remote_apply_ms: AtomicU64::new(0),
         }
+    }
+
+    /// Returns `true` when remote Drive downloads/deletions mutated local disk within `cooldown`.
+    #[must_use]
+    pub fn is_within_remote_apply_cooldown(&self, cooldown: Duration) -> bool {
+        let last_ms = self.last_remote_apply_ms.load(Ordering::Relaxed);
+        if last_ms == 0 {
+            return false;
+        }
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        now_ms.saturating_sub(last_ms) <= cooldown.as_millis() as u64
+    }
+
+    fn mark_remote_apply_now(&self) {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        self.last_remote_apply_ms.store(now_ms, Ordering::Relaxed);
     }
 
     /// Runs automatic sync only when signed in AND `config.sync.drive_enabled == true`.
@@ -246,7 +274,9 @@ impl DriveSyncEngine {
                         // Remote only modified -> download atomically.
                         let bytes = self.download_remote_file(&access_token, &remote.id).await?;
                         let dl_sha = compute_sha256_hex(&bytes);
+                        self.mark_remote_apply_now();
                         write_bytes_locked(self.config.locks(), &local.abs_path, bytes).await?;
+                        self.mark_remote_apply_now();
                         downloaded += 1;
                         next_files.insert(
                             rel_path,
@@ -287,18 +317,21 @@ impl DriveSyncEngine {
                         if remote.mtime_ms >= local.mtime_ms {
                             let local_bytes =
                                 read_file_bytes_locked(self.config.locks(), &local.abs_path).await?;
+                            self.mark_remote_apply_now();
                             write_bytes_locked(self.config.locks(), &conflict_path, local_bytes)
                                 .await?;
 
                             let remote_bytes =
                                 self.download_remote_file(&access_token, &remote.id).await?;
                             let dl_sha = compute_sha256_hex(&remote_bytes);
+                            self.mark_remote_apply_now();
                             write_bytes_locked(
                                 self.config.locks(),
                                 &local.abs_path,
                                 remote_bytes,
                             )
                             .await?;
+                            self.mark_remote_apply_now();
                             downloaded += 1;
                             next_files.insert(
                                 rel_path,
@@ -345,7 +378,9 @@ impl DriveSyncEngine {
                         .is_some_and(|p| p.sha256 == local.sha256)
                     {
                         // Remote deleted this file while unmodified locally -> propagate deletion.
+                        self.mark_remote_apply_now();
                         remove_file_locked(self.config.locks(), &local.abs_path).await?;
+                        self.mark_remote_apply_now();
                         deleted += 1;
                     } else {
                         // New local file (or edited locally after remote deletion) -> upload.
@@ -382,7 +417,9 @@ impl DriveSyncEngine {
                         let abs_target = resolve_relative_posix(self.config.paths().root(), &rel_path)?;
                         let bytes = self.download_remote_file(&access_token, &remote.id).await?;
                         let dl_sha = compute_sha256_hex(&bytes);
+                        self.mark_remote_apply_now();
                         write_bytes_locked(self.config.locks(), &abs_target, bytes).await?;
+                        self.mark_remote_apply_now();
                         downloaded += 1;
                         next_files.insert(
                             rel_path,
@@ -1187,8 +1224,10 @@ mod tests {
 
         // Device B syncs and receives `memory/topic.md` from Drive.
         let sync_b = setup_mgr(env_b.config.clone());
+        assert!(!sync_b.is_within_remote_apply_cooldown(Duration::from_secs(2)));
         let res_b = sync_b.sync_now().await.expect("sync B");
         assert!(res_b.downloaded >= 1 || res_b.conflicts >= 1);
+        assert!(sync_b.is_within_remote_apply_cooldown(Duration::from_secs(2)));
         let b_topic = fs::read_to_string(env_b.config.paths().memory_dir().join("topic.md")).unwrap();
         assert_eq!(b_topic, "Version from A");
 

@@ -149,7 +149,7 @@ impl OperonWatcher {
 fn is_ignored_temp_artifact(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|name| name.contains(".tmp-"))
+        .is_some_and(|name| name.contains(".tmp-") || name.contains(".conflict-"))
 }
 
 fn classify_path(
@@ -250,6 +250,9 @@ mod tests {
         );
         assert!(is_ignored_temp_artifact(Path::new(
             "/tmp/operon-w/config/.config.json.tmp-1234"
+        )));
+        assert!(is_ignored_temp_artifact(Path::new(
+            "/tmp/operon-w/memory/topic.md.conflict-1700000000"
         )));
     }
 
