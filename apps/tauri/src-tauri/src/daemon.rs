@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use operon_bridge::protocol::rpc_id_key;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 /// Maximum time to wait for a single daemon RPC reply before timing out.
@@ -169,7 +169,8 @@ impl Drop for DaemonProcess {
 }
 
 fn route_daemon_line(line: &str, pending: &PendingMap, app_handle: Option<&AppHandle>) {
-    if let Ok(parsed) = serde_json::from_str::<Value>(line)
+    let parsed_line = serde_json::from_str::<Value>(line).ok();
+    if let Some(ref parsed) = parsed_line
         && let Some(id_val) = parsed.get("id")
         && let Some(key) = rpc_id_key(id_val)
     {
@@ -182,6 +183,15 @@ fn route_daemon_line(line: &str, pending: &PendingMap, app_handle: Option<&AppHa
 
     // Unsolicited notifications (`storage.changed`, `session.event`) carry no `id`.
     if let Some(app) = app_handle {
+        if parsed_line
+            .as_ref()
+            .and_then(|v| v.get("method"))
+            .and_then(Value::as_str)
+            == Some("storage.changed")
+            && let Some(state) = app.try_state::<crate::desktop_behavior::DesktopBehaviorState>()
+        {
+            state.reload_from_disk(app);
+        }
         let _ = app.emit("operon:rpc", line.to_string());
     }
 }

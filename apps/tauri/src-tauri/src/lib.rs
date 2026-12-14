@@ -9,6 +9,8 @@
 
 #[cfg(not(mobile))]
 mod daemon;
+#[cfg(not(mobile))]
+mod desktop_behavior;
 #[cfg(target_os = "android")]
 mod mobile_auth;
 
@@ -30,9 +32,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(not(mobile))]
 use daemon::DaemonBridge;
 #[cfg(not(mobile))]
+use desktop_behavior::{
+    DesktopBehaviorState, should_hide_on_close, should_hide_on_minimize, should_start_hidden,
+};
+#[cfg(not(mobile))]
+use operon_rs::config::schema::AppBehaviorConfig;
+#[cfg(not(mobile))]
 use serde_json::{Value, json};
 #[cfg(not(mobile))]
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 #[cfg(not(mobile))]
 static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(1);
@@ -258,6 +266,32 @@ fn rpc_err(id: Value, code: i32, message: impl Into<String>) -> String {
     .to_string()
 }
 
+/// Creates a new frameless Desktop window with the given `label` and applies DWM styling.
+#[cfg(not(mobile))]
+pub(crate) fn create_desktop_window_with_label(
+    app: &AppHandle,
+    label: &str,
+) -> Result<WebviewWindow, String> {
+    let win = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Operon")
+        .inner_size(980.0, 720.0)
+        .min_inner_size(420.0, 520.0)
+        .decorations(false)
+        .shadow(false)
+        .build()
+        .map_err(|err| err.to_string())?;
+    apply_window_dwm_styling(&win);
+    Ok(win)
+}
+
+/// Creates a new secondary Desktop window (`main-<seq>`) for `window.new` and tray actions.
+#[cfg(not(mobile))]
+pub(crate) fn create_desktop_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    let seq = WINDOW_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let label = format!("main-{seq}");
+    create_desktop_window_with_label(app, &label)
+}
+
 /// Handles Desktop-only window chrome and OS shell JSON-RPC requests locally.
 /// Returns `None` for all engine/domain RPC methods so they pass straight to `DaemonBridge`.
 #[cfg(not(mobile))]
@@ -271,10 +305,20 @@ fn try_handle_desktop_shell_rpc(
     let id = parsed.get("id").cloned().unwrap_or(Value::Null);
 
     match method {
-        "window.minimize" => Some(match window.minimize() {
-            Ok(()) => rpc_ok(id, json!({ "ok": true })),
-            Err(err) => rpc_err(id, -32603, err.to_string()),
-        }),
+        "window.minimize" => {
+            let hide_to_tray = app
+                .try_state::<DesktopBehaviorState>()
+                .is_some_and(|state| should_hide_on_minimize(&state.current()));
+            let res = if hide_to_tray {
+                window.hide()
+            } else {
+                window.minimize()
+            };
+            Some(match res {
+                Ok(()) => rpc_ok(id, json!({ "ok": true })),
+                Err(err) => rpc_err(id, -32603, err.to_string()),
+            })
+        }
 
         "window.toggle_maximize" => {
             let currently_max = window.is_maximized().unwrap_or(false);
@@ -294,34 +338,30 @@ fn try_handle_desktop_shell_rpc(
             Some(rpc_ok(id, json!({ "maximized": maximized })))
         }
 
-        "window.close" => Some(match window.close() {
-            Ok(()) => rpc_ok(id, json!({ "ok": true })),
-            Err(err) => rpc_err(id, -32603, err.to_string()),
-        }),
+        "window.close" => {
+            let hide_to_tray = app
+                .try_state::<DesktopBehaviorState>()
+                .is_some_and(|state| should_hide_on_close(&state.current(), window.label()));
+            let res = if hide_to_tray {
+                window.hide()
+            } else {
+                window.close()
+            };
+            Some(match res {
+                Ok(()) => rpc_ok(id, json!({ "ok": true })),
+                Err(err) => rpc_err(id, -32603, err.to_string()),
+            })
+        }
 
         "window.start_dragging" => Some(match window.start_dragging() {
             Ok(()) => rpc_ok(id, json!({ "ok": true })),
             Err(err) => rpc_err(id, -32603, err.to_string()),
         }),
 
-        "window.new" => {
-            let seq = WINDOW_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let label = format!("main-{seq}");
-            let created = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-                .title("Operon")
-                .inner_size(980.0, 720.0)
-                .min_inner_size(420.0, 520.0)
-                .decorations(false)
-                .shadow(false)
-                .build();
-            Some(match created {
-                Ok(win) => {
-                    apply_window_dwm_styling(&win);
-                    rpc_ok(id, json!({ "ok": true }))
-                }
-                Err(err) => rpc_err(id, -32603, err.to_string()),
-            })
-        }
+        "window.new" => Some(match create_desktop_window(app) {
+            Ok(_) => rpc_ok(id, json!({ "ok": true })),
+            Err(err) => rpc_err(id, -32603, err),
+        }),
 
         "window.exit" => {
             app.exit(0);
@@ -546,7 +586,29 @@ async fn rpc_call(
     if let Some(reply) = try_handle_desktop_shell_rpc(&window, &app, &payload) {
         return Ok(reply);
     }
-    bridge.call(&payload).await
+
+    let is_save_app = serde_json::from_str::<Value>(&payload)
+        .ok()
+        .and_then(|v| v.get("method").and_then(Value::as_str).map(str::to_string))
+        .as_deref()
+        == Some("settings.save_app");
+
+    let reply = bridge.call(&payload).await?;
+
+    // Apply updated Desktop System & Window Behavior immediately after `settings.save_app`.
+    if is_save_app
+        && let Ok(parsed_reply) = serde_json::from_str::<Value>(&reply)
+        && let Some(behavior_val) = parsed_reply
+            .get("result")
+            .and_then(|r| r.get("app"))
+            .and_then(|a| a.get("behavior"))
+        && let Ok(updated_behavior) = serde_json::from_value::<AppBehaviorConfig>(behavior_val.clone())
+        && let Some(state) = app.try_state::<DesktopBehaviorState>()
+    {
+        state.apply_config(&app, updated_behavior);
+    }
+
+    Ok(reply)
 }
 
 /// Forces sharp rectangular corners and removes the Windows 11 outline border on Desktop.
@@ -659,15 +721,45 @@ pub fn run() {
     });
 
     #[cfg(not(mobile))]
-    let builder = builder.manage(DaemonBridge::new()).setup(|app| {
-        let bridge = app.state::<DaemonBridge>();
-        bridge.set_app_handle(app.handle().clone());
+    let builder = builder
+        .manage(DaemonBridge::new())
+        .setup(|app| {
+            let bridge = app.state::<DaemonBridge>();
+            bridge.set_app_handle(app.handle().clone());
 
-        if let Some(main_window) = app.get_webview_window("main") {
-            apply_window_dwm_styling(&main_window);
-        }
-        Ok(())
-    });
+            let initial_behavior = DesktopBehaviorState::load_from_disk();
+            let behavior_state = DesktopBehaviorState::new(initial_behavior.clone());
+            behavior_state.apply_config(app.handle(), initial_behavior.clone());
+            app.manage(behavior_state);
+
+            if let Some(main_window) = app.get_webview_window("main") {
+                apply_window_dwm_styling(&main_window);
+                if !should_start_hidden(&initial_behavior) {
+                    let _ = main_window.show();
+                    let _ = main_window.set_focus();
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                if let Some(state) = window.app_handle().try_state::<DesktopBehaviorState>()
+                    && should_hide_on_close(&state.current(), window.label())
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            WindowEvent::Resized(_) => {
+                if let Some(state) = window.app_handle().try_state::<DesktopBehaviorState>()
+                    && should_hide_on_minimize(&state.current())
+                    && window.is_minimized().unwrap_or(false)
+                {
+                    let _ = window.hide();
+                }
+            }
+            _ => {}
+        });
 
     builder
         .invoke_handler(tauri::generate_handler![rpc_call])
