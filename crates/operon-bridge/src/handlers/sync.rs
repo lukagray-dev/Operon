@@ -23,11 +23,7 @@ struct AuthSignInParams {
 }
 
 /// Dispatches `auth.*` and `sync.*` JSON-RPC methods against `operon-rs`.
-pub async fn handle(
-    state: &BridgeState,
-    method: &str,
-    params: Value,
-) -> Result<Value, RpcError> {
+pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
     match method {
         "auth.status" => {
             let status = state

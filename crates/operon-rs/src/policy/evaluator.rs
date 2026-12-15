@@ -340,17 +340,41 @@ mod tests {
 
         // ask_question stays allowed even when tools_enabled == false
         assert!(matches!(
-            evaluate_tool_call(&env.1, &perms, None, false, false, "ask_question", &json!({})),
+            evaluate_tool_call(
+                &env.1,
+                &perms,
+                None,
+                false,
+                false,
+                "ask_question",
+                &json!({})
+            ),
             PolicyEvaluation::Allow { .. }
         ));
 
         // todo_* and normal tools deny when tools_enabled == false
         assert!(matches!(
-            evaluate_tool_call(&env.1, &perms, None, false, false, "todo_create", &json!({})),
+            evaluate_tool_call(
+                &env.1,
+                &perms,
+                None,
+                false,
+                false,
+                "todo_create",
+                &json!({})
+            ),
             PolicyEvaluation::Deny { .. }
         ));
         assert!(matches!(
-            evaluate_tool_call(&env.1, &perms, None, false, false, "read_files", &json!({"paths": ["a.txt"]})),
+            evaluate_tool_call(
+                &env.1,
+                &perms,
+                None,
+                false,
+                false,
+                "read_files",
+                &json!({"paths": ["a.txt"]})
+            ),
             PolicyEvaluation::Deny { .. }
         ));
     }
@@ -361,7 +385,15 @@ mod tests {
         let perms = PermissionsConfig::default();
 
         assert!(matches!(
-            evaluate_tool_call(&env.1, &perms, None, false, false, "create_plan", &json!({})),
+            evaluate_tool_call(
+                &env.1,
+                &perms,
+                None,
+                false,
+                false,
+                "create_plan",
+                &json!({})
+            ),
             PolicyEvaluation::Deny { .. }
         ));
         assert!(matches!(
@@ -369,7 +401,15 @@ mod tests {
             PolicyEvaluation::Allow { .. }
         ));
         assert!(matches!(
-            evaluate_tool_call(&env.1, &perms, None, false, false, "browser_tabs", &json!({})),
+            evaluate_tool_call(
+                &env.1,
+                &perms,
+                None,
+                false,
+                false,
+                "browser_tabs",
+                &json!({})
+            ),
             PolicyEvaluation::Deny { .. }
         ));
     }

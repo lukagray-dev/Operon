@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use crate::tools::browser::{
-    BrowserErrorKind, BrowserHost, BrowserHostError, BrowserNavigateAction,
-    validate_http_https_url,
+    BrowserErrorKind, BrowserHost, BrowserHostError, BrowserNavigateAction, validate_http_https_url,
 };
 
 use super::args::BrowserNavigateArgs;

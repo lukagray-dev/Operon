@@ -9,6 +9,8 @@
  * - Expandable specialized tool cards in-place without destroying scroll or animations.
  */
 
+import { fileActivities, type FileActivity } from "./file-activity.js";
+import { appState } from "../../../../shared/state.js";
 import { ThinkingOrbRenderer } from "../thinking-orbs/orb-renderer.js";
 import {
   renderCommandCard,
@@ -167,12 +169,16 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
   }
 
   if (n === "browser_click") {
-    return typeof args.ref === "string" ? `Clicking [${args.ref.replace(/^\[|\]$/g, "")}]` : "Clicking element";
+    return typeof args.ref === "string"
+      ? `Clicking [${args.ref.replace(/^\[|\]$/g, "")}]`
+      : "Clicking element";
   }
 
   if (n === "browser_fill") {
     const count = Array.isArray(args.fields) ? args.fields.length : 0;
-    return count > 0 ? `Filling ${count} form field${count === 1 ? "" : "s"}` : "Filling form fields";
+    return count > 0
+      ? `Filling ${count} form field${count === 1 ? "" : "s"}`
+      : "Filling form fields";
   }
 
   if (n === "browser_scroll") {
@@ -259,6 +265,12 @@ function syncToolTitleElement(toolTitle: HTMLElement, item: WorkGroupToolItem): 
     item.tool_status,
     item.tool_title,
   );
+  if (item.file_outcomes?.length) {
+    // Requested hunks can fail, so only the persisted comparison shows authoritative totals.
+    pres.extraSuffix = null;
+    if (item.file_outcomes.some((f) => f.status !== "ok")) pres.diffStats = null;
+    if (item.tool_status === "failed") pres.verb = "Failed";
+  }
   const signature = JSON.stringify([
     pres.isFileTool,
     pres.verb,
@@ -329,6 +341,101 @@ function syncToolTitleElement(toolTitle: HTMLElement, item: WorkGroupToolItem): 
   }
 
   toolTitle.replaceChildren(...children);
+}
+
+// File rows expand independently, even when several share a single call ID.
+function renderFileRow(activity: FileActivity, idx: number, count: number): HTMLElement {
+  const { item, path, diagnostic, read } = activity;
+  const row = renderTimelineItemRow(item, idx, count, () => {});
+  const content = row.querySelector<HTMLElement>(".work-group-timeline-content")!;
+  const header = row.querySelector<HTMLButtonElement>("button")!;
+  const direct = item.tool_status === "completed";
+  header.title = path;
+  const details = document.createElement("details");
+  details.className = "file-activity-details";
+  const summary = document.createElement("summary");
+  summary.textContent = read ? "View original excerpt" : "View tool result";
+  details.append(summary);
+  details.addEventListener("toggle", () => {
+    if (details.open && !details.querySelector(".tool-detail-body")) {
+      const body = document.createElement("div");
+      body.className = "tool-detail-body";
+      body.append(
+        read && item.tool_status !== "failed"
+          ? renderFileReadCard(item)
+          : renderGenericToolCard(item),
+      );
+      details.append(body);
+    }
+  });
+  if (direct) {
+    header.removeAttribute("aria-expanded");
+    header.querySelector(".work-group-tool-chevron")?.remove();
+    header.setAttribute("aria-label", (read ? "Open file " : "Review changes in ") + path);
+    header.addEventListener("click", async () => {
+      try {
+        const { navigateFile } = await import("./file-navigation.js");
+        if (header.isConnected) await navigateFile(activity);
+      } catch (error) {
+        summary.textContent = String(error);
+        details.open = true;
+      }
+    });
+  } else {
+    header.addEventListener("click", () => {
+      details.open = !details.open;
+      header.setAttribute("aria-expanded", String(details.open));
+    });
+  }
+  if (diagnostic) {
+    const note = document.createElement("div");
+    note.className = "file-activity-diagnostic";
+    note.textContent = diagnostic;
+    content.append(note);
+  }
+  if (item.tool_status !== "running") content.append(details);
+  else header.disabled = true;
+  return row;
+}
+
+// A wrapper occupies one slot in the original timeline. Only replace its
+// children when the streamed arguments, progress or final result change.
+const fileRows = new WeakMap<HTMLElement, WorkGroupToolItem>();
+function syncTimelineSlot(
+  existing: HTMLElement | undefined,
+  item: WorkGroupItem,
+  idx: number,
+  count: number,
+  toggle: (idx: number) => void,
+) {
+  const previous = existing && fileRows.get(existing);
+  if (
+    item.kind === "tool" &&
+    previous &&
+    previous.call_id === item.call_id &&
+    previous.tool_args === item.tool_args &&
+    previous.tool_status === item.tool_status &&
+    previous.tool_result === item.tool_result &&
+    previous.file_outcomes === item.file_outcomes
+  )
+    return existing!;
+  if (item.kind === "tool" && ["desktop", "vscode"].includes(appState.getHostKind())) {
+    const files = fileActivities(item);
+    if (files.length) {
+      const slot = document.createElement("div");
+      slot.style.display = "contents";
+      files.forEach((file, i) =>
+        slot.append(renderFileRow(file, idx + i, count + files.length - 1)),
+      );
+      fileRows.set(slot, { ...item });
+      return slot;
+    }
+  }
+  if (existing && existing.dataset.itemKind === item.kind) {
+    updateTimelineItemRow(existing, item, idx, count);
+    return existing;
+  }
+  return renderTimelineItemRow(item, idx, count, toggle);
 }
 
 function renderTimelineItemRow(
@@ -534,7 +641,7 @@ export function syncWorkGroupElement(
     const timeline = document.createElement("div");
     timeline.className = "work-group-timeline";
     data.items.forEach((item, idx) => {
-      timeline.appendChild(renderTimelineItemRow(item, idx, data.items.length, onToggleItem));
+      timeline.appendChild(syncTimelineSlot(undefined, item, idx, data.items.length, onToggleItem));
     });
     container.appendChild(timeline);
 
@@ -582,18 +689,12 @@ export function syncWorkGroupElement(
 
   data.items.forEach((item, idx) => {
     const existingRow = existingRows[idx];
-    if (existingRow && existingRow.getAttribute("data-item-kind") === item.kind) {
-      updateTimelineItemRow(existingRow, item, idx, totalCount);
-    } else if (existingRow) {
-      existingRow.replaceWith(renderTimelineItemRow(item, idx, totalCount, onToggleItem));
-    } else {
-      timeline!.appendChild(renderTimelineItemRow(item, idx, totalCount, onToggleItem));
-    }
+    const next = syncTimelineSlot(existingRow, item, idx, totalCount, onToggleItem);
+    if (!existingRow) timeline!.append(next);
+    else if (next !== existingRow) existingRow.replaceWith(next);
   });
-
-  timeline.querySelectorAll<HTMLElement>(".work-group-timeline-row").forEach((row, rIdx) => {
-    updateSpineLine(row, rIdx, totalCount);
-  });
+  const rows = timeline.querySelectorAll<HTMLElement>(".work-group-timeline-row");
+  rows.forEach((row, i) => updateSpineLine(row, i, rows.length));
 
   return { element: existingContainer, orbRenderer };
 }

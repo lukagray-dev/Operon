@@ -14,10 +14,7 @@ pub fn cap_command_output(raw: &str) -> String {
     }
     let half = MAX_COMMAND_OUTPUT_CHARS / 2;
     let head: String = raw.chars().take(half).collect();
-    let tail: String = raw
-        .chars()
-        .skip(total_chars.saturating_sub(half))
-        .collect();
+    let tail: String = raw.chars().skip(total_chars.saturating_sub(half)).collect();
     format!("{head}\n[... output truncated at {MAX_COMMAND_OUTPUT_CHARS} characters ...]\n{tail}")
 }
 

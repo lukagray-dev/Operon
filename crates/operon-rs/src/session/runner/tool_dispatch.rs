@@ -11,9 +11,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::config::schema::{PermissionPolicyDecision, SessionMode};
-use crate::context::types::{
-    ContentBlock, PermissionRecord, ReasoningEffort, SessionBundle,
-};
+use crate::context::types::{ContentBlock, PermissionRecord, ReasoningEffort, SessionBundle};
 use crate::events::{SessionCommand, SessionEvent};
 use crate::policy::{
     PolicyEvaluation, evaluate_step_3_and_4, evaluate_tool_call, format_policy_denied,
@@ -75,13 +73,42 @@ pub struct ToolBatchCompleted {
     pub media_refs: Vec<ContentBlock>,
 }
 
+impl ToolBatchCompleted {
+    /// Live checkpoints and final history share one shape. Include only operations
+    /// that finished so cancellation cannot invent successes for pending calls.
+    pub fn append_to(self, bundle: &mut SessionBundle) {
+        if self.tool_results.is_empty() && self.media_refs.is_empty() {
+            return;
+        }
+        let mut content = self.tool_results;
+        content.extend(self.media_refs);
+        let timestamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        bundle.updated_at = timestamp.clone();
+        bundle.messages.push(crate::context::types::SessionMessage {
+            id: format!("msg_{}", ulid::Ulid::new()),
+            role: crate::context::types::MessageRole::Tool,
+            kind: crate::context::types::MessageKind::ToolResult,
+            timestamp,
+            provider: None,
+            model: None,
+            feedback: None,
+            feedback_updated_at: None,
+            usage: None,
+            work_spans: None,
+            cited_source_indices: None,
+            compaction: None,
+            content,
+        });
+    }
+}
+
 /// Result of executing all `ToolUse` blocks for one assistant turn.
 #[derive(Debug, Clone)]
 pub enum ToolBatchOutcome {
     /// All tool calls completed (including any interactive pauses) with results ready.
     Completed(ToolBatchCompleted),
     /// User cancelled the session turn during or between tool executions.
-    Cancelled,
+    Cancelled(ToolBatchCompleted),
 }
 
 /// Executes `tool_uses` sequentially, running the 5-step `PermissionEvaluator` gate in
@@ -105,7 +132,10 @@ where
 
     for (call_id, name, input) in tool_uses {
         if poll_cancelled(cmd_rx) {
-            return ToolBatchOutcome::Cancelled;
+            return ToolBatchOutcome::Cancelled(ToolBatchCompleted {
+                tool_results: results,
+                media_refs,
+            });
         }
 
         if let Some(banner) = check_malformed_tool_args(name, input) {
@@ -117,6 +147,7 @@ where
                         is_error: true,
                         content: banner.clone(),
                         duration_ms: Some(0),
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                     })
                     .await;
@@ -127,6 +158,7 @@ where
                 content: banner,
                 is_error: true,
                 duration_ms: Some(0),
+                file_outcomes: Vec::new(),
                 assigned_source_indices: None,
             });
             continue;
@@ -142,6 +174,7 @@ where
                         content: banner,
                         is_error: true,
                         duration_ms: Some(started.elapsed().as_millis() as u64),
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                     });
                 }
@@ -157,7 +190,12 @@ where
                         .await;
 
                     match wait_for_ask_response(cmd_rx, call_id).await {
-                        AskWaitOutcome::Cancelled => return ToolBatchOutcome::Cancelled,
+                        AskWaitOutcome::Cancelled => {
+                            return ToolBatchOutcome::Cancelled(ToolBatchCompleted {
+                                tool_results: results,
+                                media_refs,
+                            });
+                        }
                         AskWaitOutcome::Answered(answer) => {
                             let content =
                                 ask_question::executor::format_resumed_answer(&args, &answer);
@@ -167,6 +205,7 @@ where
                                 content,
                                 is_error: false,
                                 duration_ms: Some(started.elapsed().as_millis() as u64),
+                                file_outcomes: Vec::new(),
                                 assigned_source_indices: None,
                             });
                         }
@@ -188,6 +227,7 @@ where
                 content: banner,
                 is_error: true,
                 duration_ms: Some(0),
+                file_outcomes: Vec::new(),
                 assigned_source_indices: None,
             });
             continue;
@@ -208,7 +248,12 @@ where
             )
             .await
             {
-                PermissionGateOutcome::Cancelled => return ToolBatchOutcome::Cancelled,
+                PermissionGateOutcome::Cancelled => {
+                    return ToolBatchOutcome::Cancelled(ToolBatchCompleted {
+                        tool_results: results,
+                        media_refs,
+                    });
+                }
                 PermissionGateOutcome::Proceed(rec) => {
                     permission_record = Some(rec);
                 }
@@ -222,6 +267,7 @@ where
                                 is_error: true,
                                 content: banner.clone(),
                                 duration_ms: Some(0),
+                                file_outcomes: Vec::new(),
                                 assigned_source_indices: None,
                             })
                             .await;
@@ -232,6 +278,7 @@ where
                         content: banner,
                         is_error: true,
                         duration_ms: Some(0),
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                     });
                     continue;
@@ -274,8 +321,21 @@ where
                     }))
                     .await;
                     match run_res {
-                        SubagentRunOutcome::Cancelled { .. } => {
-                            return ToolBatchOutcome::Cancelled;
+                        SubagentRunOutcome::Cancelled {
+                            subagent_session_id,
+                        } => {
+                            // The child may have finished writes before cancellation.
+                            update_tool_use_metadata(
+                                bundle,
+                                asst_msg_idx,
+                                call_id,
+                                permission_record,
+                                Some(subagent_session_id),
+                            );
+                            return ToolBatchOutcome::Cancelled(ToolBatchCompleted {
+                                tool_results: results,
+                                media_refs,
+                            });
                         }
                         SubagentRunOutcome::Finished {
                             subagent_session_id,
@@ -304,6 +364,7 @@ where
                         is_error: sub_outcome.1,
                         content: sub_outcome.0.clone(),
                         duration_ms: Some(duration_ms),
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: sub_outcome.2.clone(),
                     })
                     .await;
@@ -314,6 +375,7 @@ where
                 content: sub_outcome.0,
                 is_error: sub_outcome.1,
                 duration_ms: Some(duration_ms),
+                file_outcomes: Vec::new(),
                 assigned_source_indices: sub_outcome.2,
             });
             continue;
@@ -323,34 +385,49 @@ where
             update_tool_use_metadata(bundle, asst_msg_idx, call_id, permission_record, None);
         }
 
-        let outcome =
-            execute_single_non_interactive(dispatcher, bundle, &ctx, name, input).await;
+        let outcome = execute_single_non_interactive(dispatcher, bundle, &ctx, name, input).await;
 
         if !outcome.media_refs.is_empty() {
             media_refs.extend(outcome.media_refs);
         }
 
-        if emit_parent_tool_events {
-            let _ = event_tx
-                .send(SessionEvent::ToolCallResult {
-                    call_id: call_id.clone(),
-                    name: name.clone(),
-                    is_error: outcome.is_error,
-                    content: outcome.content.clone(),
-                    duration_ms: Some(outcome.duration_ms),
-                    assigned_source_indices: outcome.assigned_source_indices.clone(),
-                })
-                .await;
-        }
+        let event = emit_parent_tool_events.then(|| SessionEvent::ToolCallResult {
+            call_id: call_id.clone(),
+            name: name.clone(),
+            is_error: outcome.is_error,
+            content: outcome.content.clone(),
+            duration_ms: Some(outcome.duration_ms),
+            file_outcomes: outcome.file_outcomes.clone(),
+            assigned_source_indices: outcome.assigned_source_indices.clone(),
+        });
 
+        let checkpoint = emit_parent_tool_events && !outcome.file_outcomes.is_empty();
         results.push(ContentBlock::ToolResult {
             tool_use_id: call_id.clone(),
             name: name.clone(),
             content: outcome.content,
             is_error: outcome.is_error,
             duration_ms: Some(outcome.duration_ms),
+            file_outcomes: outcome.file_outcomes,
             assigned_source_indices: outcome.assigned_source_indices,
         });
+        if checkpoint {
+            // A click can arrive while a later call awaits approval. Persist the
+            // completed prefix before publishing the event. The normal batch save
+            // replaces this transient message, so history never contains duplicates.
+            ToolBatchCompleted {
+                tool_results: results.clone(),
+                media_refs: media_refs.clone(),
+            }
+            .append_to(bundle);
+            if let Err(error) = ctx.store.save_bundle_and_sync_index(bundle).await {
+                tracing::warn!(%error,"Unable to checkpoint file activity before the batch completes");
+            }
+            bundle.messages.pop();
+        }
+        if let Some(event) = event {
+            let _ = event_tx.send(event).await;
+        }
     }
 
     ToolBatchOutcome::Completed(ToolBatchCompleted {
@@ -361,7 +438,10 @@ where
 
 enum PermissionGateOutcome {
     Proceed(PermissionRecord),
-    Denied { rec: PermissionRecord, banner: String },
+    Denied {
+        rec: PermissionRecord,
+        banner: String,
+    },
     Cancelled,
 }
 
@@ -456,25 +536,24 @@ where
                         banner: format_user_declined(&tool, Some(&path)),
                     };
                 }
-                ApprovalWaitOutcome::AllowOnce => {
-                    evaluate_step_3_and_4(&perms, &tool, Some(path))
-                }
+                ApprovalWaitOutcome::AllowOnce => evaluate_step_3_and_4(&perms, &tool, Some(path)),
                 ApprovalWaitOutcome::AllowAndAdd => {
-                    let updated_perms = match persist_allowed_root(ctx.store.config(), &suggested_root).await {
-                        Ok(next) => next,
-                        Err(err) => {
-                            return PermissionGateOutcome::Denied {
-                                rec: PermissionRecord {
-                                    decision: PermissionPolicyDecision::Deny,
-                                    scope: Some("allowlist_save_failed".to_string()),
-                                },
-                                banner: format_policy_denied(
-                                    &tool,
-                                    &format!("Failed to persist allowed directory: {err}"),
-                                ),
-                            };
-                        }
-                    };
+                    let updated_perms =
+                        match persist_allowed_root(ctx.store.config(), &suggested_root).await {
+                            Ok(next) => next,
+                            Err(err) => {
+                                return PermissionGateOutcome::Denied {
+                                    rec: PermissionRecord {
+                                        decision: PermissionPolicyDecision::Deny,
+                                        scope: Some("allowlist_save_failed".to_string()),
+                                    },
+                                    banner: format_policy_denied(
+                                        &tool,
+                                        &format!("Failed to persist allowed directory: {err}"),
+                                    ),
+                                };
+                            }
+                        };
                     evaluate_step_3_and_4(&updated_perms, &tool, Some(path))
                 }
                 ApprovalWaitOutcome::Approved => {
@@ -538,7 +617,9 @@ where
                 }
             }
         }
-        PolicyEvaluation::OutOfBounds { .. } => unreachable!("OutOfBounds already handled in Step 2"),
+        PolicyEvaluation::OutOfBounds { .. } => {
+            unreachable!("OutOfBounds already handled in Step 2")
+        }
     }
 }
 
@@ -596,6 +677,7 @@ async fn execute_single_non_interactive(
                             ),
                             is_error: true,
                             duration_ms: started.elapsed().as_millis() as u64,
+                            file_outcomes: Vec::new(),
                             assigned_source_indices: None,
                             media_refs: Vec::new(),
                         };
@@ -618,6 +700,7 @@ async fn execute_single_non_interactive(
                             content,
                             is_error: false,
                             duration_ms: started.elapsed().as_millis() as u64,
+                            file_outcomes: Vec::new(),
                             assigned_source_indices: (!assigned_indices.is_empty())
                                 .then_some(assigned_indices),
                             media_refs: Vec::new(),
@@ -627,6 +710,7 @@ async fn execute_single_non_interactive(
                         content: err.to_banner(),
                         is_error: true,
                         duration_ms: started.elapsed().as_millis() as u64,
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                         media_refs: Vec::new(),
                     },
@@ -647,6 +731,7 @@ async fn execute_single_non_interactive(
                             ),
                             is_error: true,
                             duration_ms: started.elapsed().as_millis() as u64,
+                            file_outcomes: Vec::new(),
                             assigned_source_indices: None,
                             media_refs: Vec::new(),
                         };
@@ -667,6 +752,7 @@ async fn execute_single_non_interactive(
                             content,
                             is_error: false,
                             duration_ms: started.elapsed().as_millis() as u64,
+                            file_outcomes: Vec::new(),
                             assigned_source_indices: Some(vec![idx]),
                             media_refs: Vec::new(),
                         }
@@ -675,6 +761,7 @@ async fn execute_single_non_interactive(
                         content: err.to_banner(),
                         is_error: true,
                         duration_ms: started.elapsed().as_millis() as u64,
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                         media_refs: Vec::new(),
                     },

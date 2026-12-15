@@ -215,6 +215,7 @@ mod tests {
                     content: "ok".into(),
                     is_error: false,
                     duration_ms: Some(1),
+                    file_outcomes: Vec::new(),
                     assigned_source_indices: None,
                 }],
             },

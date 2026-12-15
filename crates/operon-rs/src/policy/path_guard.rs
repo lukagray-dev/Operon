@@ -257,8 +257,11 @@ pub fn strip_read_range_suffix(raw: &str) -> &str {
     }
     if let Some(pos) = trimmed.rfind(':') {
         // Never treat a Windows drive prefix like `C:\foo` as a line range.
-        let is_windows_drive =
-            pos == 1 && trimmed.as_bytes().first().is_some_and(u8::is_ascii_alphabetic);
+        let is_windows_drive = pos == 1
+            && trimmed
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphabetic);
         if !is_windows_drive && pos > 0 && is_valid_range_spec(&trimmed[pos + 1..]) {
             return &trimmed[..pos];
         }
@@ -270,7 +273,10 @@ fn is_valid_range_spec(spec: &str) -> bool {
     let Some((left, right)) = spec.split_once('-') else {
         return false;
     };
-    let left_clean = left.strip_prefix('L').or_else(|| left.strip_prefix('l')).unwrap_or(left);
+    let left_clean = left
+        .strip_prefix('L')
+        .or_else(|| left.strip_prefix('l'))
+        .unwrap_or(left);
     if left_clean.is_empty() || !left_clean.bytes().all(|b| b.is_ascii_digit()) {
         return false;
     }
@@ -404,28 +410,20 @@ mod tests {
         assert_eq!(status_ws, PathBoundaryStatus::Allowed);
 
         // 2. Traversal escaping workspace into ~/.operon/memory/ is MemoryIsolated.
-        let mem_escape = resolve_fs_target_path(
-            &paths,
-            Some("~/.operon/workspace"),
-            "../memory/SOUL.md",
-        )
-        .expect("resolve memory escape");
-        let status_mem =
-            check_fs_path_boundary(&paths, &mem_escape, &allowed_list, false).unwrap();
+        let mem_escape =
+            resolve_fs_target_path(&paths, Some("~/.operon/workspace"), "../memory/SOUL.md")
+                .expect("resolve memory escape");
+        let status_mem = check_fs_path_boundary(&paths, &mem_escape, &allowed_list, false).unwrap();
         assert!(matches!(
             status_mem,
             PathBoundaryStatus::MemoryIsolated { .. }
         ));
 
         // 3. External folder triggers OutOfBounds with suggested root.
-        let ext_file = resolve_fs_target_path(
-            &paths,
-            Some(&outside.to_string_lossy()),
-            "README.md",
-        )
-        .expect("resolve external");
-        let status_ext =
-            check_fs_path_boundary(&paths, &ext_file, &allowed_list, false).unwrap();
+        let ext_file =
+            resolve_fs_target_path(&paths, Some(&outside.to_string_lossy()), "README.md")
+                .expect("resolve external");
+        let status_ext = check_fs_path_boundary(&paths, &ext_file, &allowed_list, false).unwrap();
         match status_ext {
             PathBoundaryStatus::OutOfBounds { suggested_root, .. } => {
                 assert_eq!(
@@ -442,7 +440,10 @@ mod tests {
         assert_eq!(strip_read_range_suffix("src/lib.rs#1-25"), "src/lib.rs");
         assert_eq!(strip_read_range_suffix("src/lib.rs#L10-EOF"), "src/lib.rs");
         assert_eq!(strip_read_range_suffix("notes#1.md"), "notes#1.md");
-        assert_eq!(strip_read_range_suffix(r"C:\Operon\a.txt"), r"C:\Operon\a.txt");
+        assert_eq!(
+            strip_read_range_suffix(r"C:\Operon\a.txt"),
+            r"C:\Operon\a.txt"
+        );
         assert_eq!(
             strip_read_range_suffix(r"C:\Operon\a.txt:5-10"),
             r"C:\Operon\a.txt"

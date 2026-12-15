@@ -21,6 +21,9 @@ import type {
   ReviewScope,
 } from "./types.js";
 
+import { appState } from "../../../shared/state.js";
+import { localPath } from "../../../main-content/messages/asistant/work-group/file-activity.js";
+import { listChanges, fetchDiff, type ChangeEntry, type DiffReply } from "./ipc.js";
 type ReviewListener = () => void;
 
 interface FileEditAccum {
@@ -244,7 +247,152 @@ export function extractReviewChangesFromMessages(
   return results.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+const badges: Record<string, ReviewFileBadge> = {
+  modified: "M",
+  added: "A",
+  deleted: "D",
+  renamed: "R",
+  untracked: "U",
+  conflicted: "C",
+};
+function fileMetadata(entry: ChangeEntry, agent: boolean): ReviewFileChange {
+  const path = localPath(entry.resolved_path ?? entry.path, appState.getActiveWorkspaceDir());
+  return {
+    path,
+    ...splitFileAndDirectory(path),
+    sourcePath: entry.resolved_path ?? entry.path,
+    status: entry.status,
+    badge: badges[entry.status ?? ""] ?? "M",
+    language: detectLanguageFromPath(path),
+    insertions: 0,
+    deletions: 0,
+    lines: [],
+    editedByAgent: agent,
+  };
+}
+
+/** Restart the line gutters for each independent version pair. */
+export function renderableDiff(reply: DiffReply) {
+  const lines: ReviewDiffLine[] = [];
+  const headings = new Map<number, string>();
+  let insertions = 0,
+    deletions = 0;
+  for (const section of reply.sections) {
+    if (section.before === section.after) continue;
+    if (
+      lines.length +
+        (section.before.match(/\n/g)?.length ?? 0) +
+        (section.after.match(/\n/g)?.length ?? 0) >
+      50000
+    )
+      throw new Error("This comparison exceeds the preview limit.");
+    const diff = buildFullFileDiffLines(section.before, section.after);
+    headings.set(lines.length, section.title);
+    lines.push(...diff.lines);
+    insertions += diff.insertions;
+    deletions += diff.deletions;
+  }
+  return {
+    lines,
+    headings,
+    insertions,
+    deletions,
+    notice: reply.notice ?? (!lines.length ? "No net text changes." : undefined),
+  };
+}
+
 class ReviewStateManager {
+  private liveFiles?: ReviewFileChange[];
+  private generation = 0;
+  private requested?: ChangeEntry;
+  private viewerMessage?: string;
+  private displayed?: ReviewFileChange;
+  private selectionVersion = 0;
+  private pendingKey?: string;
+
+  public openAgentFile(path: string, resolved_path?: string) {
+    this.scope = "agent_edits";
+    this.searchQuery = "";
+    this.selectedFilePath = path;
+    this.requested = { path, resolved_path };
+    this.collapsedDirs.clear();
+    this.refresh();
+  }
+
+  /** Generation checks protect both scope switches and session resets. */
+  public refresh(force = false) {
+    if (appState.getHostKind() !== "desktop") return;
+    const session = appState.getActiveSessionId();
+    const agent = this.scope === "agent_edits";
+    const key = JSON.stringify([session, agent, this.requested]);
+    if (!force && this.pendingKey === key) return;
+    this.pendingKey = key;
+    const generation = ++this.generation;
+    this.displayed = undefined;
+    this.liveFiles = [];
+    this.viewerMessage = session ? "Loading changes..." : "Open a Work session to review changes.";
+    this.notify();
+    if (!session) return;
+    void listChanges(session, agent)
+      .then(({ files }) => {
+        if (generation !== this.generation) return;
+        this.liveFiles = files.map((entry) => fileMetadata(entry, agent));
+        // A legacy result may have no saved snapshots. Keep the requested path
+        // visible so opening its row can never select an unrelated file.
+        if (
+          agent &&
+          this.requested &&
+          !this.liveFiles.some((f) => f.path === this.requested?.path)
+        ) {
+          this.liveFiles.unshift(fileMetadata(this.requested, true));
+        }
+        this.viewerMessage = undefined;
+        this.pendingKey = undefined;
+        this.loadSelection();
+      })
+      .catch((error) => {
+        if (generation !== this.generation) return;
+        this.pendingKey = undefined;
+        this.viewerMessage = String(error);
+        this.notify();
+      });
+  }
+
+  private loadSelection() {
+    const session = appState.getActiveSessionId();
+    const file = this.buildDisplayModel([]).selectedFile;
+    if (!session || !file || !this.liveFiles || this.displayed === file) {
+      this.notify();
+      return;
+    }
+    this.displayed = file;
+    const version = ++this.selectionVersion;
+    const generation = this.generation;
+    file.notice = "Loading comparison...";
+    this.notify();
+    void fetchDiff(session, this.scope === "agent_edits", file.sourcePath ?? file.path)
+      .then((reply) => {
+        if (
+          generation !== this.generation ||
+          this.selectionVersion !== version ||
+          this.displayed !== file
+        )
+          return;
+        Object.assign(file, renderableDiff(reply));
+        this.notify();
+      })
+      .catch((error) => {
+        if (
+          generation !== this.generation ||
+          this.selectionVersion !== version ||
+          this.displayed !== file
+        )
+          return;
+        file.notice = String(error);
+        this.notify();
+      });
+  }
+
   private scope: ReviewScope = "uncommitted";
   private selectedFilePath: string | null = null;
   private sidebarOpen = true;
@@ -268,16 +416,20 @@ class ReviewStateManager {
       return;
     }
     this.scope = scope;
-    this.notify();
+    this.requested = undefined;
+    this.selectedFilePath = null;
+    if (this.liveFiles) this.refresh();
+    else this.notify();
   }
 
   public selectFile(filePath: string | null): void {
-    const clean = filePath ? normalizePath(filePath) : null;
+    const clean = filePath;
     if (this.selectedFilePath === clean) {
       return;
     }
     this.selectedFilePath = clean;
-    this.notify();
+    this.requested = undefined;
+    this.loadSelection();
   }
 
   public isSidebarOpen(): boolean {
@@ -308,7 +460,7 @@ class ReviewStateManager {
     if (!this.searchOpen) {
       this.searchQuery = "";
     }
-    this.notify();
+    this.loadSelection();
     return this.searchOpen;
   }
 
@@ -317,7 +469,7 @@ class ReviewStateManager {
       return;
     }
     this.searchQuery = query;
-    this.notify();
+    this.loadSelection();
   }
 
   public isDirCollapsed(dirPath: string): boolean {
@@ -407,6 +559,12 @@ class ReviewStateManager {
   }
 
   public reset(): void {
+    this.generation++;
+    this.liveFiles = undefined;
+    this.requested = undefined;
+    this.pendingKey = undefined;
+    this.viewerMessage = undefined;
+    this.displayed = undefined;
     this.scope = "uncommitted";
     this.selectedFilePath = null;
     this.sidebarOpen = true;
@@ -421,7 +579,7 @@ class ReviewStateManager {
   }
 
   public buildDisplayModel(items: readonly UiConversationItem[]): ReviewDisplayModel {
-    const allChanges = extractReviewChangesFromMessages(items);
+    const allChanges = this.liveFiles ?? extractReviewChangesFromMessages(items);
     const scopedFiles =
       this.scope === "agent_edits" ? allChanges.filter((f) => f.editedByAgent) : allChanges;
 
@@ -436,19 +594,20 @@ class ReviewStateManager {
     if (visibleFiles.length > 0) {
       selectedFile =
         (this.selectedFilePath
-          ? visibleFiles.find((f) => f.path.toLowerCase() === this.selectedFilePath!.toLowerCase())
+          ? visibleFiles.find((f) => f.path === this.selectedFilePath)
           : null) ?? visibleFiles[0];
     }
 
     let totalInsertions = 0;
     let totalDeletions = 0;
-    for (const file of scopedFiles) {
+    for (const file of this.liveFiles ? (selectedFile ? [selectedFile] : []) : scopedFiles) {
       totalInsertions += file.insertions;
       totalDeletions += file.deletions;
     }
 
     return {
       scope: this.scope,
+      viewerMessage: this.viewerMessage,
       files: visibleFiles,
       allScopeFilesCount: scopedFiles.length,
       selectedFile,

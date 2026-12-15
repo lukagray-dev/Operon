@@ -7,6 +7,7 @@
 //! - Delegates specialized bundle operations to `work`, `research`, `subagent`, `media`,
 //!   and `history` submodules.
 
+pub mod activity;
 pub mod history;
 pub mod media;
 pub mod research;
@@ -195,8 +196,10 @@ impl SessionStore {
                 SessionMode::Work => "New Conversation".to_string(),
             });
 
-        let (profile, permissions) =
-            tokio::try_join!(self.config.load_profile_raw(), self.config.load_permissions())?;
+        let (profile, permissions) = tokio::try_join!(
+            self.config.load_profile_raw(),
+            self.config.load_permissions()
+        )?;
 
         let (default_provider, default_model) = match req.mode {
             SessionMode::Research => (
@@ -317,7 +320,10 @@ impl SessionStore {
 
     /// Writes `bundle` atomically and synchronizes `title`, `workspace_dir`, `message_count`,
     /// `updated_at`, and `content_hash` in `~/.operon/index.json`.
-    pub async fn save_bundle_and_sync_index(&self, bundle: &SessionBundle) -> Result<SessionSummary> {
+    pub async fn save_bundle_and_sync_index(
+        &self,
+        bundle: &SessionBundle,
+    ) -> Result<SessionSummary> {
         let bytes = self.write_bundle_only(bundle).await?;
         let hash = compute_content_hash(&bytes);
         let msg_count = Self::count_visible_messages(&bundle.messages);
@@ -404,12 +410,8 @@ impl SessionStore {
         bundle.workspace_dir = normalized.clone();
         if let Some(snap) = &mut bundle.initial_snapshot {
             let perms = self.config.load_permissions().await?;
-            *snap = build_initial_snapshot(
-                self.paths(),
-                &perms,
-                bundle.mode,
-                normalized.as_deref(),
-            );
+            *snap =
+                build_initial_snapshot(self.paths(), &perms, bundle.mode, normalized.as_deref());
         }
         bundle.updated_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         self.save_bundle_and_sync_index(&bundle).await
@@ -431,9 +433,9 @@ impl SessionStore {
             })
             .await?;
 
-        let dir = self
-            .paths()
-            .session_dir(&removed.id, removed.mode, removed.connector_id.as_deref());
+        let dir =
+            self.paths()
+                .session_dir(&removed.id, removed.mode, removed.connector_id.as_deref());
         tokio::task::spawn_blocking(move || -> Result<()> {
             if dir.exists() {
                 fs::remove_dir_all(&dir).map_err(|e| OperonError::io(&dir, e))?;
@@ -554,7 +556,9 @@ mod tests {
                 work_spans: None,
                 cited_source_indices: None,
                 compaction: None,
-                content: vec![ContentBlock::Text { text: "> ts 1".into() }],
+                content: vec![ContentBlock::Text {
+                    text: "> ts 1".into(),
+                }],
             },
             SessionMessage {
                 id: "m_u1".into(),
@@ -569,7 +573,9 @@ mod tests {
                 work_spans: None,
                 cited_source_indices: None,
                 compaction: None,
-                content: vec![ContentBlock::Text { text: "First".into() }],
+                content: vec![ContentBlock::Text {
+                    text: "First".into(),
+                }],
             },
             SessionMessage {
                 id: "m_a1".into(),
@@ -587,7 +593,9 @@ mod tests {
                 work_spans: None,
                 cited_source_indices: None,
                 compaction: None,
-                content: vec![ContentBlock::Text { text: "Reply 1".into() }],
+                content: vec![ContentBlock::Text {
+                    text: "Reply 1".into(),
+                }],
             },
             SessionMessage {
                 id: "m_ts2".into(),
@@ -602,7 +610,9 @@ mod tests {
                 work_spans: None,
                 cited_source_indices: None,
                 compaction: None,
-                content: vec![ContentBlock::Text { text: "> ts 2".into() }],
+                content: vec![ContentBlock::Text {
+                    text: "> ts 2".into(),
+                }],
             },
             SessionMessage {
                 id: "m_u2".into(),
@@ -617,7 +627,12 @@ mod tests {
                 work_spans: None,
                 cited_source_indices: None,
                 compaction: None,
-                content: vec![ContentBlock::Text { text: "Second".into() }, media_ref],
+                content: vec![
+                    ContentBlock::Text {
+                        text: "Second".into(),
+                    },
+                    media_ref,
+                ],
             },
         ];
         let synced = env.store.save_bundle_and_sync_index(&bundle).await.unwrap();

@@ -15,7 +15,13 @@ use crate::providers::{ModelConfig, Provider};
 use super::args::parse_args;
 use super::executor::execute;
 
-struct TempWs(PathBuf, OperonPaths, PathBuf, PathBuf, Arc<PathLockRegistry>);
+struct TempWs(
+    PathBuf,
+    OperonPaths,
+    PathBuf,
+    PathBuf,
+    Arc<PathLockRegistry>,
+);
 impl TempWs {
     fn new(label: &str) -> Self {
         let root = std::env::temp_dir().join(format!("operon-vm-{label}-{}", Uuid::new_v4()));
@@ -61,7 +67,11 @@ async fn loads_supported_images_blocks_non_vision_and_redirects_text_files() {
     )
     .await;
     assert!(denied.is_error);
-    assert!(denied.content.contains("=== ERROR: Unsupported Capability (view_media) ==="));
+    assert!(
+        denied
+            .content
+            .contains("=== ERROR: Unsupported Capability (view_media) ===")
+    );
 
     // Vision model loads image into .media and emits MediaRef.
     let vision = ModelConfig {
@@ -94,6 +104,10 @@ async fn loads_supported_images_blocks_non_vision_and_redirects_text_files() {
     )
     .await;
     assert!(txt_res.is_error);
-    assert!(txt_res.content.contains("=== ERROR: Invalid Media Type (view_media) ==="));
+    assert!(
+        txt_res
+            .content
+            .contains("=== ERROR: Invalid Media Type (view_media) ===")
+    );
     assert!(txt_res.content.contains("read_files"));
 }

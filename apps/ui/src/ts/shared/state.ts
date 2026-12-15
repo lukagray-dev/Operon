@@ -276,6 +276,7 @@ export class AppStateManager {
     if (host === "vscode" || host === "chrome" || defaults.activeMode === "research") {
       patch.overviewOpen = false;
     }
+    if (host === "vscode") patch.rightSidebarTab = "side-chat";
     // When VS Code launches with a folder open and no active session yet, pre-bind the
     // draft composer to that project so direct prompts and top new-chat triggers target it.
     if (this.state.activeSessionId === null) {
@@ -348,6 +349,7 @@ export class AppStateManager {
   }
 
   public setRightSidebarTab(tab: RightSidebarTabId): void {
+    if (this.state.hostKind === "vscode" && tab !== "side-chat") return;
     this.update({ rightSidebarTab: tab });
   }
 
@@ -357,6 +359,7 @@ export class AppStateManager {
    * inline pre-wiring previews stay synchronized.
    */
   public openSummaryTarget(target: RightSidebarTabId): void {
+    if (this.state.hostKind === "vscode" && target !== "side-chat") return;
     this.update({
       rightSidebarOpen: true,
       rightSidebarTab: target,

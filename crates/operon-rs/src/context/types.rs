@@ -99,6 +99,9 @@ pub enum ContentBlock {
         /// Assigned `[n]` source indices in AI Research mode (`web_search` / `web_fetch`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assigned_source_indices: Option<Vec<u32>>,
+        /// UI-only per-file execution metadata.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        file_outcomes: Vec<crate::session::store::activity::FileOutcome>,
     },
     /// Reference to an uploaded binary attachment `<media_id>.media` in the session folder.
     MediaRef {
@@ -411,7 +414,10 @@ mod tests {
     #[test]
     fn content_blocks_and_session_bundle_roundtrip_matching_ts_contract() {
         let mut meta = BTreeMap::new();
-        meta.insert("anthropic_signature".into(), Value::String("sig_abc".into()));
+        meta.insert(
+            "anthropic_signature".into(),
+            Value::String("sig_abc".into()),
+        );
 
         let bundle = SessionBundle {
             version: SESSION_BUNDLE_SCHEMA_VERSION,

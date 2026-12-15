@@ -103,11 +103,7 @@ impl DaemonProcess {
     }
 
     /// Writes a compact JSON-RPC line to daemon stdin and awaits its correlated reply if `id` is present.
-    pub async fn send_line(
-        &self,
-        payload: &str,
-        id_key: Option<String>,
-    ) -> Result<String, String> {
+    pub async fn send_line(&self, payload: &str, id_key: Option<String>) -> Result<String, String> {
         let rx = if let Some(ref key) = id_key {
             let (tx, rx) = oneshot::channel();
             let mut guard = self

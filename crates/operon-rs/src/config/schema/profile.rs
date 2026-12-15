@@ -163,7 +163,12 @@ mod tests {
         let profile = ProfileConfig::default();
         assert_eq!(profile.version, 1);
         assert_eq!(profile.providers.len(), 13);
-        assert!(profile.providers.values().all(|p| !p.enabled && p.api_key.is_empty()));
+        assert!(
+            profile
+                .providers
+                .values()
+                .all(|p| !p.enabled && p.api_key.is_empty())
+        );
         assert_eq!(profile.defaults.research_provider, "");
         assert_eq!(profile.defaults.work_model, "");
         assert_eq!(
@@ -180,12 +185,18 @@ mod tests {
         stored.providers.get_mut("openai").expect("openai").enabled = true;
 
         let mut ui_payload = stored.redacted();
-        assert_eq!(ui_payload.providers["openai"].api_key.expose(), "sk-••••abcd");
+        assert_eq!(
+            ui_payload.providers["openai"].api_key.expose(),
+            "sk-••••abcd"
+        );
 
         // User changes autofill without touching the masked openai key, and enters a new gemini key.
         ui_payload.autofill.full_name = "Alex Mercer".into();
-        ui_payload.providers.get_mut("gemini").expect("gemini").api_key =
-            SecretString::new("AIzaSyBrandNewKey9999");
+        ui_payload
+            .providers
+            .get_mut("gemini")
+            .expect("gemini")
+            .api_key = SecretString::new("AIzaSyBrandNewKey9999");
 
         ui_payload.preserve_masked_secrets(&stored);
         assert_eq!(

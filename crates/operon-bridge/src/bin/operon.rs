@@ -90,11 +90,7 @@ fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
 }
 
 /// Runs async multiplexed newline-delimited JSON-RPC 2.0 over `reader` and `sink`.
-async fn run_stdio_loop<R>(
-    router: &RpcRouter,
-    reader: R,
-    sink: Arc<dyn RpcSink>,
-) -> io::Result<()>
+async fn run_stdio_loop<R>(router: &RpcRouter, reader: R, sink: Arc<dyn RpcSink>) -> io::Result<()>
 where
     R: AsyncBufRead + Unpin,
 {

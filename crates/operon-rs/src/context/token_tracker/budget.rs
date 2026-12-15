@@ -74,7 +74,13 @@ pub fn evaluate_budget(
         (baseline.saturating_add(delta), true)
     } else {
         (
-            count_prompt_tokens(provider, model_id, system_prompt, loaded_tools, active_slice),
+            count_prompt_tokens(
+                provider,
+                model_id,
+                system_prompt,
+                loaded_tools,
+                active_slice,
+            ),
             false,
         )
     };
@@ -131,11 +137,7 @@ mod tests {
                     output_tokens: 800,
                 }),
             ),
-            make_msg(
-                MessageRole::User,
-                &"expand ".repeat(300),
-                None,
-            ),
+            make_msg(MessageRole::User, &"expand ".repeat(300), None),
         ];
 
         let ctx = SessionContextState {

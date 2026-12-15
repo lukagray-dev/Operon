@@ -15,7 +15,8 @@ fn validates_web_fetch_args_and_bounds() {
     let ok = parse_args(&json!({ "url": "https://example.com" })).unwrap();
     assert_eq!(ok.max_chars, 15_000);
 
-    let bounded = parse_args(&json!({ "url": "https://example.com", "max_chars": 50_000 })).unwrap();
+    let bounded =
+        parse_args(&json!({ "url": "https://example.com", "max_chars": 50_000 })).unwrap();
     assert_eq!(bounded.max_chars, 50_000);
 
     assert!(parse_args(&json!({ "url": "" })).is_err());

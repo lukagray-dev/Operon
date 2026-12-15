@@ -29,11 +29,7 @@ struct ApprovalRespondParams {
 }
 
 /// Dispatches `ask.respond` and `approval.respond` against `BridgeState.active_sessions`.
-pub async fn handle(
-    state: &BridgeState,
-    method: &str,
-    params: Value,
-) -> Result<Value, RpcError> {
+pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
     match method {
         "ask.respond" => handle_ask_respond(state, params).await,
         "approval.respond" => handle_approval_respond(state, params).await,

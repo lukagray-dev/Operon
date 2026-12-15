@@ -127,7 +127,9 @@ pub fn build_initial_snapshot(
         time,
         os: std::env::consts::OS.to_string(),
         workspace_dir: match mode {
-            SessionMode::Work => workspace_dir.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            SessionMode::Work => workspace_dir
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             SessionMode::Research => None,
         },
         allowed_directories: permissions.allowed_directories.clone(),
@@ -171,7 +173,10 @@ pub async fn build_turn_browser_context(
         } else {
             tab.title.trim()
         };
-        lines.push(format!("> Active Browser Tab: [{}] {title} | {}", tab.id, tab.url));
+        lines.push(format!(
+            "> Active Browser Tab: [{}] {title} | {}",
+            tab.id, tab.url
+        ));
     } else if host == Some(HostKind::Chrome) {
         lines.push("> Active Browser Tab: (no active HTTP/HTTPS tab detected)".to_string());
     }
@@ -275,13 +280,21 @@ mod tests {
         );
         assert!(work_snap.soul_md_present);
         assert!(work_snap.agents_md_path.is_some());
-        assert!(work_snap.system_prompt.contains("=== PROJECT'S INSTRUCTIONS ==="));
+        assert!(
+            work_snap
+                .system_prompt
+                .contains("=== PROJECT'S INSTRUCTIONS ===")
+        );
         assert!(work_snap.system_prompt.contains("Always run cargo test."));
         assert!(work_snap.system_prompt.contains("> Workspace:"));
 
         let res_snap = build_initial_snapshot(&paths, &perms, SessionMode::Research, None);
         assert!(res_snap.workspace_dir.is_none());
-        assert!(!res_snap.system_prompt.contains("=== PROJECT'S INSTRUCTIONS ==="));
+        assert!(
+            !res_snap
+                .system_prompt
+                .contains("=== PROJECT'S INSTRUCTIONS ===")
+        );
         assert!(res_snap.system_prompt.contains("Operon AI Research"));
     }
 }

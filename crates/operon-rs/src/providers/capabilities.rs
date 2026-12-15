@@ -34,7 +34,11 @@ pub struct ProviderCapabilities {
 impl ProviderCapabilities {
     /// Resolves capabilities for a provider and optional resolved [`ModelSpec`].
     #[must_use]
-    pub fn for_provider(provider: Provider, spec: Option<&ModelSpec>, supports_reasoning: bool) -> Self {
+    pub fn for_provider(
+        provider: Provider,
+        spec: Option<&ModelSpec>,
+        supports_reasoning: bool,
+    ) -> Self {
         let auth_style = match provider.wire_family() {
             WireFamily::OpenAiCompatible => AuthStyle::Bearer,
             WireFamily::Anthropic => AuthStyle::XApiKey,

@@ -13,11 +13,7 @@ struct RemoteConnectParams {
 }
 
 /// Dispatches `remote.*` JSON-RPC methods through [`RemoteClientManager`].
-pub async fn handle(
-    state: &BridgeState,
-    method: &str,
-    params: Value,
-) -> Result<Value, RpcError> {
+pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
     match method {
         "remote.devices" => {
             let devices = state

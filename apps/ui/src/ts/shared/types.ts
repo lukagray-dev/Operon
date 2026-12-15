@@ -112,12 +112,7 @@ export interface ShellNotifyParams {
 }
 
 export type UpdateStatusKind =
-  | "idle"
-  | "checking"
-  | "up-to-date"
-  | "downloading"
-  | "ready"
-  | "error";
+  "idle" | "checking" | "up-to-date" | "downloading" | "ready" | "error";
 
 export interface UpdateStatusPayload {
   status: UpdateStatusKind;
@@ -195,6 +190,7 @@ export type ContentBlock =
       is_error: boolean;
       duration_ms?: number;
       assigned_source_indices?: number[];
+      file_outcomes?: FileOutcome[];
     }
   | {
       type: "media_ref";
@@ -422,6 +418,7 @@ export type SessionEventPayload =
       content: string;
       duration_ms?: number;
       assigned_source_indices?: number[];
+      file_outcomes?: FileOutcome[];
     }
   | { type: "TextDelta"; text: string }
   | {
@@ -767,4 +764,21 @@ export interface VoiceEventNotification {
   kind: "ready" | "interim" | "final" | "error" | "ended";
   text?: string;
   message?: string;
+}
+
+/** Inclusive line numbers and digest of exactly the lines returned by read_files. */
+export interface ReadRange {
+  start: number;
+  end: number;
+  sha256: string;
+}
+export interface FileOutcome {
+  path: string;
+  resolved_path?: string;
+  operation: "read" | "edit" | "create" | "overwrite" | "append";
+  status: "ok" | "partial" | "failed";
+  diagnostic?: string;
+  range?: ReadRange;
+  before?: string;
+  after?: string;
 }

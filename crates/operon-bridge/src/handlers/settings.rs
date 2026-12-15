@@ -9,7 +9,9 @@
 //! How it connects:
 //! - Delegates all atomic JSON/Markdown I/O and cross-OS path preservation to `operon-rs`.
 
-use operon_rs::config::schema::{AppConfig, CronConfig, McpConfig, PermissionsConfig, ProfileConfig};
+use operon_rs::config::schema::{
+    AppConfig, CronConfig, McpConfig, PermissionsConfig, ProfileConfig,
+};
 use operon_rs::tools::memory::{
     delete_memory_file, list_memory_files, read_memory_file, write_memory_file,
 };
@@ -66,11 +68,7 @@ struct McpTestParams {
 }
 
 /// Dispatches `settings.*` and `mcp.test` JSON-RPC methods against `operon-rs`.
-pub async fn handle(
-    state: &BridgeState,
-    method: &str,
-    params: Value,
-) -> Result<Value, RpcError> {
+pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
     match method {
         "settings.get" => {
             let bundle = state
@@ -78,8 +76,9 @@ pub async fn handle(
                 .load_all_settings()
                 .await
                 .map_err(|e| RpcError::from_operon(&e))?;
-            serde_json::to_value(bundle)
-                .map_err(|e| RpcError::new(-32603, format!("failed to serialize SettingsBundle: {e}")))
+            serde_json::to_value(bundle).map_err(|e| {
+                RpcError::new(-32603, format!("failed to serialize SettingsBundle: {e}"))
+            })
         }
 
         "settings.save_app" => {
@@ -165,9 +164,10 @@ pub async fn handle(
 
         "settings.memory_read" => {
             let req: MemoryReadParams = parse_params(method, params)?;
-            let content = read_memory_file(state.config.paths(), state.config.locks(), &req.filename)
-                .await
-                .map_err(|e| RpcError::from_operon(&e))?;
+            let content =
+                read_memory_file(state.config.paths(), state.config.locks(), &req.filename)
+                    .await
+                    .map_err(|e| RpcError::from_operon(&e))?;
             serde_json::to_value(content)
                 .map_err(|e| RpcError::new(-32603, format!("failed to serialize memory file: {e}")))
         }
@@ -225,6 +225,10 @@ pub async fn handle(
 }
 
 fn parse_params<T: for<'de> Deserialize<'de>>(method: &str, params: Value) -> Result<T, RpcError> {
-    serde_json::from_value(params)
-        .map_err(|err| RpcError::new(ERR_INVALID_PARAMS, format!("invalid params for {method}: {err}")))
+    serde_json::from_value(params).map_err(|err| {
+        RpcError::new(
+            ERR_INVALID_PARAMS,
+            format!("invalid params for {method}: {err}"),
+        )
+    })
 }

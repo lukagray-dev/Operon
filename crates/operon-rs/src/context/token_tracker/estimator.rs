@@ -39,7 +39,11 @@ fn cl100k() -> &'static Tokenizer {
 pub fn tokenizer_for_model(provider: Provider, model_id: &str) -> &'static Tokenizer {
     let lower = model_id.trim().to_ascii_lowercase();
     if provider == Provider::OpenAi
-        && (lower.starts_with("gpt-3.5") || (lower.starts_with("gpt-4") && !lower.starts_with("gpt-4o") && !lower.starts_with("gpt-4.1") && !lower.starts_with("gpt-4.5")))
+        && (lower.starts_with("gpt-3.5")
+            || (lower.starts_with("gpt-4")
+                && !lower.starts_with("gpt-4o")
+                && !lower.starts_with("gpt-4.1")
+                && !lower.starts_with("gpt-4.5")))
     {
         return cl100k();
     }

@@ -18,14 +18,7 @@ use crate::context::types::SourceEntry;
 use crate::tools::web::web_search::output::SearchResultItem;
 
 const TRACKING_QUERY_PARAMS: &[&str] = &[
-    "fbclid",
-    "gclid",
-    "dclid",
-    "msclkid",
-    "mc_cid",
-    "mc_eid",
-    "igshid",
-    "ref",
+    "fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "igshid", "ref",
 ];
 
 /// Normalizes a candidate HTTP(S) URL for deduplication across turns.
@@ -67,7 +60,11 @@ pub fn normalize_url(raw: &str) -> String {
     let path = parsed.path().to_string();
     if path.len() > 1 && path.ends_with('/') {
         let trimmed_path = path.trim_end_matches('/');
-        let final_path = if trimmed_path.is_empty() { "/" } else { trimmed_path };
+        let final_path = if trimmed_path.is_empty() {
+            "/"
+        } else {
+            trimmed_path
+        };
         parsed.set_path(final_path);
     }
 
@@ -113,7 +110,8 @@ pub fn register_search_results(
             let favicon_url = domain
                 .as_deref()
                 .map(|d| format!("https://{d}/favicon.ico"));
-            let snippet = (!item.snippet.trim().is_empty()).then(|| item.snippet.trim().to_string());
+            let snippet =
+                (!item.snippet.trim().is_empty()).then(|| item.snippet.trim().to_string());
             sources.push(SourceEntry {
                 index: new_idx,
                 title: item.title.clone(),
@@ -388,7 +386,8 @@ mod tests {
         assert_eq!(sources.len(), 3);
 
         // `web_fetch` promotes existing [2] to `fetched_full_text = true` and registers new [4].
-        let idx_existing = register_fetched_url(&mut sources, "https://rust-lang.org", "Rust", "Body");
+        let idx_existing =
+            register_fetched_url(&mut sources, "https://rust-lang.org", "Rust", "Body");
         assert_eq!(idx_existing, 2);
         assert_eq!(sources[1].fetched_full_text, Some(true));
 

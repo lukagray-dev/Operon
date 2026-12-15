@@ -7,7 +7,7 @@
 export type ReviewScope = "uncommitted" | "agent_edits";
 
 /** Git / session change classification badge shown in `rev-explorer`. */
-export type ReviewFileBadge = "M" | "A" | "U" | "D";
+export type ReviewFileBadge = "M" | "A" | "U" | "D" | "R" | "C";
 
 /** Single rendered line in `rev-editor` (full file interleaved with red/green diff lines). */
 export interface ReviewDiffLine {
@@ -28,11 +28,16 @@ export interface ReviewFileChange {
   deletions: number;
   lines: ReviewDiffLine[];
   editedByAgent: boolean;
+  sourcePath?: string;
+  notice?: string;
+  headings?: Map<number, string>;
+  status?: string;
 }
 
 /** Pure, DOM-free view model for Review Explorer, Review Editor, Second Topbar, and Commit Modal. */
 export interface ReviewDisplayModel {
   scope: ReviewScope;
+  viewerMessage?: string;
   files: ReviewFileChange[];
   allScopeFilesCount: number;
   selectedFile: ReviewFileChange | null;

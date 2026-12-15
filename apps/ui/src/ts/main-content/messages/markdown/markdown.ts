@@ -179,7 +179,7 @@ export function postProcessMarkdownElement(
     renderMathFormulas(container);
   }
   if (interceptLinks) {
-    interceptExternalLinks(container);
+    interceptExternalLinks(container, options.onLocalLinkClick);
   }
   if (options.onCitationClick) {
     wireCitationPills(container, options.onCitationClick);
@@ -359,7 +359,10 @@ function renderMathFormulas(container: HTMLElement): void {
   }
 }
 
-function interceptExternalLinks(container: HTMLElement): void {
+function interceptExternalLinks(
+  container: HTMLElement,
+  onLocalLinkClick?: (href: string) => void,
+): void {
   const links = container.querySelectorAll<HTMLAnchorElement>("a[href]:not(.handled-link)");
   for (const link of links) {
     link.classList.add("handled-link");
@@ -377,6 +380,11 @@ function interceptExternalLinks(container: HTMLElement): void {
           .catch(() => {
             window.open(href, "_blank", "noopener,noreferrer");
           });
+      });
+    } else if (onLocalLinkClick && !href.startsWith("#")) {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        onLocalLinkClick(href);
       });
     }
   }

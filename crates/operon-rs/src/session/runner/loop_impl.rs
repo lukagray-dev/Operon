@@ -105,8 +105,9 @@ async fn execute_turn_inner(
     store: &SessionStore,
     http: &ProviderHttpClient,
     req: TurnRequest,
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    browser_host: Option<Arc<dyn BrowserHost>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))] browser_host: Option<
+        Arc<dyn BrowserHost>,
+    >,
     event_tx: &mpsc::Sender<SessionEvent>,
     cmd_rx: &mut mpsc::Receiver<SessionCommand>,
 ) -> Result<()> {
@@ -346,12 +347,8 @@ async fn execute_turn_inner(
         });
 
         let mut assembler = StreamAssembler::new();
-        let stream_res = stream_chat_request_with_http(
-            http,
-            provider,
-            &chat_req,
-            cmd_rx,
-            |delta| {
+        let stream_res =
+            stream_chat_request_with_http(http, provider, &chat_req, cmd_rx, |delta| {
                 let events = assembler.push_delta(delta);
                 for ev in events {
                     if matches!(ev, SessionEvent::TextDelta { .. }) {
@@ -370,9 +367,8 @@ async fn execute_turn_inner(
                     let _ = event_tx.try_send(ev);
                 }
                 Ok(())
-            },
-        )
-        .await;
+            })
+            .await;
 
         let outcome = match stream_res {
             Ok(o) => o,
@@ -571,34 +567,15 @@ async fn execute_turn_inner(
         }
         let _ = ticker_handle.await;
 
-        match batch_outcome {
-            ToolBatchOutcome::Cancelled => {
-                lifecycle.transition_to(LifecycleState::Failed);
-                emit_cancelled(event_tx).await;
-                return Ok(());
-            }
-            ToolBatchOutcome::Completed(completed) => {
-                let mut tool_content = completed.tool_results;
-                tool_content.extend(completed.media_refs);
-                let tool_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-                bundle.updated_at = tool_iso.clone();
-                bundle.messages.push(SessionMessage {
-                    id: format!("msg_{}", Ulid::new()),
-                    role: MessageRole::Tool,
-                    kind: MessageKind::ToolResult,
-                    timestamp: tool_iso,
-                    provider: None,
-                    model: None,
-                    feedback: None,
-                    feedback_updated_at: None,
-                    usage: None,
-                    work_spans: None,
-                    cited_source_indices: None,
-                    compaction: None,
-                    content: tool_content,
-                });
-                store.save_bundle_and_sync_index(&bundle).await?;
-            }
+        let cancelled = matches!(batch_outcome, ToolBatchOutcome::Cancelled(_));
+        let (ToolBatchOutcome::Completed(completed) | ToolBatchOutcome::Cancelled(completed)) =
+            batch_outcome;
+        completed.append_to(&mut bundle);
+        store.save_bundle_and_sync_index(&bundle).await?;
+        if cancelled {
+            lifecycle.transition_to(LifecycleState::Failed);
+            emit_cancelled(event_tx).await;
+            return Ok(());
         }
     }
 
@@ -683,7 +660,8 @@ async fn resolve_turn_model(
         .or_else(|| (!default_provider.trim().is_empty()).then_some(default_provider.trim()))
         .ok_or_else(|| {
             OperonError::Validation(
-                "no LLM provider configured; configure a provider in Settings -> Models".to_string(),
+                "no LLM provider configured; configure a provider in Settings -> Models"
+                    .to_string(),
             )
         })?;
 

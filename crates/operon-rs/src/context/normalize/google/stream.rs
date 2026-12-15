@@ -53,7 +53,10 @@ pub fn parse_sse_data(data: &str) -> Result<Vec<NormalizedStreamDelta>> {
                 });
             }
 
-            let is_thought = part.get("thought").and_then(Value::as_bool).unwrap_or(false);
+            let is_thought = part
+                .get("thought")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if let Some(text) = part.get("text").and_then(Value::as_str)
                 && !text.is_empty()
             {

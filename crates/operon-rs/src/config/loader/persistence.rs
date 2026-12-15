@@ -100,7 +100,11 @@ impl ConfigStore {
 
     /// Validates and saves `config/config.json`.
     pub async fn save_app(&self, mut next: AppConfig) -> Result<AppConfig> {
-        validate_version("config/config.json", next.version, APP_CONFIG_SCHEMA_VERSION)?;
+        validate_version(
+            "config/config.json",
+            next.version,
+            APP_CONFIG_SCHEMA_VERSION,
+        )?;
         if next.workspace.default_dir.trim().is_empty() {
             next.workspace.default_dir = DEFAULT_WORKSPACE_DIR.to_string();
         }
@@ -383,7 +387,7 @@ mod tests {
             r"D:\Operon".into(),
             "/Users/alex/projects/operon".into(),
             r"D:\Operon".into(), // duplicate should dedup cleanly
-            "   ".into(),       // empty ignored
+            "   ".into(),        // empty ignored
         ];
 
         let saved = ctx.store.save_permissions(perms).await.expect("save perms");
@@ -456,7 +460,10 @@ mod tests {
                 enabled: true,
                 transport: McpTransport::Stdio,
                 command: Some("npx".into()),
-                args: Some(vec!["-y".into(), "@modelcontextprotocol/server-github".into()]),
+                args: Some(vec![
+                    "-y".into(),
+                    "@modelcontextprotocol/server-github".into(),
+                ]),
                 env: None,
                 url: None,
                 headers: None,
@@ -498,7 +505,9 @@ mod tests {
         fs::create_dir_all(&project_dir).expect("create project dir");
 
         let mut perms = ctx.store.load_permissions().await.expect("load perms");
-        perms.allowed_directories.push("/Users/alex/mac-proj".into());
+        perms
+            .allowed_directories
+            .push("/Users/alex/mac-proj".into());
         ctx.store.save_permissions(perms).await.expect("save perms");
 
         // Add once with trailing separator; subsequent equivalent call should not duplicate.
@@ -516,9 +525,11 @@ mod tests {
             .await
             .expect("second add");
         assert_eq!(second.allowed_directories.len(), count_after_first);
-        assert!(second
-            .allowed_directories
-            .iter()
-            .any(|d| d == "/Users/alex/mac-proj"));
+        assert!(
+            second
+                .allowed_directories
+                .iter()
+                .any(|d| d == "/Users/alex/mac-proj")
+        );
     }
 }

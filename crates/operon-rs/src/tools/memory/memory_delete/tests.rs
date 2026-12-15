@@ -44,6 +44,10 @@ async fn deletes_topic_files_and_protects_core_memory_files() {
         let args = parse_args(&json!({ "file": protected })).unwrap();
         let blocked = execute(&env.1, &env.2, &args).await;
         assert!(blocked.is_error);
-        assert!(blocked.content.contains("=== ERROR: Protected File (memory_delete) ==="));
+        assert!(
+            blocked
+                .content
+                .contains("=== ERROR: Protected File (memory_delete) ===")
+        );
     }
 }

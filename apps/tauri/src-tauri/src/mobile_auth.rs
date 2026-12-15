@@ -43,20 +43,22 @@ impl TokenStore for AndroidKeystoreTokenStore {
         if !self.token_file.is_file() {
             return Ok(None);
         }
-        let encoded =
-            fs::read_to_string(&self.token_file).map_err(|e| OperonError::io(&self.token_file, e))?;
+        let encoded = fs::read_to_string(&self.token_file)
+            .map_err(|e| OperonError::io(&self.token_file, e))?;
         let trimmed = encoded.trim();
         if trimmed.is_empty() {
             return Ok(None);
         }
-        let plain = call_bridge_string_fn("keystoreDecrypt", trimmed)
-            .map_err(|e| OperonError::AuthRequired(format!("Android Keystore decrypt failed: {e}")))?;
+        let plain = call_bridge_string_fn("keystoreDecrypt", trimmed).map_err(|e| {
+            OperonError::AuthRequired(format!("Android Keystore decrypt failed: {e}"))
+        })?;
         Ok((!plain.trim().is_empty()).then_some(plain))
     }
 
     fn save_refresh_token(&self, refresh_token: &str) -> EngineResult<()> {
-        let encrypted = call_bridge_string_fn("keystoreEncrypt", refresh_token)
-            .map_err(|e| OperonError::AuthRequired(format!("Android Keystore encrypt failed: {e}")))?;
+        let encrypted = call_bridge_string_fn("keystoreEncrypt", refresh_token).map_err(|e| {
+            OperonError::AuthRequired(format!("Android Keystore encrypt failed: {e}"))
+        })?;
         atomic_write_str(&self.token_file, &encrypted)
     }
 
@@ -125,9 +127,11 @@ fn with_auth_bridge<T>(
     ) {
         Ok(val) => val,
         Err(err) => {
-            let detail = describe_and_clear_java_exception(&mut env)
-                .unwrap_or_else(|| err.to_string());
-            return Err(format!("{op_name} failed to resolve Android ClassLoader: {detail}"));
+            let detail =
+                describe_and_clear_java_exception(&mut env).unwrap_or_else(|| err.to_string());
+            return Err(format!(
+                "{op_name} failed to resolve Android ClassLoader: {detail}"
+            ));
         }
     };
     let class_loader = loader_val
@@ -148,9 +152,11 @@ fn with_auth_bridge<T>(
     ) {
         Ok(val) => val,
         Err(err) => {
-            let detail = describe_and_clear_java_exception(&mut env)
-                .unwrap_or_else(|| err.to_string());
-            return Err(format!("{op_name} failed to load {AUTH_BRIDGE_CLASS_NAME}: {detail}"));
+            let detail =
+                describe_and_clear_java_exception(&mut env).unwrap_or_else(|| err.to_string());
+            return Err(format!(
+                "{op_name} failed to load {AUTH_BRIDGE_CLASS_NAME}: {detail}"
+            ));
         }
     };
     let cls_obj = cls_val
@@ -174,8 +180,7 @@ pub fn open_android_external_url(url: &str) -> Result<(), String> {
             &[JValue::Object(app_context), JValue::Object(&j_url)],
         );
         if let Err(err) = res {
-            let detail = describe_and_clear_java_exception(env)
-                .unwrap_or_else(|| err.to_string());
+            let detail = describe_and_clear_java_exception(env).unwrap_or_else(|| err.to_string());
             return Err(format!("openExternalUrl JNI call failed: {detail}"));
         }
         Ok(())
@@ -195,8 +200,8 @@ fn call_bridge_string_fn(method_name: &str, input: &str) -> Result<String, Strin
         ) {
             Ok(val) => val,
             Err(err) => {
-                let detail = describe_and_clear_java_exception(env)
-                    .unwrap_or_else(|| err.to_string());
+                let detail =
+                    describe_and_clear_java_exception(env).unwrap_or_else(|| err.to_string());
                 return Err(format!("{method_name} JNI call failed: {detail}"));
             }
         };

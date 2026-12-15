@@ -65,7 +65,9 @@ pub fn parse_args(input: &Value) -> std::result::Result<ViewMediaArgs, (String, 
     let arr = parse_required_json_array(
         raw.paths.as_ref(),
         "paths",
-        &format!("Field 'paths' must contain between 1 and {MAX_VIEW_MEDIA_PATHS} media paths (got 0)."),
+        &format!(
+            "Field 'paths' must contain between 1 and {MAX_VIEW_MEDIA_PATHS} media paths (got 0)."
+        ),
         "Field 'paths' must be an array of strings.",
     )
     .map_err(|msg| (msg, EXAMPLE.to_string()))?;

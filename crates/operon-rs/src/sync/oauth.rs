@@ -449,9 +449,9 @@ impl GoogleAuthManager {
         let (code_verifier, code_challenge) = generate_pkce_pair();
         let expected_state = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
 
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(|e| OperonError::Session(format!("failed to bind OAuth callback port: {e}")))?;
+        let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|e| {
+            OperonError::Session(format!("failed to bind OAuth callback port: {e}"))
+        })?;
         let port = listener
             .local_addr()
             .map_err(|e| OperonError::Session(format!("failed to inspect callback port: {e}")))?
@@ -512,7 +512,12 @@ impl GoogleAuthManager {
     /// Revokes local Google OAuth tokens (best-effort remote revoke) and clears `profile.json`.
     pub async fn sign_out(&self) -> Result<AuthStatus> {
         let token_to_revoke = {
-            let cached = self.cache.read().await.as_ref().map(|c| c.access_token.clone());
+            let cached = self
+                .cache
+                .read()
+                .await
+                .as_ref()
+                .map(|c| c.access_token.clone());
             cached.or_else(|| self.token_store.load_refresh_token().ok().flatten())
         };
 
@@ -853,7 +858,9 @@ pub async fn verify_google_id_token(
 ) -> Result<VerifiedIdTokenClaims> {
     let trimmed = id_token.trim();
     if trimmed.is_empty() {
-        return Err(OperonError::AuthRequired("empty Google id_token".to_string()));
+        return Err(OperonError::AuthRequired(
+            "empty Google id_token".to_string(),
+        ));
     }
 
     let mut url = Url::parse(tokeninfo_url)
@@ -1294,6 +1301,13 @@ mod tests {
         let signed_out = mgr.sign_out().await.expect("sign_out");
         assert!(!signed_out.signed_in);
         assert!(token_store.load_refresh_token().unwrap().is_none());
-        assert!(env.config.load_profile_raw().await.unwrap().google_account.is_none());
+        assert!(
+            env.config
+                .load_profile_raw()
+                .await
+                .unwrap()
+                .google_account
+                .is_none()
+        );
     }
 }

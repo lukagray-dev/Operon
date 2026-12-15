@@ -39,7 +39,10 @@ pub async fn execute(
             Err((what, fix)) => {
                 fail_count += 1;
                 last_err = Some((what.clone(), format!("Entry: '{raw_entry}'"), fix.clone()));
-                blocks.push(format_memory_entry_error(raw_entry, &format!("{what} {fix}")));
+                blocks.push(format_memory_entry_error(
+                    raw_entry,
+                    &format!("{what} {fix}"),
+                ));
                 continue;
             }
         };
@@ -70,7 +73,10 @@ pub async fn execute(
                 last_err = Some((
                     range_err.clone(),
                     format!("Memory file: '{}'", file.filename),
-                    format!(r#"Retry with a valid `#start-end` range inside '{}'."#, file.filename),
+                    format!(
+                        r#"Retry with a valid `#start-end` range inside '{}'."#,
+                        file.filename
+                    ),
                 ));
                 blocks.push(format_memory_entry_error(&file.filename, &range_err));
             }

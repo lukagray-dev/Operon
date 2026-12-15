@@ -18,8 +18,8 @@ pub const BINARY_PROBE_BYTES: usize = 8 * 1024;
 const BINARY_EXTENSIONS: &[&str] = &[
     "exe", "dll", "so", "dylib", "apk", "ipa", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico",
     "mp4", "webm", "mov", "avi", "mkv", "mp3", "wav", "ogg", "flac", "zip", "tar", "gz", "bz2",
-    "xz", "7z", "rar", "pdf", "wasm", "bin", "dat", "o", "a", "lib", "pdb", "class", "jar",
-    "woff", "woff2", "ttf", "otf", "eot", "sqlite", "db", "media",
+    "xz", "7z", "rar", "pdf", "wasm", "bin", "dat", "o", "a", "lib", "pdb", "class", "jar", "woff",
+    "woff2", "ttf", "otf", "eot", "sqlite", "db", "media",
 ];
 
 /// Returns the best-effort MIME hint for known binary/media extensions.

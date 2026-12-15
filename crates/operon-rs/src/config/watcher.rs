@@ -41,15 +41,8 @@ impl Drop for OperonWatcher {
 
 impl OperonWatcher {
     /// Starts watching `~/.operon/` with the default `150ms` debounce window.
-    pub fn spawn(
-        paths: &OperonPaths,
-        event_tx: mpsc::Sender<StorageChangedEvent>,
-    ) -> Result<Self> {
-        Self::spawn_with_debounce(
-            paths,
-            Duration::from_millis(WATCHER_DEBOUNCE_MS),
-            event_tx,
-        )
+    pub fn spawn(paths: &OperonPaths, event_tx: mpsc::Sender<StorageChangedEvent>) -> Result<Self> {
+        Self::spawn_with_debounce(paths, Duration::from_millis(WATCHER_DEBOUNCE_MS), event_tx)
     }
 
     /// Starts watching `~/.operon/` with a custom debounce duration (useful in deterministic tests).
@@ -84,17 +77,18 @@ impl OperonWatcher {
             watcher
                 .watch(paths.root(), RecursiveMode::NonRecursive)
                 .map_err(|e| {
-                    OperonError::Watcher(format!("failed to watch '{}': {e}", paths.root().display()))
+                    OperonError::Watcher(format!(
+                        "failed to watch '{}': {e}",
+                        paths.root().display()
+                    ))
                 })?;
         }
 
         for dir in [&config_dir, &memory_dir, &sessions_dir] {
             if dir.exists() {
-                watcher
-                    .watch(dir, RecursiveMode::Recursive)
-                    .map_err(|e| {
-                        OperonError::Watcher(format!("failed to watch '{}': {e}", dir.display()))
-                    })?;
+                watcher.watch(dir, RecursiveMode::Recursive).map_err(|e| {
+                    OperonError::Watcher(format!("failed to watch '{}': {e}", dir.display()))
+                })?;
             }
         }
 
@@ -152,12 +146,11 @@ fn is_ignored_temp_artifact(path: &Path) -> bool {
         .is_some_and(|name| name.contains(".tmp-") || name.contains(".conflict-"))
 }
 
-fn classify_path(
-    paths: &OperonPaths,
-    index_path: &Path,
-    candidate: &Path,
-) -> Option<StorageScope> {
-    if candidate == index_path || candidate.file_name() == index_path.file_name() && candidate.parent() == Some(paths.root()) {
+fn classify_path(paths: &OperonPaths, index_path: &Path, candidate: &Path) -> Option<StorageScope> {
+    if candidate == index_path
+        || candidate.file_name() == index_path.file_name()
+            && candidate.parent() == Some(paths.root())
+    {
         return Some(StorageScope::Index);
     }
     if candidate.starts_with(paths.config_dir()) {

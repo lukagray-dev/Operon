@@ -221,7 +221,10 @@ impl OperonPaths {
             });
         }
 
-        if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
+        if let Some(rest) = trimmed
+            .strip_prefix("~/")
+            .or_else(|| trimmed.strip_prefix("~\\"))
+        {
             let normalized = rest.replace('\\', "/");
             if let Some(operon_rel) = normalized.strip_prefix(".operon/") {
                 let mut out = self.root.clone();
@@ -278,9 +281,8 @@ pub fn is_foreign_os_path(raw: &str) -> bool {
     }
 
     let bytes = trimmed.as_bytes();
-    let looks_like_windows_drive = bytes.len() >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':';
+    let looks_like_windows_drive =
+        bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
     let looks_like_unc = trimmed.starts_with("\\\\");
     let looks_like_posix_abs = trimmed.starts_with('/');
 
@@ -314,7 +316,9 @@ mod tests {
             root.join("workspace")
         );
         assert_eq!(
-            paths.expand_tilde(r"~\.operon\memory\SOUL.md").expect("expand"),
+            paths
+                .expand_tilde(r"~\.operon\memory\SOUL.md")
+                .expect("expand"),
             root.join("memory").join("SOUL.md")
         );
         assert_eq!(

@@ -413,7 +413,8 @@ pub fn validate_http_https_url(raw_url: &str) -> Result<String, (String, String)
     let parsed = Url::parse(trimmed).map_err(|err| {
         (
             format!("Invalid URL '{trimmed}': {err}"),
-            r#"Provide a valid http:// or https:// URL. Example: "https://example.com""#.to_string(),
+            r#"Provide a valid http:// or https:// URL. Example: "https://example.com""#
+                .to_string(),
         )
     })?;
 
@@ -428,7 +429,8 @@ pub fn validate_http_https_url(raw_url: &str) -> Result<String, (String, String)
     if parsed.host_str().is_none_or(str::is_empty) {
         return Err((
             format!("URL '{trimmed}' is missing a host name."),
-            r#"Provide a complete URL with a domain host. Example: "https://example.com""#.to_string(),
+            r#"Provide a complete URL with a domain host. Example: "https://example.com""#
+                .to_string(),
         ));
     }
 
@@ -444,7 +446,10 @@ pub fn normalize_element_ref(raw_ref: &str) -> Result<String, String> {
         .unwrap_or(trimmed)
         .trim();
 
-    let Some(digits) = stripped.strip_prefix('e').or_else(|| stripped.strip_prefix('E')) else {
+    let Some(digits) = stripped
+        .strip_prefix('e')
+        .or_else(|| stripped.strip_prefix('E'))
+    else {
         return Err(format!(
             "Invalid element ref '{raw_ref}': expected an [eN] handle such as 'e5' from `browser_snapshot`."
         ));
@@ -466,16 +471,12 @@ pub fn parse_optional_tab_id(
 ) -> Result<Option<i64>, (String, String)> {
     match val {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .filter(|&id| id > 0)
-            .map(Some)
-            .ok_or_else(|| {
-                (
-                    format!("Field 'tab_id' must be a positive integer (got {n})."),
-                    example.to_string(),
-                )
-            }),
+        Some(Value::Number(n)) => n.as_i64().filter(|&id| id > 0).map(Some).ok_or_else(|| {
+            (
+                format!("Field 'tab_id' must be a positive integer (got {n})."),
+                example.to_string(),
+            )
+        }),
         Some(_) => Err((
             "Field 'tab_id' must be a positive integer.".to_string(),
             example.to_string(),

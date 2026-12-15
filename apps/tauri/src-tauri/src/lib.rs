@@ -11,13 +11,11 @@
 mod daemon;
 #[cfg(not(mobile))]
 mod desktop_behavior;
-#[cfg(not(mobile))]
-mod updater;
 #[cfg(target_os = "android")]
 mod mobile_auth;
+#[cfg(not(mobile))]
+mod updater;
 
-#[cfg(mobile)]
-use std::sync::Arc;
 #[cfg(mobile)]
 use operon_bridge::transport::{CallbackSink, RpcSink};
 #[cfg(mobile)]
@@ -27,10 +25,10 @@ use operon_rs::config::OperonPaths;
 #[cfg(target_os = "android")]
 use operon_rs::sync::oauth::GoogleOAuthEndpoints;
 #[cfg(mobile)]
+use std::sync::Arc;
+#[cfg(mobile)]
 use tauri::{Emitter, Manager, State};
 
-#[cfg(not(mobile))]
-use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(not(mobile))]
 use daemon::DaemonBridge;
 #[cfg(not(mobile))]
@@ -42,7 +40,11 @@ use operon_rs::config::schema::AppBehaviorConfig;
 #[cfg(not(mobile))]
 use serde_json::{Value, json};
 #[cfg(not(mobile))]
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(not(mobile))]
+use tauri::{
+    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 #[cfg(not(mobile))]
 static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(1);
@@ -196,7 +198,8 @@ fn open_in_external_app(target: &str, raw_path: &str) -> Result<(), String> {
                 .spawn();
             #[cfg(not(target_os = "windows"))]
             let res = std::process::Command::new("code").arg(&path).spawn();
-            res.map(|_| ()).map_err(|e| format!("failed to launch VS Code: {e}"))
+            res.map(|_| ())
+                .map_err(|e| format!("failed to launch VS Code: {e}"))
         }
         "antigravity" => {
             #[cfg(target_os = "windows")]
@@ -210,7 +213,9 @@ fn open_in_external_app(target: &str, raw_path: &str) -> Result<(), String> {
         }
         "explorer" => {
             #[cfg(target_os = "windows")]
-            let res = std::process::Command::new("explorer.exe").arg(&path).spawn();
+            let res = std::process::Command::new("explorer.exe")
+                .arg(&path)
+                .spawn();
             #[cfg(target_os = "macos")]
             let res = std::process::Command::new("open").arg(&path).spawn();
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -631,7 +636,8 @@ fn sanitize_export_filename(raw: &str) -> String {
         .trim()
         .chars()
         .map(|ch| {
-            if matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || ch.is_control() {
+            if matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || ch.is_control()
+            {
                 '_'
             } else {
                 ch
@@ -639,7 +645,11 @@ fn sanitize_export_filename(raw: &str) -> String {
         })
         .collect();
     let base = cleaned.trim_matches(|c: char| c == ' ' || c == '.');
-    let stem = if base.is_empty() { "conversation" } else { base };
+    let stem = if base.is_empty() {
+        "conversation"
+    } else {
+        base
+    };
     if stem.to_ascii_lowercase().ends_with(".json") {
         stem.to_string()
     } else {
@@ -834,7 +844,13 @@ async fn fetch_google_avatar_data_url(raw_url: &str) -> Result<String, String> {
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .map(|s| s.split(';').next().unwrap_or("image/png").trim().to_string())
+        .map(|s| {
+            s.split(';')
+                .next()
+                .unwrap_or("image/png")
+                .trim()
+                .to_string()
+        })
         .filter(|s| s.starts_with("image/"))
         .unwrap_or_else(|| "image/png".to_string());
 
@@ -911,8 +927,14 @@ async fn rpc_call(
             .map_err(|err| format!("save file task failed: {err}"))?;
 
             return Ok(match saved {
-                Ok(Some(path)) => rpc_ok(id, json!({ "supported": true, "saved": true, "path": path })),
-                Ok(None) => rpc_ok(id, json!({ "supported": true, "saved": false, "path": null })),
+                Ok(Some(path)) => rpc_ok(
+                    id,
+                    json!({ "supported": true, "saved": true, "path": path }),
+                ),
+                Ok(None) => rpc_ok(
+                    id,
+                    json!({ "supported": true, "saved": false, "path": null }),
+                ),
                 Err(err) => rpc_err(id, -32603, err),
             });
         }
@@ -1004,7 +1026,8 @@ async fn rpc_call(
             .get("result")
             .and_then(|r| r.get("app"))
             .and_then(|a| a.get("behavior"))
-        && let Ok(updated_behavior) = serde_json::from_value::<AppBehaviorConfig>(behavior_val.clone())
+        && let Ok(updated_behavior) =
+            serde_json::from_value::<AppBehaviorConfig>(behavior_val.clone())
         && let Some(state) = app.try_state::<DesktopBehaviorState>()
     {
         state.apply_config(&app, updated_behavior);

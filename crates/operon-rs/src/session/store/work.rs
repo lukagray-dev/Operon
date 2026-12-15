@@ -22,7 +22,9 @@ pub fn has_surviving_doc_mutation(messages: &[SessionMessage], filename: &str) -
             if let ContentBlock::ToolUse { name, input, .. } = block
                 && (name == "write_file" || name == "edit_file")
             {
-                let serialized = serde_json::to_string(input).unwrap_or_default().to_ascii_lowercase();
+                let serialized = serde_json::to_string(input)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
                 if serialized.contains(&target_lower) {
                     return true;
                 }
@@ -71,7 +73,10 @@ pub fn list_workspace_entries(
     if kind == "rules" {
         let mut entries = Vec::new();
         let mut candidates: Vec<(String, PathBuf)> = vec![
-            ("AGENTS.md (Global)".to_string(), paths.root().join("AGENTS.md")),
+            (
+                "AGENTS.md (Global)".to_string(),
+                paths.root().join("AGENTS.md"),
+            ),
             ("SOUL.md".to_string(), paths.soul_md()),
         ];
         if let Some(ws) = workspace_dir.map(str::trim).filter(|s| !s.is_empty())
@@ -95,9 +100,7 @@ pub fn list_workspace_entries(
             }
         }
         for (label, p) in candidates {
-            if p.is_file()
-                && (needle.is_empty() || label.to_ascii_lowercase().contains(&needle))
-            {
+            if p.is_file() && (needle.is_empty() || label.to_ascii_lowercase().contains(&needle)) {
                 entries.push(WorkspaceMentionEntry {
                     path: strip_verbatim_str(&label),
                     kind: "rule".to_string(),

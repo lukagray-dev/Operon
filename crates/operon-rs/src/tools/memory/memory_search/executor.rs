@@ -4,7 +4,9 @@
 use std::fs;
 
 use crate::config::paths::OperonPaths;
-use crate::tools::fs::grep_search::executor::{GrepQuery, GrepSearchExecution, execute_grep_in_roots};
+use crate::tools::fs::grep_search::executor::{
+    GrepQuery, GrepSearchExecution, execute_grep_in_roots,
+};
 
 use super::args::MemorySearchArgs;
 use super::error::format_memory_search_error;

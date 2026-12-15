@@ -180,7 +180,8 @@ pub async fn read_memory_file(
                 "memory file not found: {valid_name}"
             )));
         }
-        let content = fs::read_to_string(&path_owned).map_err(|e| OperonError::io(&path_owned, e))?;
+        let content =
+            fs::read_to_string(&path_owned).map_err(|e| OperonError::io(&path_owned, e))?;
         let protected = is_protected_memory_file(&valid_name);
         Ok(MemoryFileContent {
             filename: valid_name,
@@ -324,7 +325,9 @@ mod tests {
         assert!(!created.protected);
         assert_eq!(created.size_bytes, 13);
 
-        let listed = list_memory_files(&ctx.paths).await.expect("list after write");
+        let listed = list_memory_files(&ctx.paths)
+            .await
+            .expect("list after write");
         assert_eq!(listed.len(), 3);
         assert!(listed[0].protected);
         assert!(listed[1].protected);
@@ -345,7 +348,9 @@ mod tests {
         delete_memory_file(&ctx.paths, &ctx.locks, "a-topic.md")
             .await
             .expect("delete topic");
-        let final_list = list_memory_files(&ctx.paths).await.expect("list after delete");
+        let final_list = list_memory_files(&ctx.paths)
+            .await
+            .expect("list after delete");
         assert_eq!(final_list.len(), 2);
     }
 }

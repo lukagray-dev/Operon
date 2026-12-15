@@ -108,3 +108,44 @@
   -webkit-mask-image: url("../../../../assets/icons/right-sidebar/code.svg");
   mask-image: url("../../../../assets/icons/right-sidebar/code.svg");
 }
+
+/* A line highlight leaves text selection and copying available. */
+.editor-code-line.is-read {
+  background: rgba(76, 139, 255, 0.19);
+  box-shadow: inset 3px 0 #699eff;
+  min-width: max-content;
+}
+
+.editor-banner-btn {
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.editor-banner-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.editor-stored-excerpt {
+  margin: 0;
+  padding: 10px 14px;
+  max-height: 45%;
+  overflow: auto;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: var(--bg-surface-1);
+  color: var(--text-secondary);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}

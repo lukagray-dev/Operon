@@ -84,7 +84,11 @@ impl RelayHub {
             .filter(|peer| peer.role == RelayRole::Host)
             .map(|peer| peer.info.clone())
             .collect();
-        hosts.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.device_id.cmp(&b.device_id)));
+        hosts.sort_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then_with(|| a.device_id.cmp(&b.device_id))
+        });
         hosts
     }
 
@@ -209,18 +213,14 @@ async fn handle_connection(hub: RelayHub, stream: TcpStream) -> Result<(), Strin
     });
 
     // First frame must be `Hello` authenticating the peer via Google ID token.
-    let hello_msg = match tokio::time::timeout(
-        std::time::Duration::from_secs(15),
-        ws_read.next(),
-    )
-    .await
-    {
-        Ok(Some(Ok(Message::Text(txt)))) => txt,
-        _ => {
-            writer_task.abort();
-            return Err("timed out or disconnected before Hello".to_string());
-        }
-    };
+    let hello_msg =
+        match tokio::time::timeout(std::time::Duration::from_secs(15), ws_read.next()).await {
+            Ok(Some(Ok(Message::Text(txt)))) => txt,
+            _ => {
+                writer_task.abort();
+                return Err("timed out or disconnected before Hello".to_string());
+            }
+        };
 
     let RelayFrame::Hello {
         role,
@@ -250,7 +250,9 @@ async fn handle_connection(hub: RelayHub, stream: TcpStream) -> Result<(), Strin
     let sub = match hub.verify_token(&id_token).await {
         Ok(sub) => sub,
         Err(err) => {
-            let _ = tx.send(RelayFrame::AuthError { message: err.clone() });
+            let _ = tx.send(RelayFrame::AuthError {
+                message: err.clone(),
+            });
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             writer_task.abort();
             return Err(err);
@@ -287,7 +289,9 @@ async fn handle_connection(hub: RelayHub, stream: TcpStream) -> Result<(), Strin
         let text = match msg {
             Message::Text(t) => t,
             Message::Close(_) => break,
-            Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => continue,
+            Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => {
+                continue;
+            }
         };
 
         let Ok(frame) = serde_json::from_str::<RelayFrame>(&text) else {
@@ -306,7 +310,13 @@ async fn handle_connection(hub: RelayHub, stream: TcpStream) -> Result<(), Strin
                 ..
             } => {
                 if let Err(offline_frame) = hub
-                    .forward_within_sub(&sub, &clean_device_id, request_id, target_device_id, payload)
+                    .forward_within_sub(
+                        &sub,
+                        &clean_device_id,
+                        request_id,
+                        target_device_id,
+                        payload,
+                    )
                     .await
                 {
                     let _ = tx.send(offline_frame);

@@ -14,5 +14,8 @@ fn validates_task_and_formats_completed_banner() {
     assert!(err.contains("=== ERROR: Invalid Arguments (subagent) ==="));
 
     let out = format_subagent_completed("sub_01ABC", "Found 2 modules.");
-    assert_eq!(out, "=== Subagent Completed (sub_01ABC) ===\nFound 2 modules.");
+    assert_eq!(
+        out,
+        "=== Subagent Completed (sub_01ABC) ===\nFound 2 modules."
+    );
 }

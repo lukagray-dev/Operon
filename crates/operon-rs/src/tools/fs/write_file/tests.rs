@@ -43,11 +43,15 @@ async fn supports_create_overwrite_append_and_create_collision_recovery() {
     let res = execute(
         &env.1,
         &env.3,
+        &env.0,
         Some(&env.2.to_string_lossy()),
         &args,
     )
     .await;
     assert!(!res.is_error);
+    // An append starts at the exact content produced by the previous create.
+    assert_eq!(res.file_outcomes[0].after, res.file_outcomes[1].before);
+    assert!(res.file_outcomes[1].after.is_some());
     assert!(res.content.contains("Applied 2 of 2 write operation(s)"));
     assert_eq!(
         fs::read_to_string(env.2.join("src/user.rs")).unwrap(),
@@ -64,12 +68,19 @@ async fn supports_create_overwrite_append_and_create_collision_recovery() {
     let collide_res = execute(
         &env.1,
         &env.3,
+        &env.0,
         Some(&env.2.to_string_lossy()),
         &collide,
     )
     .await;
     assert!(collide_res.is_error);
-    assert!(collide_res.content.contains("File already exists (2 lines)"));
+    assert_eq!(collide_res.file_outcomes[0].status, "failed");
+    assert!(collide_res.file_outcomes[0].after.is_none());
+    assert!(
+        collide_res
+            .content
+            .contains("File already exists (2 lines)")
+    );
     assert_eq!(
         fs::read_to_string(env.2.join("src/user.rs")).unwrap(),
         "pub struct User;\npub struct Role;"

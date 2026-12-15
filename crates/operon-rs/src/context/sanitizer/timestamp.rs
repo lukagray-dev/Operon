@@ -39,7 +39,9 @@ pub fn build_turn_timestamp_message(now: DateTime<Local>) -> SessionMessage {
         id: format!("msg_{}", Ulid::new()),
         role: MessageRole::System,
         kind: MessageKind::TurnTimestamp,
-        timestamp: now.with_timezone(&Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        timestamp: now
+            .with_timezone(&Utc)
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         provider: None,
         model: None,
         feedback: None,
@@ -98,7 +100,9 @@ pub fn fold_system_injections_for_strict_roles(messages: &[SessionMessage]) -> V
         if cloned.role == MessageRole::User && !pending_prefixes.is_empty() {
             let prefix = pending_prefixes.join("\n\n");
             pending_prefixes.clear();
-            cloned.content.insert(0, ContentBlock::Text { text: prefix });
+            cloned
+                .content
+                .insert(0, ContentBlock::Text { text: prefix });
         }
         out.push(cloned);
     }

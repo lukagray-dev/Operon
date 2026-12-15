@@ -42,7 +42,8 @@ pub fn tool_input_schema() -> Value {
 
 /// Validates raw JSON arguments into [`TodoCreateArgs`].
 pub fn parse_args(input: &Value) -> std::result::Result<TodoCreateArgs, (String, String)> {
-    const EXAMPLE: &str = r#"Example: {"items": ["Inspect Cargo.toml", "Implement handler", "Run cargo test"]}"#;
+    const EXAMPLE: &str =
+        r#"Example: {"items": ["Inspect Cargo.toml", "Implement handler", "Run cargo test"]}"#;
 
     if !input.is_object() {
         return Err((

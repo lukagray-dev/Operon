@@ -80,3 +80,32 @@ export function extractFileContentFromSession(
     source: "session",
   };
 }
+
+/** Rust joins the returned lines with LF and omits the final line terminator. */
+export async function sliceDigest(text: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+export async function verifiedLines(
+  text: string,
+  ranges: readonly import("../../../../shared/types.js").ReadRange[],
+) {
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  const highlight = new Set<number>();
+  let changed = false;
+  for (const { start, end, sha256 } of ranges) {
+    if (end === 0 && lines.length === 0) continue;
+    if (
+      start < 1 ||
+      end < start ||
+      end > lines.length ||
+      (await sliceDigest(lines.slice(start - 1, end).join("\n"))) !== sha256
+    ) {
+      changed = true;
+      continue;
+    }
+    for (let line = start; line <= end; line++) highlight.add(line);
+  }
+  return { highlight, changed };
+}

@@ -43,11 +43,7 @@ struct ModelMetadataParams {
 }
 
 /// Dispatches `provider.*` JSON-RPC methods against `operon-rs`.
-pub async fn handle(
-    state: &BridgeState,
-    method: &str,
-    params: Value,
-) -> Result<Value, RpcError> {
+pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
     match method {
         "provider.list" => handle_list(state).await,
         "provider.discover" => handle_discover(state, params).await,
@@ -101,7 +97,10 @@ async fn handle_list(state: &BridgeState) -> Result<Value, RpcError> {
                     fetched_map.insert(id, models);
                 }
                 Ok((id, Err(err))) => {
-                    tracing::warn!(provider = id, "cold provider.list live discovery skipped: {err}");
+                    tracing::warn!(
+                        provider = id,
+                        "cold provider.list live discovery skipped: {err}"
+                    );
                 }
                 Err(err) => {
                     tracing::warn!("provider.list discovery task failed: {err}");
@@ -123,9 +122,8 @@ async fn handle_list(state: &BridgeState) -> Result<Value, RpcError> {
     for &provider in SUPPORTED_PROVIDERS {
         let id = provider.id();
         let entry = profile.providers.get(id);
-        let configured = entry.is_some_and(|e| {
-            e.enabled && (!provider.requires_api_key() || !e.api_key.is_empty())
-        });
+        let configured = entry
+            .is_some_and(|e| e.enabled && (!provider.requires_api_key() || !e.api_key.is_empty()));
 
         // Never return dummy hardcoded models for unconfigured providers.
         let mut models: Vec<ModelCatalogEntry> = if configured {

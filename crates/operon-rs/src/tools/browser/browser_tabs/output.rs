@@ -33,7 +33,10 @@ pub fn format_tabs_result(res: &BrowserTabsResult) -> String {
         } else {
             tab.title.trim()
         };
-        out.push_str(&format!("\n{marker}[{}] {active_tag}{title} | {}", tab.id, tab.url));
+        out.push_str(&format!(
+            "\n{marker}[{}] {active_tag}{title} | {}",
+            tab.id, tab.url
+        ));
     }
 
     out

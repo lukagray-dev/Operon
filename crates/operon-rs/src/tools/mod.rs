@@ -15,7 +15,7 @@ pub mod dispatcher;
 pub mod fs;
 pub mod memory;
 pub mod session_tools;
+pub mod shared;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod shell;
-pub mod shared;
 pub mod web;

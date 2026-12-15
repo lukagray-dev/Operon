@@ -127,9 +127,9 @@ impl OperonError {
     pub fn rpc_code(&self) -> i32 {
         match self {
             Self::Validation(_) | Self::NotFound(_) => -32602,
-            Self::PermissionDenied(_)
-            | Self::ProtectedFile(_)
-            | Self::PathOutsideRoot { .. } => -32001,
+            Self::PermissionDenied(_) | Self::ProtectedFile(_) | Self::PathOutsideRoot { .. } => {
+                -32001
+            }
             Self::AuthRequired(_) => -32002,
             Self::RemoteOffline(_) => -32004,
             Self::Provider { .. } | Self::Http(_) => -32003,

@@ -42,9 +42,11 @@ async fn appends_and_creates_memory_files_while_blocking_traversal() {
     let res = execute(&env.1, &env.2, &args).await;
     assert!(!res.is_error);
     assert!(res.content.contains("=== Wrote 2 memory file(s) ==="));
-    assert!(fs::read_to_string(env.1.memory_md())
-        .unwrap()
-        .contains("- Likes Rust"));
+    assert!(
+        fs::read_to_string(env.1.memory_md())
+            .unwrap()
+            .contains("- Likes Rust")
+    );
 
     let bad = parse_args(&json!({
         "operations": [{ "file": "../escape.md", "mode": "create", "content": "nope" }]

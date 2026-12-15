@@ -53,5 +53,9 @@ fn greps_with_context_include_filter_and_clean_regex_error_banner() {
     let bad_args = parse_args(&json!({ "pattern": "(unclosed" })).unwrap();
     let bad_res = execute(&env.1, Some(&env.2.to_string_lossy()), &bad_args);
     assert!(bad_res.is_error);
-    assert!(bad_res.content.contains("=== ERROR: Invalid Regex (grep_search) ==="));
+    assert!(
+        bad_res
+            .content
+            .contains("=== ERROR: Invalid Regex (grep_search) ===")
+    );
 }

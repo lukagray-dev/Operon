@@ -53,7 +53,8 @@ pub fn tool_input_schema() -> Value {
 
 /// Validates raw JSON arguments into [`BrowserNavigateArgs`].
 pub fn parse_args(input: &Value) -> std::result::Result<BrowserNavigateArgs, (String, String)> {
-    const EXAMPLE: &str = r#"Example: {"action": "goto", "url": "https://doc.rust-lang.org/book/"}"#;
+    const EXAMPLE: &str =
+        r#"Example: {"action": "goto", "url": "https://doc.rust-lang.org/book/"}"#;
 
     if !input.is_object() {
         return Err((
@@ -75,7 +76,8 @@ pub fn parse_args(input: &Value) -> std::result::Result<BrowserNavigateArgs, (St
         Some(Value::String(s)) => s.trim().to_ascii_lowercase(),
         Some(_) => {
             return Err((
-                "Field 'action' must be a string ('goto', 'back', 'forward', or 'reload').".to_string(),
+                "Field 'action' must be a string ('goto', 'back', 'forward', or 'reload')."
+                    .to_string(),
                 EXAMPLE.to_string(),
             ));
         }
@@ -111,7 +113,9 @@ pub fn parse_args(input: &Value) -> std::result::Result<BrowserNavigateArgs, (St
         "reload" => BrowserNavigateAction::Reload,
         other => {
             return Err((
-                format!("Invalid action '{other}': expected 'goto', 'back', 'forward', or 'reload'."),
+                format!(
+                    "Invalid action '{other}': expected 'goto', 'back', 'forward', or 'reload'."
+                ),
                 EXAMPLE.to_string(),
             ));
         }

@@ -24,8 +24,7 @@ use super::output::FetchedWebPage;
 
 const MAX_REDIRECT_HOPS: usize = 5;
 const MAX_FETCH_BODY_BYTES: usize = 2 * 1024 * 1024;
-const BROWSER_USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /// Internal options allowing loopback targets strictly inside `#[cfg(test)]` local mocks.
 #[derive(Debug, Clone, Copy, Default)]
@@ -95,16 +94,19 @@ pub async fn execute_with_options(
                     reason: "Redirect response omitted Location header.".to_string(),
                 });
             };
-            let loc_str = loc_val.to_str().map_err(|_| WebFetchError::InvalidOrBlockedUrl {
-                url: current_url.to_string(),
-                reason: "Redirect Location header is not valid UTF-8.".to_string(),
-            })?;
-            let next_raw = current_url
-                .join(loc_str)
-                .map_err(|e| WebFetchError::InvalidOrBlockedUrl {
-                    url: loc_str.to_string(),
-                    reason: format!("Invalid redirect URL: {e}"),
+            let loc_str = loc_val
+                .to_str()
+                .map_err(|_| WebFetchError::InvalidOrBlockedUrl {
+                    url: current_url.to_string(),
+                    reason: "Redirect Location header is not valid UTF-8.".to_string(),
                 })?;
+            let next_raw =
+                current_url
+                    .join(loc_str)
+                    .map_err(|e| WebFetchError::InvalidOrBlockedUrl {
+                        url: loc_str.to_string(),
+                        reason: format!("Invalid redirect URL: {e}"),
+                    })?;
             // Re-validate every redirect hop against the SSRF guard before connecting!
             current_url = validate_fetch_target(next_raw.as_str(), opts).await?;
             continue;
@@ -334,9 +336,7 @@ pub fn extract_title_and_markdown(html: &str, url: &Url) -> (String, String) {
         ])
         .build();
 
-    let converted = converter
-        .convert(html)
-        .unwrap_or_else(|_| html.to_string());
+    let converted = converter.convert(html).unwrap_or_else(|_| html.to_string());
     let cleaned = normalize_markdown_whitespace(&converted);
 
     (raw_title, cleaned)

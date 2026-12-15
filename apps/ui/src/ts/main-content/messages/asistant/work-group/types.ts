@@ -12,6 +12,7 @@ export interface WorkGroupToolItem {
   tool_title: string;
   tool_args: string;
   tool_result: string;
+  file_outcomes?: import("../../../../shared/types.js").FileOutcome[];
   tool_status: WorkGroupToolStatus;
   duration_ms?: number;
   subagent_session_id?: string | null;

@@ -41,3 +41,26 @@ export async function commitReviewChangesIpc(params: {
     file_count: params.fileCount,
   });
 }
+
+/** Listings are metadata-only. Fetch version pairs only for the visible file. */
+export interface ChangeEntry {
+  path: string;
+  resolved_path?: string;
+  status?: string;
+}
+export interface DiffReply {
+  sections: { title: string; before: string; after: string }[];
+  notice?: string;
+}
+export function listChanges(session_id: string, agent: boolean) {
+  return getRpc().call<{ files: ChangeEntry[] }>(
+    agent ? "viewer.agent_changes" : "viewer.git_changes",
+    { session_id },
+  );
+}
+export function fetchDiff(session_id: string, agent: boolean, path: string) {
+  return getRpc().call<DiffReply>(agent ? "viewer.agent_diff" : "viewer.git_diff", {
+    session_id,
+    path,
+  });
+}

@@ -64,7 +64,10 @@ fn parses_duckduckgo_html_and_lite_markup_and_formats_empty_results() {
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].title, "Tauri & Rust Docs");
     assert_eq!(items[0].url, "https://v2.tauri.app/");
-    assert_eq!(items[0].snippet, "Build small, fast binaries with Tauri v2.");
+    assert_eq!(
+        items[0].snippet,
+        "Build small, fast binaries with Tauri v2."
+    );
 
     let lite_html = r#"
     <html><body><table>

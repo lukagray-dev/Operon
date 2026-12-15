@@ -21,4 +21,6 @@ export interface RenderMarkdownOptions {
   sourcesByIndex?: ReadonlyMap<number, SourceEntry>;
   /** Optional click callback invoked when the user clicks a `[[n]]` citation pill. */
   onCitationClick?: (sourceIndex: number, anchorElement: HTMLElement) => void;
+  /** Optional click callback invoked when the user clicks a local/file hyperlink. */
+  onLocalLinkClick?: (href: string) => void;
 }

@@ -199,14 +199,11 @@ pub async fn discover_models(
         });
     }
 
-    let payload: Value = resp
-        .json()
-        .await
-        .map_err(|err| OperonError::Provider {
-            provider: creds.provider.id().to_string(),
-            status: Some(status.as_u16()),
-            message: format!("invalid JSON from /models endpoint: {err}"),
-        })?;
+    let payload: Value = resp.json().await.map_err(|err| OperonError::Provider {
+        provider: creds.provider.id().to_string(),
+        status: Some(status.as_u16()),
+        message: format!("invalid JSON from /models endpoint: {err}"),
+    })?;
 
     let mut entries = match creds.provider.wire_family() {
         WireFamily::Gemini => parse_gemini_models_json(creds.provider, &payload),
@@ -242,7 +239,9 @@ pub async fn fetch_model_metadata(
     if !creds.base_url.trim().is_empty()
         && (!creds.provider.requires_api_key() || !creds.api_key.is_empty())
     {
-        if let Some(fetched) = try_fetch_single_model_from_provider(client, creds, trimmed_id).await? {
+        if let Some(fetched) =
+            try_fetch_single_model_from_provider(client, creds, trimmed_id).await?
+        {
             live_meta = fetched;
         } else if creds.provider == Provider::Ollama {
             if let Some(ollama_meta) = try_fetch_ollama_show(client, creds, trimmed_id).await? {
@@ -512,7 +511,15 @@ pub fn extract_openai_metadata(item: &Value) -> ProviderModelMetadata {
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
-    let context_window = first_positive_u64(item, &["context_length", "context_window", "max_context_length", "input_token_limit"]);
+    let context_window = first_positive_u64(
+        item,
+        &[
+            "context_length",
+            "context_window",
+            "max_context_length",
+            "input_token_limit",
+        ],
+    );
 
     let max_output_tokens = item
         .get("top_provider")
@@ -598,10 +605,11 @@ pub fn extract_anthropic_metadata(item: &Value) -> ProviderModelMetadata {
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
-    let context_window =
-        first_positive_u64(item, &["context_window", "max_input_tokens", "context_length"]);
-    let max_output_tokens =
-        first_positive_u64(item, &["max_output_tokens", "max_tokens"]);
+    let context_window = first_positive_u64(
+        item,
+        &["context_window", "max_input_tokens", "context_length"],
+    );
+    let max_output_tokens = first_positive_u64(item, &["max_output_tokens", "max_tokens"]);
 
     ProviderModelMetadata {
         label,
@@ -659,8 +667,10 @@ pub fn extract_ollama_show_metadata(payload: &Value) -> ProviderModelMetadata {
             .any(|c| c.as_str().is_some_and(|s| s.eq_ignore_ascii_case("vision")))
     });
     let supports_reasoning = capabilities.map(|arr| {
-        arr.iter()
-            .any(|c| c.as_str().is_some_and(|s| s.eq_ignore_ascii_case("thinking")))
+        arr.iter().any(|c| {
+            c.as_str()
+                .is_some_and(|s| s.eq_ignore_ascii_case("thinking"))
+        })
     });
 
     ProviderModelMetadata {

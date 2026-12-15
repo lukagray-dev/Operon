@@ -200,10 +200,10 @@ fn effort_label(effort: ReasoningEffort) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
     use crate::context::normalize::NormalizedStreamDelta;
     use crate::context::types::{ContentBlock, MessageKind, MessageRole, SessionMessage};
     use crate::providers::{ApiCredentials, ModelConfig, SecretString};
+    use std::collections::HashMap;
 
     fn sample_model(provider: Provider, id: &str, reasoning: bool) -> ModelConfig {
         ModelConfig {
@@ -297,10 +297,9 @@ mod tests {
 
     #[test]
     fn parses_deepseek_reasoning_content_and_usage_sse() {
-        let d1 = stream::parse_sse_data(
-            r#"{"choices":[{"delta":{"reasoning_content":"step 1"}}]}"#,
-        )
-        .unwrap();
+        let d1 =
+            stream::parse_sse_data(r#"{"choices":[{"delta":{"reasoning_content":"step 1"}}]}"#)
+                .unwrap();
         assert_eq!(
             d1,
             vec![NormalizedStreamDelta::ThinkingDelta {

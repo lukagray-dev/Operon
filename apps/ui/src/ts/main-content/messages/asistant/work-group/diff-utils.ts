@@ -57,6 +57,9 @@ export function myersDiffLines(a: string[], b: string[]): RawEditOp[] {
   const trace: Int32Array[] = [];
 
   for (let d = 0; d <= max; d += 1) {
+    // Bound the trace for completely rewritten files. The fallback still
+    // reconstructs both versions without allocating a quadratic trace.
+    if ((d + 1) * v.byteLength > 32 * 1024 * 1024) break;
     trace.push(new Int32Array(v));
 
     for (let k = -d; k <= d; k += 2) {

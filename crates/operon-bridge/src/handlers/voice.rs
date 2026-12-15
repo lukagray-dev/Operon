@@ -13,11 +13,7 @@ struct VoiceStartParams {
 }
 
 /// Dispatches `voice.*` JSON-RPC methods (`voice.start`, `voice.stop`).
-pub async fn handle(
-    state: &BridgeState,
-    method: &str,
-    params: Value,
-) -> Result<Value, RpcError> {
+pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
     match method {
         "voice.start" => {
             let req: VoiceStartParams = serde_json::from_value(params).map_err(|err| {

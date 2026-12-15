@@ -81,8 +81,7 @@ pub fn build_openai_messages(
                 }
 
                 // Prefer compact string content when there is only text (maximizes local/compat server support).
-                if parts.len() == 1
-                    && parts[0].get("type").and_then(Value::as_str) == Some("text")
+                if parts.len() == 1 && parts[0].get("type").and_then(Value::as_str) == Some("text")
                 {
                     out.push(json!({
                         "role": "user",
@@ -108,8 +107,8 @@ pub fn build_openai_messages(
                         ContentBlock::ToolUse {
                             id, name, input, ..
                         } => {
-                            let args_str = serde_json::to_string(input)
-                                .unwrap_or_else(|_| "{}".to_string());
+                            let args_str =
+                                serde_json::to_string(input).unwrap_or_else(|_| "{}".to_string());
                             tool_calls.push(json!({
                                 "id": id,
                                 "type": "function",

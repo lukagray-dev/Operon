@@ -60,10 +60,7 @@ pub fn clean_messages_for_wire(
                     }
                 }
                 ContentBlock::ToolUse {
-                    id,
-                    name,
-                    input,
-                    ..
+                    id, name, input, ..
                 } => {
                     if seen_tool_use_ids.insert(id.clone()) {
                         cleaned_blocks.push(ContentBlock::ToolUse {
@@ -89,6 +86,7 @@ pub fn clean_messages_for_wire(
                         content: content.clone(),
                         is_error: *is_error,
                         duration_ms: None,
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                     });
                 }
@@ -179,12 +177,15 @@ mod tests {
                     text: "hmm".into(),
                     provider_meta: Some(meta),
                 },
-                ContentBlock::Text { text: "hello".into() },
+                ContentBlock::Text {
+                    text: "hello".into(),
+                },
             ],
         };
 
         // Same provider keeps `provider_meta` while stripping UI-only fields.
-        let same = clean_messages_for_wire(std::slice::from_ref(&assistant_msg), Provider::Anthropic);
+        let same =
+            clean_messages_for_wire(std::slice::from_ref(&assistant_msg), Provider::Anthropic);
         assert!(same[0].feedback.is_none());
         assert!(same[0].work_spans.is_none());
         assert!(same[0].usage.is_none());

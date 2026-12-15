@@ -51,7 +51,8 @@ pub fn tool_input_schema() -> Value {
 
 /// Validates raw JSON arguments into [`BrowserTabsArgs`].
 pub fn parse_args(input: &Value) -> std::result::Result<BrowserTabsArgs, (String, String)> {
-    const EXAMPLE: &str = r#"Example: {"action": "list"} or {"action": "open", "url": "https://example.com"}"#;
+    const EXAMPLE: &str =
+        r#"Example: {"action": "list"} or {"action": "open", "url": "https://example.com"}"#;
 
     if !input.is_object() {
         return Err((
@@ -71,7 +72,8 @@ pub fn parse_args(input: &Value) -> std::result::Result<BrowserTabsArgs, (String
         Some(Value::String(s)) => s.trim().to_ascii_lowercase(),
         Some(_) => {
             return Err((
-                "Field 'action' must be a string ('list', 'switch', 'open', or 'close').".to_string(),
+                "Field 'action' must be a string ('list', 'switch', 'open', or 'close')."
+                    .to_string(),
                 EXAMPLE.to_string(),
             ));
         }

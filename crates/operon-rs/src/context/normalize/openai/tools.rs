@@ -13,7 +13,8 @@ pub fn build_openai_tools(tools: &[LoadedTool], caps: &ProviderCapabilities) -> 
     tools
         .iter()
         .map(|tool| {
-            let clean_schema = strip_schema_keywords(&tool.input_schema, caps.strip_schema_keywords);
+            let clean_schema =
+                strip_schema_keywords(&tool.input_schema, caps.strip_schema_keywords);
             json!({
                 "type": "function",
                 "function": {

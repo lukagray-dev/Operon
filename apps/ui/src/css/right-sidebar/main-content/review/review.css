@@ -131,6 +131,15 @@
   opacity: 0.86;
 }
 
+/* Desktop Review offers browsing while commit RPCs are unavailable. */
+.review-commit-split:has(button:disabled) {
+  opacity: 0.5;
+}
+
+.review-commit-split button:disabled {
+  cursor: default;
+}
+
 .review-commit-caret-btn {
   width: 24px;
   height: 26px;

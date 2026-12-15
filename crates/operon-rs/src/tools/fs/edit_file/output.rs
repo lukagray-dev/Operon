@@ -80,11 +80,7 @@ pub fn format_edit_reports(reports: &[FileEditReport]) -> String {
                     end_line,
                     pass,
                 } => {
-                    let prefix = if report.failed_hunks > 0 {
-                        "[OK] "
-                    } else {
-                        ""
-                    };
+                    let prefix = if report.failed_hunks > 0 { "[OK] " } else { "" };
                     lines.push(format!(
                         "  - {prefix}Hunk {hunk_index} (L{start_line}-L{end_line}): Applied ({})",
                         pass.label()

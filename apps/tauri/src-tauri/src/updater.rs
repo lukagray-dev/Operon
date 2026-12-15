@@ -279,8 +279,7 @@ pub fn classify_windows_install_kind(
         let lower_uninstall = uninstall_string.to_ascii_lowercase();
         let location_matches = !norm_exe_dir.is_empty()
             && ((!norm_loc.is_empty() && norm_loc == norm_exe_dir)
-                || normalize_windows_path_for_compare(uninstall_string)
-                    .starts_with(&norm_exe_dir));
+                || normalize_windows_path_for_compare(uninstall_string).starts_with(&norm_exe_dir));
 
         if location_matches {
             if lower_uninstall.contains("msiexec") {
@@ -607,7 +606,9 @@ fn spawn_windows_apply_script(
     let staged_q = ps_single_quote(staged_path);
     let target_q = ps_single_quote(target_exe);
     let relaunch_cmd = if relaunch {
-        format!("if (Test-Path -LiteralPath '{target_q}') {{ Start-Process -FilePath '{target_q}' }} ; ")
+        format!(
+            "if (Test-Path -LiteralPath '{target_q}') {{ Start-Process -FilePath '{target_q}' }} ; "
+        )
     } else {
         String::new()
     };
@@ -704,8 +705,7 @@ fn spawn_windows_apply_script(
     _install_kind: WindowsInstallKind,
     relaunch: bool,
 ) -> Result<(), String> {
-    fs::copy(staged_path, target_exe)
-        .map_err(|e| format!("Failed to replace executable: {e}"))?;
+    fs::copy(staged_path, target_exe).map_err(|e| format!("Failed to replace executable: {e}"))?;
     let _ = fs::remove_file(staged_path);
     if relaunch {
         let _ = Command::new(target_exe).spawn();
@@ -796,9 +796,8 @@ pub async fn check_for_updates<R: Runtime>(
         .build()
         .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
 
-    let releases_url = format!(
-        "https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=10"
-    );
+    let releases_url =
+        format!("https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=10");
 
     let response = match client
         .get(&releases_url)
@@ -1114,7 +1113,10 @@ mod tests {
         let (bin, sha) =
             select_windows_assets_for(&rel, DesktopArch::X86_64, WindowsInstallKind::Portable)
                 .expect("x64 portable");
-        assert_eq!(bin.name, "operon-desktop-v0.1.1-windows-x86_64-portable.exe");
+        assert_eq!(
+            bin.name,
+            "operon-desktop-v0.1.1-windows-x86_64-portable.exe"
+        );
         assert_eq!(
             sha.expect("sha").name,
             "operon-desktop-v0.1.1-windows-x86_64-portable.exe.sha256"
@@ -1138,9 +1140,8 @@ mod tests {
             "operon-desktop-v0.1.1-windows-x86_64.msi.sha256"
         );
 
-        let (bin, _) =
-            select_windows_assets_for(&rel, DesktopArch::Arm64, WindowsInstallKind::Msi)
-                .expect("arm64 msi fallback");
+        let (bin, _) = select_windows_assets_for(&rel, DesktopArch::Arm64, WindowsInstallKind::Msi)
+            .expect("arm64 msi fallback");
         assert_eq!(bin.name, "operon-desktop-v0.1.1-windows-arm64-setup.exe");
     }
 
@@ -1175,7 +1176,10 @@ mod tests {
     fn sha256_parsing_and_pe_and_msi_header_validation_work() {
         let pe_sample = b"MZ-valid-pe-header-padding-0000000000000000000000000000000000000000";
         assert!(verify_windows_payload_header("operon.exe", pe_sample));
-        assert!(!verify_windows_payload_header("operon.exe", b"<!DOCTYPE html>"));
+        assert!(!verify_windows_payload_header(
+            "operon.exe",
+            b"<!DOCTYPE html>"
+        ));
 
         let mut msi_sample = vec![0u8; 512];
         msi_sample[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);

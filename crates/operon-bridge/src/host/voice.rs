@@ -108,8 +108,7 @@ impl VoiceManager {
                 supported: false,
                 engine: None,
                 reason: Some(
-                    "Native desktop speech recognition is only available on Windows."
-                        .to_string(),
+                    "Native desktop speech recognition is only available on Windows.".to_string(),
                 ),
             })
         }
@@ -136,13 +135,10 @@ impl VoiceManager {
                 drop(stdin);
             }
 
-            let wait_res = tokio::time::timeout(
-                std::time::Duration::from_millis(800),
-                async {
-                    let mut guard = session.child.lock().await;
-                    let _ = guard.wait().await;
-                },
-            )
+            let wait_res = tokio::time::timeout(std::time::Duration::from_millis(800), async {
+                let mut guard = session.child.lock().await;
+                let _ = guard.wait().await;
+            })
             .await;
 
             if wait_res.is_err() {
@@ -306,10 +302,9 @@ async fn read_startup_event(
         match evt.kind.as_str() {
             "ready" => return Ok(None),
             "error" => {
-                return Ok(Some(
-                    evt.message
-                        .unwrap_or_else(|| "Windows speech initialization failed".to_string()),
-                ));
+                return Ok(Some(evt.message.unwrap_or_else(|| {
+                    "Windows speech initialization failed".to_string()
+                })));
             }
             "ended" => {
                 return Ok(Some(

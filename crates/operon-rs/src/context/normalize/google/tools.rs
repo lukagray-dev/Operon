@@ -16,7 +16,8 @@ pub fn build_gemini_tools(tools: &[LoadedTool], caps: &ProviderCapabilities) -> 
     let decls: Vec<Value> = tools
         .iter()
         .map(|tool| {
-            let clean_schema = strip_schema_keywords(&tool.input_schema, caps.strip_schema_keywords);
+            let clean_schema =
+                strip_schema_keywords(&tool.input_schema, caps.strip_schema_keywords);
             json!({
                 "name": tool.name,
                 "description": tool.description,

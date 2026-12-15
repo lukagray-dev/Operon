@@ -100,11 +100,7 @@ pub async fn execute(
         String::from_utf8_lossy(&buf).into_owned()
     });
 
-    let wait_res = tokio::time::timeout(
-        Duration::from_secs(args.timeout_secs),
-        child.wait(),
-    )
-    .await;
+    let wait_res = tokio::time::timeout(Duration::from_secs(args.timeout_secs), child.wait()).await;
 
     match wait_res {
         Ok(Ok(status)) => {
@@ -140,7 +136,10 @@ pub async fn execute(
             let partial_note = if partial.trim().is_empty() {
                 String::new()
             } else {
-                format!("\nPartial output before timeout:\n{}", cap_command_output(partial.trim()))
+                format!(
+                    "\nPartial output before timeout:\n{}",
+                    cap_command_output(partial.trim())
+                )
             };
             RunCommandExecution {
                 content: format_command_error(
@@ -158,10 +157,11 @@ pub async fn execute(
     }
 }
 
-fn resolve_command_cwd(paths: &OperonPaths, workspace_dir: Option<&str>) -> Result<PathBuf, String> {
-    let raw = workspace_dir
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+fn resolve_command_cwd(
+    paths: &OperonPaths,
+    workspace_dir: Option<&str>,
+) -> Result<PathBuf, String> {
+    let raw = workspace_dir.map(str::trim).filter(|s| !s.is_empty());
     let dir = match raw {
         Some(ws) => paths.expand_tilde(ws).map_err(|e| e.to_string())?,
         None => paths.workspace_dir(),

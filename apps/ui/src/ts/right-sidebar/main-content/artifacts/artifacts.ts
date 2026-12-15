@@ -9,7 +9,8 @@
 
 import { renderMarkdownIntoElement } from "../../../main-content/messages/markdown/markdown.js";
 import { messagesState } from "../../../main-content/messages/shared/state.js";
-import { rightSidebarState } from "../../state.js";
+import { appState } from "../../../shared/state.js";
+import { openArtifactSource } from "./ipc.js";
 import type { RightSidebarTab } from "../../types.js";
 import { resolveArtifactDocument } from "./state.js";
 
@@ -18,6 +19,17 @@ function createIcon(iconClass: string): HTMLSpanElement {
   icon.className = `ui-icon ${iconClass}`;
   icon.setAttribute("aria-hidden", "true");
   return icon;
+}
+
+function parseArtifactSourceHref(rawHref: string): string {
+  let clean = rawHref.trim().split("#")[0];
+  if (/^file:\/\//i.test(clean)) {
+    clean = decodeURIComponent(clean.replace(/^file:\/\//i, ""));
+    if (/^\/[a-zA-Z]:/.test(clean)) {
+      clean = clean.slice(1);
+    }
+  }
+  return clean;
 }
 
 /** Renders the active Artifact Markdown document inside `#right-sidebar-main`. */
@@ -60,13 +72,10 @@ export function renderArtifactsView(container: HTMLElement, tab: RightSidebarTab
       const openInExplorerBtn = document.createElement("button");
       openInExplorerBtn.type = "button";
       openInExplorerBtn.className = "artifacts-empty-action";
-      openInExplorerBtn.textContent = "Inspect in Explorer";
+      openInExplorerBtn.textContent =
+        appState.getHostKind() === "vscode" ? "Open in Editor" : "Inspect in Explorer";
       openInExplorerBtn.addEventListener("click", () => {
-        rightSidebarState.openTab({
-          kind: "explorer",
-          title: docModel.title,
-          filePath: docModel.filePath,
-        });
+        void openArtifactSource(docModel.filePath, docModel.title);
       });
       empty.appendChild(openInExplorerBtn);
     }
@@ -81,7 +90,16 @@ export function renderArtifactsView(container: HTMLElement, tab: RightSidebarTab
 
   const markdownWrap = document.createElement("article");
   markdownWrap.className = "markdown-body artifacts-document";
-  renderMarkdownIntoElement(markdownWrap, docModel.markdownContent, { renderMath: true });
+  renderMarkdownIntoElement(markdownWrap, docModel.markdownContent, {
+    renderMath: true,
+    onLocalLinkClick: (href) => {
+      const targetPath = parseArtifactSourceHref(href);
+      if (targetPath) {
+        const name = targetPath.split(/[/\\]/).pop() || tab.title;
+        void openArtifactSource(targetPath, name);
+      }
+    },
+  });
 
   scrollArea.appendChild(markdownWrap);
   shell.appendChild(scrollArea);

@@ -288,7 +288,8 @@ impl DriveSyncEngine {
                         );
                     } else if prev_sha == Some(remote.sha256.as_str()) {
                         // Local only modified -> upload update to existing Drive file.
-                        let bytes = read_file_bytes_locked(self.config.locks(), &local.abs_path).await?;
+                        let bytes =
+                            read_file_bytes_locked(self.config.locks(), &local.abs_path).await?;
                         let updated = self
                             .upload_file(
                                 &access_token,
@@ -311,12 +312,14 @@ impl DriveSyncEngine {
                     } else {
                         // 2-sided offline conflict -> newer timestamp wins, losing copy backed up.
                         let conflict_ts = now_unix_secs();
-                        let conflict_path = build_conflict_backup_path(&local.abs_path, conflict_ts);
+                        let conflict_path =
+                            build_conflict_backup_path(&local.abs_path, conflict_ts);
                         conflicts += 1;
 
                         if remote.mtime_ms >= local.mtime_ms {
                             let local_bytes =
-                                read_file_bytes_locked(self.config.locks(), &local.abs_path).await?;
+                                read_file_bytes_locked(self.config.locks(), &local.abs_path)
+                                    .await?;
                             self.mark_remote_apply_now();
                             write_bytes_locked(self.config.locks(), &conflict_path, local_bytes)
                                 .await?;
@@ -325,12 +328,8 @@ impl DriveSyncEngine {
                                 self.download_remote_file(&access_token, &remote.id).await?;
                             let dl_sha = compute_sha256_hex(&remote_bytes);
                             self.mark_remote_apply_now();
-                            write_bytes_locked(
-                                self.config.locks(),
-                                &local.abs_path,
-                                remote_bytes,
-                            )
-                            .await?;
+                            write_bytes_locked(self.config.locks(), &local.abs_path, remote_bytes)
+                                .await?;
                             self.mark_remote_apply_now();
                             downloaded += 1;
                             next_files.insert(
@@ -348,7 +347,8 @@ impl DriveSyncEngine {
                                 .await?;
 
                             let local_bytes =
-                                read_file_bytes_locked(self.config.locks(), &local.abs_path).await?;
+                                read_file_bytes_locked(self.config.locks(), &local.abs_path)
+                                    .await?;
                             let updated = self
                                 .upload_file(
                                     &access_token,
@@ -373,10 +373,7 @@ impl DriveSyncEngine {
                 }
 
                 (Some(local), None) => {
-                    if prev_opt
-                        .as_ref()
-                        .is_some_and(|p| p.sha256 == local.sha256)
-                    {
+                    if prev_opt.as_ref().is_some_and(|p| p.sha256 == local.sha256) {
                         // Remote deleted this file while unmodified locally -> propagate deletion.
                         self.mark_remote_apply_now();
                         remove_file_locked(self.config.locks(), &local.abs_path).await?;
@@ -384,7 +381,8 @@ impl DriveSyncEngine {
                         deleted += 1;
                     } else {
                         // New local file (or edited locally after remote deletion) -> upload.
-                        let bytes = read_file_bytes_locked(self.config.locks(), &local.abs_path).await?;
+                        let bytes =
+                            read_file_bytes_locked(self.config.locks(), &local.abs_path).await?;
                         let created = self
                             .upload_file(
                                 &access_token,
@@ -414,7 +412,8 @@ impl DriveSyncEngine {
                         deleted += 1;
                     } else {
                         // New file created on another device -> download atomically.
-                        let abs_target = resolve_relative_posix(self.config.paths().root(), &rel_path)?;
+                        let abs_target =
+                            resolve_relative_posix(self.config.paths().root(), &rel_path)?;
                         let bytes = self.download_remote_file(&access_token, &remote.id).await?;
                         let dl_sha = compute_sha256_hex(&bytes);
                         self.mark_remote_apply_now();
@@ -635,8 +634,7 @@ impl DriveSyncEngine {
                 "Google Drive upload failed for '{rel_posix}' (HTTP {status}): {resp_body}"
             )));
         }
-        serde_json::from_str(&resp_body)
-            .map_err(|e| OperonError::json("Drive upload response", e))
+        serde_json::from_str(&resp_body).map_err(|e| OperonError::json("Drive upload response", e))
     }
 
     async fn delete_remote_file(&self, access_token: &str, file_id: &str) -> Result<()> {
@@ -1031,7 +1029,12 @@ mod tests {
                                 })
                             })
                             .collect();
-                        ("200 OK", serde_json::json!({ "files": files }).to_string().into_bytes())
+                        (
+                            "200 OK",
+                            serde_json::json!({ "files": files })
+                                .to_string()
+                                .into_bytes(),
+                        )
                     } else if method == "GET" && target.starts_with("/drive/v3/files/") {
                         let id_part = target
                             .trim_start_matches("/drive/v3/files/")
@@ -1047,11 +1050,7 @@ mod tests {
                     } else if (method == "POST" || method == "PATCH")
                         && target.starts_with("/upload/drive/v3/files")
                     {
-                        let boundary = content_type
-                            .split("boundary=")
-                            .nth(1)
-                            .unwrap_or("")
-                            .trim();
+                        let boundary = content_type.split("boundary=").nth(1).unwrap_or("").trim();
                         let (meta_val, file_bytes) = parse_mock_multipart(boundary, body_bytes);
                         let name = meta_val["name"].as_str().unwrap_or("").to_string();
                         let mtime_ms = meta_val["appProperties"]["operon_mtime_ms"]
@@ -1228,7 +1227,8 @@ mod tests {
         let res_b = sync_b.sync_now().await.expect("sync B");
         assert!(res_b.downloaded >= 1 || res_b.conflicts >= 1);
         assert!(sync_b.is_within_remote_apply_cooldown(Duration::from_secs(2)));
-        let b_topic = fs::read_to_string(env_b.config.paths().memory_dir().join("topic.md")).unwrap();
+        let b_topic =
+            fs::read_to_string(env_b.config.paths().memory_dir().join("topic.md")).unwrap();
         assert_eq!(b_topic, "Version from A");
 
         // Offline conflicting edits on both A and B -> newer B edit wins + `.conflict-<ts>` backup on A!

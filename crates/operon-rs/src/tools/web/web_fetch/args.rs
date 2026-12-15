@@ -62,8 +62,7 @@ pub fn tool_input_schema() -> Value {
 ///
 /// Returns `(what_failed, how_to_fix)` on failure for 3-part error formatting.
 pub fn parse_args(input: &Value) -> std::result::Result<WebFetchArgs, (String, String)> {
-    const EXAMPLE: &str =
-        r#"Example: {"url": "https://v2.tauri.app/concept/inter-process-communication/", "max_chars": 15000}"#;
+    const EXAMPLE: &str = r#"Example: {"url": "https://v2.tauri.app/concept/inter-process-communication/", "max_chars": 15000}"#;
 
     if !input.is_object() {
         return Err((

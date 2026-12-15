@@ -120,8 +120,15 @@ impl SessionRunner {
 
         let handle = tokio::spawn(async move {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            loop_impl::execute_turn_with_browser(&store, &http, req, browser_host, event_tx, cmd_rx)
-                .await;
+            loop_impl::execute_turn_with_browser(
+                &store,
+                &http,
+                req,
+                browser_host,
+                event_tx,
+                cmd_rx,
+            )
+            .await;
             #[cfg(any(target_os = "android", target_os = "ios"))]
             loop_impl::execute_turn(&store, &http, req, event_tx, cmd_rx).await;
         });
@@ -272,9 +279,21 @@ mod tests {
         }
         handle.await.unwrap();
 
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::ThinkingDelta { .. })));
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::WorkSpanClosed { .. })));
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::TextDelta { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::ThinkingDelta { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::WorkSpanClosed { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::TextDelta { .. }))
+        );
         assert!(events.iter().any(|e| matches!(
             e,
             SessionEvent::TokenUsageUpdated {
@@ -442,8 +461,16 @@ mod tests {
         }
         handle.await.unwrap();
 
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::CompactionStarted { .. })));
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::CompactionOccurred { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::CompactionStarted { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::CompactionOccurred { .. }))
+        );
         // Provider omitted `usage`, so `bpe-openai` fallback populated non-zero input/output tokens.
         assert!(events.iter().any(|e| matches!(
             e,
@@ -456,10 +483,12 @@ mod tests {
 
         let reloaded = env.store.load_bundle(&created.id).await.unwrap();
         assert!(reloaded.context.active_from_message_index > 0);
-        assert!(reloaded
-            .messages
-            .iter()
-            .any(|m| m.kind == crate::context::types::MessageKind::Compaction));
+        assert!(
+            reloaded
+                .messages
+                .iter()
+                .any(|m| m.kind == crate::context::types::MessageKind::Compaction)
+        );
     }
 
     async fn spawn_sequential_mock_sse_server(responses: Vec<&'static str>) -> String {
@@ -576,12 +605,7 @@ mod tests {
         // Seed source [1] so we can verify valid `[[1]]` persists while hallucinated `[[99]]` is stripped.
         let mut seeded = env.store.load_bundle(&created.id).await.unwrap();
         assert_eq!(
-            seeded
-                .initial_snapshot
-                .as_ref()
-                .unwrap()
-                .loaded_tools
-                .len(),
+            seeded.initial_snapshot.as_ref().unwrap().loaded_tools.len(),
             3
         );
         seeded.sources = Some(vec![crate::context::types::SourceEntry {
@@ -652,6 +676,105 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn work_turn_checkpoints_file_changes_before_later_approval_and_keeps_them_on_cancel() {
+        use crate::config::schema::{PermissionGroupMode, PermissionPolicyDecision};
+        use crate::session::store::activity::agent_changes;
+        let env = TempRunnerEnv::new("cancel-after-write");
+        let workspace = env.store.paths().workspace_dir();
+        let url = spawn_mock_sse_server(vec![
+                concat!(
+                    r#"data: {"choices":[{"delta":{"tool_calls":["#,
+                    r#"{"index":0,"id":"save","type":"function","function":{"name":"write_file","arguments":"{\"operations\":[{\"path\":\"a.txt\",\"mode\":\"create\",\"content\":\"saved\"}]}"}},"#,
+                    r#"{"index":1,"id":"read","type":"function","function":{"name":"read_files","arguments":"{\"paths\":[\"a.txt\"]}"}}]}}]}"#,
+                    "\n\ndata: [DONE]\n\n"
+                )
+            ]).await;
+        let mut profile = env.store.config().load_profile_raw().await.unwrap();
+        let entry = profile.providers.get_mut("openai").unwrap();
+        entry.api_key = SecretString::new("test");
+        entry.base_url = url;
+        entry.enabled = true;
+        env.store.config().save_profile(profile).await.unwrap();
+        let mut perms = env.store.config().load_permissions().await.unwrap();
+        perms.fs_tools.mode = PermissionGroupMode::Custom;
+        perms
+            .fs_tools
+            .tools
+            .insert("write_file".into(), PermissionPolicyDecision::Allow);
+        perms
+            .fs_tools
+            .tools
+            .insert("read_files".into(), PermissionPolicyDecision::Ask);
+        env.store.config().save_permissions(perms).await.unwrap();
+        let session = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Work,
+                host: Some(HostKind::Desktop),
+                workspace_dir: Some(workspace.to_string_lossy().into_owned()),
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+        let runner = SessionRunner::new(env.store.clone(), ProviderHttpClient::new());
+        let (mut events, commands, handle) = runner.spawn_turn(TurnRequest {
+            session_id: session.id.clone(),
+            text: "Save then read".into(),
+            attachments: vec![],
+            provider: Some("openai".into()),
+            model: Some("gpt-4o".into()),
+            reasoning_effort: None,
+            auto_approve: Some(false),
+            plan_mode: None,
+        });
+
+        // Read the bundle through the same entry point as a user clicking the
+        // live row, then interrupt the second operation while approval is pending.
+        let mut cancelled = false;
+        while let Some(event) =
+            tokio::time::timeout(std::time::Duration::from_secs(15), events.recv())
+                .await
+                .unwrap()
+        {
+            match event {
+                SessionEvent::ToolCallResult {
+                    call_id,
+                    file_outcomes,
+                    ..
+                } if call_id == "save" => {
+                    assert_eq!(file_outcomes[0].status, "ok");
+                    let live = env.store.load_bundle(&session.id).await.unwrap();
+                    let dir = env.store.session_dir_for_bundle(&live);
+                    assert_eq!(
+                        agent_changes(&dir, &live.messages, "a.txt")[0].segments[0].after,
+                        "saved"
+                    );
+                }
+                SessionEvent::ApprovalRequired { tool, .. } => {
+                    assert_eq!(tool, "read_files");
+                    commands.send(SessionCommand::Cancel).await.unwrap();
+                }
+                SessionEvent::OutOfBoundsDirPrompt { request_id, .. } => {
+                    commands
+                        .send(SessionCommand::AllowAndAddDirectory { request_id })
+                        .await
+                        .unwrap();
+                }
+                SessionEvent::Cancelled => cancelled = true,
+                _ => {}
+            }
+        }
+        handle.await.unwrap();
+        assert!(cancelled);
+        let saved = env.store.load_bundle(&session.id).await.unwrap();
+        let dir = env.store.session_dir_for_bundle(&saved);
+        let files = agent_changes(&dir, &saved.messages, "a.txt");
+        assert_eq!(files[0].segments.len(), 1);
+        assert_eq!(files[0].segments[0].after, "saved");
+    }
+
+    #[tokio::test]
     async fn work_turn_runs_oob_prompt_edit_plan_todos_and_subagent() {
         let env = TempRunnerEnv::new("work-phase5");
         let ext_ws = env.dir.join("external_project");
@@ -711,18 +834,18 @@ mod tests {
         // while keeping read_files as ask initially via default ask_all on first OOB check.
         let mut perms = env.store.config().load_permissions().await.unwrap();
         perms.fs_tools.mode = crate::config::schema::PermissionGroupMode::Custom;
-        perms
-            .fs_tools
-            .tools
-            .insert("read_files".into(), crate::config::schema::PermissionPolicyDecision::Ask);
-        perms
-            .fs_tools
-            .tools
-            .insert("edit_file".into(), crate::config::schema::PermissionPolicyDecision::Allow);
-        perms
-            .global_tools
-            .tools
-            .insert("subagent".into(), crate::config::schema::PermissionPolicyDecision::Allow);
+        perms.fs_tools.tools.insert(
+            "read_files".into(),
+            crate::config::schema::PermissionPolicyDecision::Ask,
+        );
+        perms.fs_tools.tools.insert(
+            "edit_file".into(),
+            crate::config::schema::PermissionPolicyDecision::Allow,
+        );
+        perms.global_tools.tools.insert(
+            "subagent".into(),
+            crate::config::schema::PermissionPolicyDecision::Allow,
+        );
         perms.global_tools.mode = crate::config::schema::PermissionGroupMode::Custom;
         env.store.config().save_permissions(perms).await.unwrap();
 
@@ -767,7 +890,9 @@ mod tests {
                         .await
                         .unwrap();
                 }
-                SessionEvent::ApprovalRequired { request_id, tool, .. } => {
+                SessionEvent::ApprovalRequired {
+                    request_id, tool, ..
+                } => {
                     assert_eq!(tool, "read_files");
                     saw_ask_approval = true;
                     cmd_tx
@@ -807,9 +932,8 @@ mod tests {
         assert!(ext_ws.join(".operon").join("port-update.md").is_file());
 
         let updated_perms = env.store.config().load_permissions().await.unwrap();
-        let canon_ext = crate::policy::strip_windows_verbatim_prefix(
-            fs::canonicalize(&ext_ws).unwrap(),
-        );
+        let canon_ext =
+            crate::policy::strip_windows_verbatim_prefix(fs::canonicalize(&ext_ws).unwrap());
         assert!(
             updated_perms
                 .allowed_directories
@@ -823,19 +947,16 @@ mod tests {
         // Subagent bundle was saved on disk with `subagent` stripped from its `loaded_tools`.
         let sub_id = spawned_sub_id.expect("subagent session id");
         let sub_bundle = env.store.load_bundle(&sub_id).await.unwrap();
-        assert_eq!(sub_bundle.parent_session_id.as_deref(), Some(created.id.as_str()));
+        assert_eq!(
+            sub_bundle.parent_session_id.as_deref(),
+            Some(created.id.as_str())
+        );
         let sub_tools = &sub_bundle.initial_snapshot.unwrap().loaded_tools;
         assert!(!sub_tools.iter().any(|t| t.name == "subagent"));
     }
 
     #[tokio::test]
     async fn work_turn_with_browser_host_injects_context_attaches_screenshot_and_fills_form() {
-        use std::future::Future;
-        use std::pin::Pin;
-        use std::sync::Arc;
-        use base64::Engine as _;
-        use base64::engine::general_purpose::STANDARD;
-        use tokio::sync::Mutex as AsyncMutex;
         use crate::tools::browser::{
             BrowserClickRequest, BrowserClickResult, BrowserErrorKind, BrowserFillField,
             BrowserFillFieldOutcome, BrowserFillResult, BrowserFuture, BrowserHost,
@@ -843,18 +964,44 @@ mod tests {
             BrowserScrollResult, BrowserSnapshotElement, BrowserSnapshotRequest,
             BrowserSnapshotResult, BrowserTabInfo, BrowserTabsAction, BrowserTabsResult,
         };
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::sync::Arc;
+        use tokio::sync::Mutex as AsyncMutex;
 
         struct MockChromeHost {
             filled: AsyncMutex<Vec<BrowserFillField>>,
         }
         impl BrowserHost for MockChromeHost {
-            fn tabs(&self, _: BrowserTabsAction) -> BrowserFuture<'_, Result<BrowserTabsResult, BrowserHostError>> {
-                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            fn tabs(
+                &self,
+                _: BrowserTabsAction,
+            ) -> BrowserFuture<'_, Result<BrowserTabsResult, BrowserHostError>> {
+                Box::pin(async {
+                    Err(BrowserHostError::new(
+                        BrowserErrorKind::Unavailable,
+                        "unused",
+                    ))
+                })
             }
-            fn navigate(&self, _: Option<i64>, _: BrowserNavigateAction) -> BrowserFuture<'_, Result<BrowserNavigateResult, BrowserHostError>> {
-                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            fn navigate(
+                &self,
+                _: Option<i64>,
+                _: BrowserNavigateAction,
+            ) -> BrowserFuture<'_, Result<BrowserNavigateResult, BrowserHostError>> {
+                Box::pin(async {
+                    Err(BrowserHostError::new(
+                        BrowserErrorKind::Unavailable,
+                        "unused",
+                    ))
+                })
             }
-            fn snapshot(&self, req: BrowserSnapshotRequest) -> BrowserFuture<'_, Result<BrowserSnapshotResult, BrowserHostError>> {
+            fn snapshot(
+                &self,
+                req: BrowserSnapshotRequest,
+            ) -> BrowserFuture<'_, Result<BrowserSnapshotResult, BrowserHostError>> {
                 Box::pin(async move {
                     Ok(BrowserSnapshotResult {
                         tab_id: 104,
@@ -872,15 +1019,31 @@ mod tests {
                         }],
                         page_text: "Application Form".into(),
                         truncated: false,
-                        screenshot_base64: req.include_screenshot.then(|| STANDARD.encode(b"\x89PNG\r\n\x1a\nshot")),
-                        screenshot_mime_type: req.include_screenshot.then(|| "image/png".to_string()),
+                        screenshot_base64: req
+                            .include_screenshot
+                            .then(|| STANDARD.encode(b"\x89PNG\r\n\x1a\nshot")),
+                        screenshot_mime_type: req
+                            .include_screenshot
+                            .then(|| "image/png".to_string()),
                     })
                 })
             }
-            fn click(&self, _: BrowserClickRequest) -> BrowserFuture<'_, Result<BrowserClickResult, BrowserHostError>> {
-                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            fn click(
+                &self,
+                _: BrowserClickRequest,
+            ) -> BrowserFuture<'_, Result<BrowserClickResult, BrowserHostError>> {
+                Box::pin(async {
+                    Err(BrowserHostError::new(
+                        BrowserErrorKind::Unavailable,
+                        "unused",
+                    ))
+                })
             }
-            fn fill(&self, _: Option<i64>, fields: Vec<BrowserFillField>) -> BrowserFuture<'_, Result<BrowserFillResult, BrowserHostError>> {
+            fn fill(
+                &self,
+                _: Option<i64>,
+                fields: Vec<BrowserFillField>,
+            ) -> BrowserFuture<'_, Result<BrowserFillResult, BrowserHostError>> {
                 Box::pin(async move {
                     *self.filled.lock().await = fields.clone();
                     Ok(BrowserFillResult {
@@ -899,10 +1062,20 @@ mod tests {
                     })
                 })
             }
-            fn scroll(&self, _: BrowserScrollRequest) -> BrowserFuture<'_, Result<BrowserScrollResult, BrowserHostError>> {
-                Box::pin(async { Err(BrowserHostError::new(BrowserErrorKind::Unavailable, "unused")) })
+            fn scroll(
+                &self,
+                _: BrowserScrollRequest,
+            ) -> BrowserFuture<'_, Result<BrowserScrollResult, BrowserHostError>> {
+                Box::pin(async {
+                    Err(BrowserHostError::new(
+                        BrowserErrorKind::Unavailable,
+                        "unused",
+                    ))
+                })
             }
-            fn active_tab_summary(&self) -> Pin<Box<dyn Future<Output = Option<BrowserTabInfo>> + Send + '_>> {
+            fn active_tab_summary(
+                &self,
+            ) -> Pin<Box<dyn Future<Output = Option<BrowserTabInfo>> + Send + '_>> {
                 Box::pin(async {
                     Some(BrowserTabInfo {
                         id: 104,
@@ -931,18 +1104,28 @@ mod tests {
                     let mut content_len = 0_usize;
                     loop {
                         let n = sock.read(&mut buf).await.unwrap_or(0);
-                        if n == 0 { break; }
+                        if n == 0 {
+                            break;
+                        }
                         raw.extend_from_slice(&buf[..n]);
-                        if header_end.is_none() && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
                             let hend = pos + 4;
                             header_end = Some(hend);
                             for line in String::from_utf8_lossy(&raw[..hend]).lines() {
-                                if let Some((k, v)) = line.split_once(':') && k.trim().eq_ignore_ascii_case("content-length") {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
                                     content_len = v.trim().parse().unwrap_or(0);
                                 }
                             }
                         }
-                        if let Some(hend) = header_end && raw.len() >= hend + content_len { break; }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_len
+                        {
+                            break;
+                        }
                     }
                     let req_head = String::from_utf8_lossy(&raw);
                     if req_head.starts_with("GET ") {
@@ -950,7 +1133,10 @@ mod tests {
                         return;
                     }
                     if let Some(hend) = header_end {
-                        cap_c.lock().await.push(String::from_utf8_lossy(&raw[hend..]).into_owned());
+                        cap_c
+                            .lock()
+                            .await
+                            .push(String::from_utf8_lossy(&raw[hend..]).into_owned());
                     }
                     let idx = seq_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     let body = match idx {
@@ -1019,7 +1205,9 @@ mod tests {
         let mut saw_done = false;
         while let Some(ev) = ev_rx.recv().await {
             match &ev {
-                SessionEvent::ApprovalRequired { request_id, tool, .. } => {
+                SessionEvent::ApprovalRequired {
+                    request_id, tool, ..
+                } => {
                     if tool == "browser_fill" {
                         saw_fill_approval = true;
                     }

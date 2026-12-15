@@ -209,7 +209,10 @@ mod tests {
         }
         assert_eq!(Provider::Gemini.wire_family(), WireFamily::Gemini);
         assert_eq!(Provider::Anthropic.wire_family(), WireFamily::Anthropic);
-        assert_eq!(Provider::OpenRouter.wire_family(), WireFamily::OpenAiCompatible);
+        assert_eq!(
+            Provider::OpenRouter.wire_family(),
+            WireFamily::OpenAiCompatible
+        );
         assert!(!Provider::Ollama.requires_api_key());
         assert!(Provider::OpenAi.requires_api_key());
     }

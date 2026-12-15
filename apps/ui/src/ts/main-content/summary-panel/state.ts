@@ -272,7 +272,15 @@ export function extractSummaryItemsFromMessages(items: readonly UiConversationIt
         // 2. Plan / Walkthrough / .operon/ Artifacts
         if (toolName === "create_plan") {
           const planTitle = typeof args.title === "string" ? args.title : undefined;
-          const rawPath = String(args.path ?? args.file_path ?? ".operon/PLAN.md");
+          // The executor can slugify a custom title. Prefer its actual output
+          // filename over a guessed PLAN.md when linking to the native editor.
+          const createdPath = /^=== Plan Created ===\r?\nPath: (.+)$/m.exec(
+            wgItem.tool_result,
+          )?.[1];
+          const planFile = createdPath?.split(/[\\/]/).pop();
+          const rawPath = String(
+            args.path ?? args.file_path ?? ".operon/" + (planFile || "PLAN.md"),
+          );
           const key = normalizePathKey(rawPath);
           const content =
             typeof args.content === "string" ? args.content : wgItem.tool_result || "";

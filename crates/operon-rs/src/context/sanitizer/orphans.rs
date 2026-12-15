@@ -29,9 +29,7 @@ pub fn drop_orphan_tool_blocks(messages: &[SessionMessage]) -> Vec<SessionMessag
                 ContentBlock::ToolUse { id, .. } if !id.trim().is_empty() => {
                     use_ids.insert(id.clone());
                 }
-                ContentBlock::ToolResult { tool_use_id, .. }
-                    if !tool_use_id.trim().is_empty() =>
-                {
+                ContentBlock::ToolResult { tool_use_id, .. } if !tool_use_id.trim().is_empty() => {
                     result_ids.insert(tool_use_id.clone());
                 }
                 _ => {}
@@ -77,7 +75,12 @@ pub fn drop_orphan_tool_blocks(messages: &[SessionMessage]) -> Vec<SessionMessag
 mod tests {
     use super::*;
 
-    fn msg(id: &str, role: MessageRole, kind: MessageKind, content: Vec<ContentBlock>) -> SessionMessage {
+    fn msg(
+        id: &str,
+        role: MessageRole,
+        kind: MessageKind,
+        content: Vec<ContentBlock>,
+    ) -> SessionMessage {
         SessionMessage {
             id: id.into(),
             role,
@@ -102,14 +105,18 @@ mod tests {
                 "m1",
                 MessageRole::User,
                 MessageKind::Message,
-                vec![ContentBlock::Text { text: "Check Cargo.toml".into() }],
+                vec![ContentBlock::Text {
+                    text: "Check Cargo.toml".into(),
+                }],
             ),
             msg(
                 "m2",
                 MessageRole::Assistant,
                 MessageKind::Message,
                 vec![
-                    ContentBlock::Text { text: "Reading...".into() },
+                    ContentBlock::Text {
+                        text: "Reading...".into(),
+                    },
                     ContentBlock::ToolUse {
                         id: "call_paired".into(),
                         name: "read_files".into(),
@@ -137,6 +144,7 @@ mod tests {
                         content: "ok".into(),
                         is_error: false,
                         duration_ms: None,
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                     },
                     ContentBlock::ToolResult {
@@ -145,6 +153,7 @@ mod tests {
                         content: "stray".into(),
                         is_error: false,
                         duration_ms: None,
+                        file_outcomes: Vec::new(),
                         assigned_source_indices: None,
                     },
                 ],

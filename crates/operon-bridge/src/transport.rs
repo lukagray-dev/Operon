@@ -34,10 +34,7 @@ pub trait RpcSink: Send + Sync {
 }
 
 /// Serializes `value` as compact JSON and sends it via `sink`.
-pub async fn send_json<T: Serialize + Sync>(
-    sink: &dyn RpcSink,
-    value: &T,
-) -> Result<(), String> {
+pub async fn send_json<T: Serialize + Sync>(sink: &dyn RpcSink, value: &T) -> Result<(), String> {
     let json = serde_json::to_string(value)
         .map_err(|err| format!("failed to serialize JSON-RPC frame: {err}"))?;
     sink.send_frame(&json).await

@@ -41,7 +41,10 @@ pub struct WorkspaceCheckoutResult {
 /// `is_git_repo: false`, `current_branch: None`, and `branches: []` so the UI displays
 /// `"No repo"` instead of fabricating a `"main"` branch.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub async fn list_branches(paths: &OperonPaths, workspace_dir: &str) -> Result<WorkspaceBranchesResult> {
+pub async fn list_branches(
+    paths: &OperonPaths,
+    workspace_dir: &str,
+) -> Result<WorkspaceBranchesResult> {
     let trimmed = workspace_dir.trim();
     if trimmed.is_empty() {
         return Err(OperonError::Validation(
@@ -65,9 +68,9 @@ pub async fn list_branches(paths: &OperonPaths, workspace_dir: &str) -> Result<W
         .await;
 
     let is_inside_repo = match work_tree_out {
-        Ok(out) if out.status.success() => {
-            String::from_utf8_lossy(&out.stdout).trim().eq_ignore_ascii_case("true")
-        }
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .eq_ignore_ascii_case("true"),
         _ => false,
     };
 

@@ -53,26 +53,39 @@ async fn enforces_read_ledger_and_commits_partial_hunks_atomically() {
     let blocked = execute(
         &env.1,
         &env.3,
+        &env.0,
         Some(&env.2.to_string_lossy()),
         &args,
         &ledger,
     )
     .await;
     assert!(blocked.is_error);
-    assert!(blocked.content.contains("has not been read in the active context window"));
-    assert_eq!(fs::read_to_string(&target).unwrap(), "fn alpha() {}\nfn beta() {}\n");
+    assert!(
+        blocked
+            .content
+            .contains("has not been read in the active context window")
+    );
+    assert_eq!(
+        fs::read_to_string(&target).unwrap(),
+        "fn alpha() {}\nfn beta() {}\n"
+    );
 
     // After reading, hunk 1 commits atomically while hunk 2 reports structured failure.
     ledger.record_read(fs::canonicalize(&target).unwrap(), None);
     let partial = execute(
         &env.1,
         &env.3,
+        &env.0,
         Some(&env.2.to_string_lossy()),
         &args,
         &ledger,
     )
     .await;
     assert!(partial.is_error);
+    // A failed hunk must not erase the change that reached disk.
+    assert_eq!(partial.file_outcomes[0].status, "partial");
+    assert!(partial.file_outcomes[0].before.is_some());
+    assert!(partial.file_outcomes[0].after.is_some());
     assert!(partial.content.contains("Hunk 1"));
     assert!(partial.content.contains("[FAILED] Hunk 2"));
     assert_eq!(

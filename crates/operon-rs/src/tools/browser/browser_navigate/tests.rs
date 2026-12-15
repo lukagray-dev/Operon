@@ -17,7 +17,9 @@ async fn rejects_disallowed_schemes_with_invalid_url_banner() {
         let outcome = execute(None, &parsed).await;
         assert!(outcome.is_error, "expected error for {bad}");
         assert!(
-            outcome.content.contains("=== ERROR: Invalid URL (browser_navigate) ==="),
+            outcome
+                .content
+                .contains("=== ERROR: Invalid URL (browser_navigate) ==="),
             "unexpected banner for {bad}: {}",
             outcome.content
         );

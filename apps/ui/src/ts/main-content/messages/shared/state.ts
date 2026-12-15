@@ -63,9 +63,7 @@ function extractAskAnswerDisplay(rawContent: string | undefined): string | undef
   const trimmed = rawContent.trim();
   if (!trimmed) return undefined;
   if (trimmed.startsWith("=== User Answer ===")) {
-    const selectedLine = trimmed
-      .split(/\r?\n/)
-      .find((line) => line.startsWith("Selected:"));
+    const selectedLine = trimmed.split(/\r?\n/).find((line) => line.startsWith("Selected:"));
     if (selectedLine) {
       return selectedLine.slice("Selected:".length).trim();
     }
@@ -75,16 +73,15 @@ function extractAskAnswerDisplay(rawContent: string | undefined): string | undef
 
 function parseToolResultMap(
   messages: SessionMessage[],
-): Map<string, { content: string; is_error: boolean; duration_ms?: number }> {
-  const map = new Map<string, { content: string; is_error: boolean; duration_ms?: number }>();
+): Map<string, Extract<SessionMessage["content"][number], { type: "tool_result" }>> {
+  const map = new Map<
+    string,
+    Extract<SessionMessage["content"][number], { type: "tool_result" }>
+  >();
   for (const msg of messages) {
     for (const block of msg.content) {
       if (block.type === "tool_result") {
-        map.set(block.tool_use_id, {
-          content: block.content,
-          is_error: block.is_error,
-          duration_ms: block.duration_ms,
-        });
+        map.set(block.tool_use_id, block);
       }
     }
   }
@@ -246,6 +243,7 @@ export function mapSessionBundleToUiItems(bundle: SessionBundle): UiConversation
             tool_title: getToolFriendlyTitle(block.name, argsJson),
             tool_args: argsJson,
             tool_result: paired?.content ?? "",
+            file_outcomes: paired?.file_outcomes,
             tool_status: paired ? (paired.is_error ? "failed" : "completed") : "completed",
             duration_ms: paired?.duration_ms,
             subagent_session_id: block.subagent_session_id ?? null,
@@ -318,6 +316,12 @@ export class MessagesStateManager {
   private streamStartMs: number | null = null;
   private streamTimer: ReturnType<typeof setInterval> | null = null;
   private streamSeq = 1;
+
+  private readonly fileListeners = new Set<() => void>();
+  public onFileMutation(listener: () => void) {
+    this.fileListeners.add(listener);
+    return () => this.fileListeners.delete(listener);
+  }
 
   private readonly resetListeners = new Set<FullResetListener>();
   private readonly changeListeners = new Set<ItemsChangeListener>();
@@ -539,6 +543,7 @@ export class MessagesStateManager {
             tool_args: "",
             tool_result: "",
             tool_status: "running",
+            subagent_session_id: null,
             is_expanded: false,
           });
           this.emitStreamWorkGroup(active.id, index);
@@ -588,6 +593,10 @@ export class MessagesStateManager {
           );
           if (tool) {
             tool.tool_result = event.content;
+            tool.file_outcomes = event.file_outcomes;
+            if (event.file_outcomes?.some((f) => f.status !== "failed" && f.operation !== "read")) {
+              this.fileListeners.forEach((listener) => listener());
+            }
             tool.tool_status = event.is_error ? "failed" : "completed";
             tool.duration_ms = event.duration_ms;
             this.emitStreamWorkGroup(active.id, bIdx);

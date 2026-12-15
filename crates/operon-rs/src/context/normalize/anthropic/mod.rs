@@ -154,7 +154,10 @@ mod tests {
         assert_eq!(req.body["thinking"]["type"], "enabled");
         assert!(req.body["max_tokens"].as_u64().unwrap() > 16_384);
         assert_eq!(req.body["messages"].as_array().unwrap().len(), 1);
-        assert_eq!(req.body["messages"][0]["content"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            req.body["messages"][0]["content"].as_array().unwrap().len(),
+            2
+        );
     }
 
     #[test]

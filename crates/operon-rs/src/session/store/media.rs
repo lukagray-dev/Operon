@@ -48,9 +48,9 @@ pub async fn save_media_attachment(
     mime_type: &str,
     data_base64: &str,
 ) -> Result<ContentBlock> {
-    let bytes = STANDARD
-        .decode(data_base64.trim())
-        .map_err(|err| OperonError::Validation(format!("invalid base64 attachment '{filename}': {err}")))?;
+    let bytes = STANDARD.decode(data_base64.trim()).map_err(|err| {
+        OperonError::Validation(format!("invalid base64 attachment '{filename}': {err}"))
+    })?;
 
     save_media_bytes(locks, session_dir, filename, mime_type, bytes).await
 }

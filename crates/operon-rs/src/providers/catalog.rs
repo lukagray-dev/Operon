@@ -99,7 +99,10 @@ pub fn infer_supports_reasoning(model_id: &str) -> bool {
 /// Converts a raw model ID into a clean display label when the provider omits `displayName`.
 #[must_use]
 pub fn format_model_label(model_id: &str) -> String {
-    let stripped = model_id.trim().strip_prefix("models/").unwrap_or(model_id.trim());
+    let stripped = model_id
+        .trim()
+        .strip_prefix("models/")
+        .unwrap_or(model_id.trim());
     if stripped.is_empty() {
         return String::new();
     }
@@ -154,7 +157,10 @@ mod tests {
 
     #[test]
     fn embedded_catalog_loads_and_resolves_known_models() {
-        assert!(!catalog().is_empty(), "embedded models.json must not be empty");
+        assert!(
+            !catalog().is_empty(),
+            "embedded models.json must not be empty"
+        );
 
         let gpt4o = lookup_model_spec("gpt-4o").expect("gpt-4o in catalog");
         assert!(gpt4o.context_window >= 128_000);

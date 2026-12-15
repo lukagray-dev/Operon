@@ -77,7 +77,11 @@ pub async fn execute(
             model_cfg.model_id
         ));
     } else if want_screenshot
-        && let Some(raw_b64) = res.screenshot_base64.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        && let Some(raw_b64) = res
+            .screenshot_base64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
     {
         let cleaned_b64 = raw_b64
             .split_once(',')

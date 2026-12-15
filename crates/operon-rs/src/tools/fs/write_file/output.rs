@@ -31,7 +31,9 @@ pub fn format_write_results(statuses: &[WriteOpStatus]) -> String {
 
     let mut lines = Vec::with_capacity(total + 1);
     if failed_count == 0 {
-        lines.push(format!("=== Applied {ok_count} of {total} write operation(s) ==="));
+        lines.push(format!(
+            "=== Applied {ok_count} of {total} write operation(s) ==="
+        ));
     } else if ok_count == 0 {
         lines.push(format!(
             "=== Failed all {total} write operation(s) (disk unmodified) ==="

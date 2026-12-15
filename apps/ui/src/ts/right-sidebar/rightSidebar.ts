@@ -22,6 +22,9 @@ import {
   setExplorerCacheUpdateListener,
 } from "./main-content/explorer/explorer.js";
 import { renderArtifactsView } from "./main-content/artifacts/artifacts.js";
+import { renderMediaView } from "./main-content/media/media.js";
+import { revealDirectory } from "./main-content/explorer/exp-sidebar/expSidebar.js";
+import { clearReadTarget, invalidateEditor } from "./main-content/explorer/exp-editor/expEditor.js";
 import { renderReviewView } from "./main-content/review/review.js";
 import { reviewState } from "./main-content/review/state.js";
 import {
@@ -79,6 +82,10 @@ function renderPendingTabPlaceholder(container: HTMLElement, tab: RightSidebarTa
   container.appendChild(wrap);
 }
 
+// Refresh once on entry. While a panel is visible it may render many times
+// per second as the assistant streams and RPC results update local state.
+let visibleTabId: string | null = null;
+
 /** Synchronizes `#right-sidebar`, backdrop, Tabbar, Second Topbar, and main content. */
 export function renderRightSidebar(): void {
   const sidebar = document.getElementById("right-sidebar");
@@ -97,6 +104,7 @@ export function renderRightSidebar(): void {
   );
 
   if (!model.isOpen) {
+    visibleTabId = null;
     dismissRightSidebarEmptyMenu();
     dismissSecondTopbarMenu();
     dismissSideQuestionPopovers();
@@ -108,6 +116,12 @@ export function renderRightSidebar(): void {
     return;
   }
 
+  const enteringTab = visibleTabId !== model.activeTabId;
+  visibleTabId = model.activeTabId;
+  if (enteringTab && model.hostKind === "desktop") {
+    if (model.activeTab?.kind === "review") reviewState.refresh();
+    if (model.activeTab?.kind === "explorer") invalidateEditor();
+  }
   sidebar.hidden = false;
   sidebar.dataset.layout = model.layoutMode;
 
@@ -116,9 +130,14 @@ export function renderRightSidebar(): void {
   }
 
   renderRightSidebarTopbar(topbarEl, model);
-  renderRightSidebarSecondTopbar(secondTopbarEl, model, () => {
-    refreshExplorerWorkspace(true);
-  });
+  renderRightSidebarSecondTopbar(
+    secondTopbarEl,
+    model,
+    () => {
+      refreshExplorerWorkspace(true);
+    },
+    revealDirectory,
+  );
 
   if (model.isEmptyState || !model.activeTab) {
     dismissSecondTopbarMenu();
@@ -145,6 +164,12 @@ export function renderRightSidebar(): void {
 
   if (model.activeTab.kind === "side-chat") {
     renderSideQuestionView(mainEl, model.activeTab.id);
+    return;
+  }
+
+  if (model.activeTab.kind === "media") {
+    dismissSideQuestionPopovers();
+    renderMediaView(mainEl, appState.getActiveSessionId(), enteringTab);
     return;
   }
 
@@ -293,7 +318,15 @@ export function initRightSidebar(host: HostKind): void {
     }
   });
 
+  messagesState.onFileMutation(() => {
+    if (host !== "desktop") return;
+    refreshExplorerWorkspace(true);
+    if (appState.getRightSidebarOpen() && rightSidebarState.getActiveTab()?.kind === "review")
+      reviewState.refresh(true);
+  });
+
   messagesState.onFullReset(() => {
+    clearReadTarget();
     rightSidebarState.reset();
     sideQuestionState.reset();
     terminalState.reset();

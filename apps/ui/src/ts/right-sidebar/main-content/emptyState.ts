@@ -193,6 +193,9 @@ function buildDynamicSections(model: RightSidebarDisplayModel): DocumentFragment
   }
   frag.appendChild(artifactsSection);
 
+  // The extension already has native Source Control and Explorer views.
+  if (model.hostKind === "vscode") return frag;
+
   // 3. Modified Files section (`[file-icon] basename   dir/path`)
   const modifiedSection = document.createElement("section");
   modifiedSection.className = "right-sidebar-section";
@@ -284,8 +287,9 @@ export function renderRightSidebarEmptyState(
     inputEl.id = "right-sidebar-search-input";
     inputEl.className = "right-sidebar-search-input";
     inputEl.type = "text";
-    inputEl.placeholder = "Search or enter a URL";
-    inputEl.setAttribute("aria-label", "Search or enter a URL");
+    inputEl.placeholder =
+      model.hostKind === "vscode" ? "Search artifacts" : "Search or enter a URL";
+    inputEl.setAttribute("aria-label", inputEl.placeholder);
     inputEl.autocomplete = "off";
     inputEl.spellcheck = false;
 
@@ -298,7 +302,7 @@ export function renderRightSidebarEmptyState(
         event.preventDefault();
         event.stopPropagation();
         rightSidebarState.setSearchQuery("");
-      } else if (event.key === "Enter" && inputEl) {
+      } else if (model.hostKind !== "vscode" && event.key === "Enter" && inputEl) {
         const value = inputEl.value.trim();
         if (/^https?:\/\//i.test(value)) {
           rightSidebarState.openTab({ kind: "browser", title: value });

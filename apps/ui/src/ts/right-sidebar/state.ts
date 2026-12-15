@@ -6,9 +6,10 @@
  * and quick-action descriptors can be unit-tested in Node.
  */
 
-import type { AppStateSnapshot, RightSidebarTabId } from "../shared/state.js";
+import { appState, type AppStateSnapshot } from "../shared/state.js";
 import type { HostKind } from "../shared/types.js";
 import { resolveDevToolFileIcon } from "../main-content/messages/asistant/work-group/tool-file-meta.js";
+import { localPath } from "../main-content/messages/asistant/work-group/file-activity.js";
 import { extractSummaryItemsFromMessages } from "../main-content/summary-panel/state.js";
 import type { UiConversationItem } from "../main-content/messages/shared/types.js";
 import type {
@@ -16,6 +17,7 @@ import type {
   RightSidebarLayoutMode,
   RightSidebarModifiedFileItem,
   RightSidebarQuickAction,
+  RightSidebarQuickActionId,
   RightSidebarTab,
   RightSidebarTabKind,
 } from "./types.js";
@@ -31,16 +33,36 @@ export const RIGHT_SIDEBAR_MIN_WIDTH_PX = 320;
 
 type RightSidebarListener = () => void;
 
-export function mapTargetToTabKind(target: RightSidebarTabId): RightSidebarTabKind {
+export function mapTargetToTabKind(target: RightSidebarQuickActionId): RightSidebarTabKind {
   return target === "files" ? "explorer" : target;
 }
 
 export function normalizePath(rawPath: string): string {
-  return rawPath.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  return rawPath.replace(/\\/g, "/");
+}
+
+/** Preserve case in POSIX projects and compare Windows aliases relative to
+ * their workspace. External file paths retain their drive or root prefix.
+ */
+function fileKey(path: string): string {
+  const workspace = appState.getActiveWorkspaceDir();
+  const key = localPath(path, workspace);
+  const windows = /^(?:[a-z]:\/|\/\/)/i.test(normalizePath(workspace || key));
+  return windows ? key.toLowerCase() : key;
+}
+
+/** A host may receive a stale tab request during startup. Guard both the
+ * tab operation and its display model so unsupported panels cannot render.
+ */
+function allowsTab(host: HostKind, kind: RightSidebarTabKind): boolean {
+  if (host !== "vscode") return kind !== "media";
+  return kind === "side-chat" || kind === "artifacts" || kind === "media";
 }
 
 function defaultMetaForTabKind(kind: RightSidebarTabKind): { title: string; iconClass: string } {
   switch (kind) {
+    case "media":
+      return { title: "Media", iconClass: "icon-summary-media" };
     case "explorer":
       return { title: "Open File", iconClass: "icon-right-sidebar-open-file" };
     case "review":
@@ -63,7 +85,6 @@ class RightSidebarStateManager {
   private tabSeq = 1;
   private explorerSidebarOpen = true;
   private explorerWidthPx = 220;
-  private readonly collapsedDirs = new Set<string>();
   private readonly listeners = new Set<RightSidebarListener>();
 
   public getSearchQuery(): string {
@@ -122,42 +143,6 @@ class RightSidebarStateManager {
     this.notify();
   }
 
-  public isDirCollapsed(dirPath: string): boolean {
-    return this.collapsedDirs.has(normalizePath(dirPath));
-  }
-
-  public toggleDirCollapsed(dirPath: string): boolean {
-    const norm = normalizePath(dirPath);
-    if (this.collapsedDirs.has(norm)) {
-      this.collapsedDirs.delete(norm);
-    } else {
-      this.collapsedDirs.add(norm);
-    }
-    this.notify();
-    return this.collapsedDirs.has(norm);
-  }
-
-  public expandDir(dirPath: string): void {
-    const norm = normalizePath(dirPath);
-    if (this.collapsedDirs.delete(norm)) {
-      this.notify();
-    }
-  }
-
-  public collapseAllDirs(dirPaths: readonly string[]): void {
-    let changed = false;
-    for (const dir of dirPaths) {
-      const norm = normalizePath(dir);
-      if (norm && !this.collapsedDirs.has(norm)) {
-        this.collapsedDirs.add(norm);
-        changed = true;
-      }
-    }
-    if (changed) {
-      this.notify();
-    }
-  }
-
   /** Opens or focuses a tab in the First Topbar (`right-sidebar/topbar/`). */
   public openTab(opts: {
     kind: RightSidebarTabKind;
@@ -165,7 +150,17 @@ class RightSidebarStateManager {
     filePath?: string;
     forceNew?: boolean;
   }): RightSidebarTab {
-    const normalizedFile = opts.filePath ? normalizePath(opts.filePath) : undefined;
+    if (!allowsTab(appState.getHostKind(), opts.kind)) {
+      throw new Error("Unsupported sidebar tab on this host: " + opts.kind);
+    }
+    const normalizedFile = opts.filePath
+      ? localPath(opts.filePath, appState.getActiveWorkspaceDir())
+      : undefined;
+
+    const activeWorkspace = appState.getActiveWorkspaceDir();
+    const sameWorkspace = (tabWorkspace: string | null | undefined): boolean =>
+      normalizePath(tabWorkspace ?? "").toLowerCase() ===
+      normalizePath(activeWorkspace ?? "").toLowerCase();
 
     if (opts.kind === "explorer") {
       if (normalizedFile) {
@@ -173,7 +168,8 @@ class RightSidebarStateManager {
           (t) =>
             t.kind === "explorer" &&
             t.filePath &&
-            normalizePath(t.filePath).toLowerCase() === normalizedFile.toLowerCase(),
+            sameWorkspace(t.workspaceDir) &&
+            fileKey(t.filePath) === fileKey(normalizedFile),
         );
         if (existingFileTab && !opts.forceNew) {
           this.activeTabId = existingFileTab.id;
@@ -185,6 +181,7 @@ class RightSidebarStateManager {
         if (active && active.kind === "explorer" && !active.filePath && !opts.forceNew) {
           const split = splitFileAndDirectory(normalizedFile);
           active.filePath = normalizedFile;
+          active.workspaceDir = activeWorkspace;
           active.title = opts.title ?? (split.fileName || normalizedFile);
           active.fileIconSrc = resolveDevToolFileIcon(normalizedFile);
           this.notify();
@@ -198,6 +195,7 @@ class RightSidebarStateManager {
           title: opts.title ?? (split.fileName || normalizedFile),
           iconClass: "icon-right-sidebar-open-file",
           filePath: normalizedFile,
+          workspaceDir: activeWorkspace,
           fileIconSrc: resolveDevToolFileIcon(normalizedFile),
           closable: true,
         };
@@ -235,9 +233,7 @@ class RightSidebarStateManager {
       if (normalizedFile) {
         const existingArtifactTab = this.tabs.find(
           (t) =>
-            t.kind === "artifacts" &&
-            t.filePath &&
-            normalizePath(t.filePath).toLowerCase() === normalizedFile.toLowerCase(),
+            t.kind === "artifacts" && t.filePath && fileKey(t.filePath) === fileKey(normalizedFile),
         );
         if (existingArtifactTab && !opts.forceNew) {
           this.activeTabId = existingArtifactTab.id;
@@ -300,6 +296,9 @@ class RightSidebarStateManager {
 
   /** Opens a file from the Explorer tree inside the active `"explorer"` tab. */
   public openFileInActiveTab(filePath: string): RightSidebarTab {
+    if (!allowsTab(appState.getHostKind(), "explorer")) {
+      throw new Error("Use the native VS Code editor for files.");
+    }
     const normalized = normalizePath(filePath);
     const split = splitFileAndDirectory(normalized);
     const active = this.getActiveTab();
@@ -310,7 +309,7 @@ class RightSidebarStateManager {
           t.id !== active.id &&
           t.kind === "explorer" &&
           t.filePath &&
-          normalizePath(t.filePath).toLowerCase() === normalized.toLowerCase(),
+          fileKey(t.filePath) === fileKey(normalized),
       );
       if (duplicate) {
         this.activeTabId = duplicate.id;
@@ -332,7 +331,7 @@ class RightSidebarStateManager {
     if (this.activeTabId === tabId) {
       return;
     }
-    if (!this.tabs.some((t) => t.id === tabId)) {
+    if (!this.tabs.some((t) => t.id === tabId && allowsTab(appState.getHostKind(), t.kind))) {
       return;
     }
     this.activeTabId = tabId;
@@ -390,7 +389,6 @@ class RightSidebarStateManager {
     this.tabs = [];
     this.activeTabId = null;
     this.explorerSidebarOpen = true;
-    this.collapsedDirs.clear();
     this.notify();
   }
 
@@ -454,24 +452,27 @@ export function buildRightSidebarDisplayModel(
     viewportWidthPx,
   });
 
-  const tabs = rightSidebarState.getTabs();
+  const tabs = rightSidebarState.getTabs().filter((tab) => allowsTab(snapshot.hostKind, tab.kind));
   const activeTabId = rightSidebarState.getActiveTabId();
   const activeTab = activeTabId ? (tabs.find((t) => t.id === activeTabId) ?? null) : null;
 
   const extracted = extractSummaryItemsFromMessages(messageItems);
   const query = searchQuery.trim().toLowerCase();
 
-  const allModifiedFiles: RightSidebarModifiedFileItem[] = extracted.modifiedFiles.map((file) => {
-    const split = splitFileAndDirectory(file.path);
-    return {
-      path: file.path,
-      fileName: split.fileName || file.fileName,
-      dirPath: split.dirPath,
-      insertions: file.insertions,
-      deletions: file.deletions,
-      status: file.status,
-    };
-  });
+  const allModifiedFiles: RightSidebarModifiedFileItem[] =
+    snapshot.hostKind === "vscode"
+      ? []
+      : extracted.modifiedFiles.map((file) => {
+          const split = splitFileAndDirectory(file.path);
+          return {
+            path: file.path,
+            fileName: split.fileName || file.fileName,
+            dirPath: split.dirPath,
+            insertions: file.insertions,
+            deletions: file.deletions,
+            status: file.status,
+          };
+        });
 
   const filteredArtifacts = query
     ? extracted.artifacts.filter(
@@ -521,6 +522,14 @@ export function buildRightSidebarDisplayModel(
     },
   ];
 
+  if (snapshot.hostKind === "vscode") {
+    quickActions.push({
+      id: "media",
+      label: "Media",
+      iconClass: "icon-summary-media",
+      isActive: activeTab?.kind === "media",
+    });
+  }
   return {
     hostKind: snapshot.hostKind,
     isOpen: layoutMode !== "hidden",
@@ -531,7 +540,9 @@ export function buildRightSidebarDisplayModel(
     isEmptyState: activeTab === null,
     explorerSidebarOpen: rightSidebarState.getExplorerSidebarOpen(),
     searchQuery,
-    quickActions,
+    quickActions: quickActions.filter((action) =>
+      allowsTab(snapshot.hostKind, mapTargetToTabKind(action.id)),
+    ),
     artifacts: filteredArtifacts,
     totalArtifactCount: extracted.artifacts.length,
     modifiedFiles: filteredModifiedFiles,

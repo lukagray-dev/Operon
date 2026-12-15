@@ -113,6 +113,8 @@
 }
 
 .explorer-tree-row {
+  flex: 0 0 30px;
+  min-height: 30px;
   width: 100%;
   height: 30px;
   padding-right: 8px;

@@ -264,7 +264,7 @@ mod tests {
         });
         asm.push_delta(NormalizedStreamDelta::ToolCallArgsDelta {
             index: 0,
-            args_delta: "{\"operations\": [{\"path\": \"a.rs\",}]}" .into(),
+            args_delta: "{\"operations\": [{\"path\": \"a.rs\",}]}".into(),
         });
 
         let (blocks, _) = asm.into_content_blocks();

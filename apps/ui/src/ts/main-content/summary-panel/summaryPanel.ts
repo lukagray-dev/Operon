@@ -15,6 +15,7 @@
  */
 
 import { sidebarState } from "../../left-sidebar/state.js";
+import { mapTargetToTabKind, rightSidebarState } from "../../right-sidebar/state.js";
 import { appState } from "../../shared/state.js";
 import type { HostKind } from "../../shared/types.js";
 import { resolveDevToolFileIcon } from "../messages/asistant/work-group/tool-file-meta.js";
@@ -164,6 +165,11 @@ function openOverflowMenu(anchorBtn: HTMLButtonElement, model: SummaryPanelDispl
 }
 
 function handleNavActionClick(actionId: SummaryNavActionId): void {
+  if (appState.getHostKind() === "desktop" && (actionId === "files" || actionId === "review")) {
+    rightSidebarState.openTab({ kind: mapTargetToTabKind(actionId) });
+    appState.openSummaryTarget(actionId);
+    return;
+  }
   appState.openSummaryTarget(actionId);
   // If Right Sidebar is not yet mounted, open a lightweight inline preview inside Summary Panel.
   if (!isRightSidebarMounted()) {

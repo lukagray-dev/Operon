@@ -378,34 +378,15 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
         )
         .await;
 
-        match batch_res {
-            ToolBatchOutcome::Cancelled => {
-                return SubagentRunOutcome::Cancelled {
-                    subagent_session_id: sub_id,
-                };
-            }
-            ToolBatchOutcome::Completed(outcome) => {
-                let mut tool_content = outcome.tool_results;
-                tool_content.extend(outcome.media_refs);
-                let tool_iso = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-                sub_bundle.updated_at = tool_iso.clone();
-                sub_bundle.messages.push(SessionMessage {
-                    id: format!("msg_{}", Ulid::new()),
-                    role: MessageRole::Tool,
-                    kind: MessageKind::ToolResult,
-                    timestamp: tool_iso,
-                    provider: None,
-                    model: None,
-                    feedback: None,
-                    feedback_updated_at: None,
-                    usage: None,
-                    work_spans: None,
-                    cited_source_indices: None,
-                    compaction: None,
-                    content: tool_content,
-                });
-                let _ = write_json_locked(params.store.locks(), &sub_path, &sub_bundle).await;
-            }
+        let cancelled = matches!(batch_res, ToolBatchOutcome::Cancelled(_));
+        let (ToolBatchOutcome::Completed(completed) | ToolBatchOutcome::Cancelled(completed)) =
+            batch_res;
+        completed.append_to(&mut sub_bundle);
+        let _ = write_json_locked(params.store.locks(), &sub_path, &sub_bundle).await;
+        if cancelled {
+            return SubagentRunOutcome::Cancelled {
+                subagent_session_id: sub_id,
+            };
         }
     }
 

@@ -422,11 +422,13 @@ mod tests {
         assert!(!work_enabled.iter().any(|t| t.name == "create_plan"));
 
         // Without BrowserHost, `browser_*` tools are filtered out on the turn.
-        let no_browser_turn = build_turn_tools_with_host(&work_enabled, SessionMode::Work, &perms, false, false);
+        let no_browser_turn =
+            build_turn_tools_with_host(&work_enabled, SessionMode::Work, &perms, false, false);
         assert!(!no_browser_turn.iter().any(|t| t.name == "browser_tabs"));
 
         // With BrowserHost + `/plan`, both `browser_*` and `create_plan` are present.
-        let plan_turn = build_turn_tools_with_host(&work_enabled, SessionMode::Work, &perms, true, true);
+        let plan_turn =
+            build_turn_tools_with_host(&work_enabled, SessionMode::Work, &perms, true, true);
         assert!(plan_turn.iter().any(|t| t.name == "create_plan"));
         assert!(plan_turn.iter().any(|t| t.name == "browser_snapshot"));
     }

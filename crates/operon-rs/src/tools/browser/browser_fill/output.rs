@@ -12,7 +12,10 @@ pub fn format_fill_result(res: &BrowserFillResult) -> (String, bool) {
     let ok_count = res.outcomes.iter().filter(|o| o.ok).count();
     let any_failed = ok_count < total;
 
-    let mut out = format!("=== Filled {ok_count} of {total} field(s) (Tab {}) ===", res.tab_id);
+    let mut out = format!(
+        "=== Filled {ok_count} of {total} field(s) (Tab {}) ===",
+        res.tab_id
+    );
     for item in &res.outcomes {
         let label_part = if item.label.trim().is_empty() {
             String::new()

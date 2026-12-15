@@ -3,9 +3,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::tools::browser::{
-    BrowserScrollDirection, normalize_element_ref, parse_optional_tab_id,
-};
+use crate::tools::browser::{BrowserScrollDirection, normalize_element_ref, parse_optional_tab_id};
 
 /// Validated arguments for invoking `browser_scroll`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,14 +80,17 @@ pub fn parse_args(input: &Value) -> std::result::Result<BrowserScrollArgs, (Stri
             "bottom" => BrowserScrollDirection::Bottom,
             other => {
                 return Err((
-                    format!("Invalid direction '{other}': expected 'up', 'down', 'top', or 'bottom'."),
+                    format!(
+                        "Invalid direction '{other}': expected 'up', 'down', 'top', or 'bottom'."
+                    ),
                     EXAMPLE.to_string(),
                 ));
             }
         },
         Some(_) => {
             return Err((
-                "Field 'direction' must be a string ('up', 'down', 'top', or 'bottom').".to_string(),
+                "Field 'direction' must be a string ('up', 'down', 'top', or 'bottom')."
+                    .to_string(),
                 EXAMPLE.to_string(),
             ));
         }

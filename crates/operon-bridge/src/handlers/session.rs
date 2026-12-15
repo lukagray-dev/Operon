@@ -142,11 +142,7 @@ struct WorkspaceAllowDirectoryParams {
 }
 
 /// Dispatches `session.*` and `workspace.*` JSON-RPC methods against `operon-rs`.
-pub async fn handle(
-    state: &BridgeState,
-    method: &str,
-    params: Value,
-) -> Result<Value, RpcError> {
+pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
     match method {
         "session.list" => handle_list(state, params).await,
         "session.get" => handle_get(state, params).await,
@@ -314,7 +310,12 @@ async fn handle_cancel(state: &BridgeState, params: Value) -> Result<Value, RpcE
 
 async fn handle_rollback(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionRollbackParams = parse_params("session.rollback", params)?;
-    if let Some(tx) = state.active_sessions.write().await.remove(req.session_id.trim()) {
+    if let Some(tx) = state
+        .active_sessions
+        .write()
+        .await
+        .remove(req.session_id.trim())
+    {
         let _ = tx.send(SessionCommand::Cancel).await;
     }
     let bundle = rollback_session(
@@ -330,9 +331,13 @@ async fn handle_rollback(state: &BridgeState, params: Value) -> Result<Value, Rp
 
 async fn handle_fork(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionForkParams = parse_params("session.fork", params)?;
-    let summary = fork_session(&state.session_store, &req.session_id, req.message_id.as_deref())
-        .await
-        .map_err(|e| RpcError::from_operon(&e))?;
+    let summary = fork_session(
+        &state.session_store,
+        &req.session_id,
+        req.message_id.as_deref(),
+    )
+    .await
+    .map_err(|e| RpcError::from_operon(&e))?;
     Ok(json!({ "session": summary }))
 }
 
@@ -382,7 +387,12 @@ async fn handle_pin(state: &BridgeState, params: Value) -> Result<Value, RpcErro
 
 async fn handle_delete(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionIdParams = parse_params("session.delete", params)?;
-    if let Some(tx) = state.active_sessions.write().await.remove(req.session_id.trim()) {
+    if let Some(tx) = state
+        .active_sessions
+        .write()
+        .await
+        .remove(req.session_id.trim())
+    {
         let _ = tx.send(SessionCommand::Cancel).await;
     }
     state

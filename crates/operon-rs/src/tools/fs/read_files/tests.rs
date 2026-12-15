@@ -45,18 +45,34 @@ fn reads_batches_with_ranges_caps_large_files_and_tracks_ledger() {
     .unwrap();
 
     let mut ledger = ReadLedger::new();
-    let res = execute(
-        &env.1,
-        Some(&env.2.to_string_lossy()),
-        &args,
-        &mut ledger,
-    );
+    let res = execute(&env.1, Some(&env.2.to_string_lossy()), &args, &mut ledger);
 
     assert!(!res.is_error);
-    assert!(res.content.contains("=== a.txt | Line 2 to 4 ===\ntwo\nthree\nfour"));
-    assert!(res.content.contains("=== a.txt | Line 4 to End Of File ===\nfour\nfive"));
+    // Successful slices carry actual endpoints, independently of request syntax.
+    assert_eq!(res.file_outcomes.len(), 4);
+    let first = res.file_outcomes[0].range.as_ref().unwrap();
+    assert_eq!((first.start, first.end), (2, 4));
+    assert_eq!(
+        first.sha256,
+        crate::session::store::activity::digest("two\nthree\nfour")
+    );
+    assert_eq!(res.file_outcomes[1].range.as_ref().unwrap().end, 5);
+    assert_eq!(res.file_outcomes[2].range.as_ref().unwrap().end, 1000);
+    assert_eq!(res.file_outcomes[3].status, "failed");
+    assert!(res.file_outcomes[3].range.is_none());
+    assert!(
+        res.content
+            .contains("=== a.txt | Line 2 to 4 ===\ntwo\nthree\nfour")
+    );
+    assert!(
+        res.content
+            .contains("=== a.txt | Line 4 to End Of File ===\nfour\nfive")
+    );
     assert!(res.content.contains("File is too big (1200 lines total)"));
-    assert!(res.content.contains("=== img.png | ERROR: Binary file detected (image/png)"));
+    assert!(
+        res.content
+            .contains("=== img.png | ERROR: Binary file detected (image/png)")
+    );
     assert!(ledger.has_read(&fs::canonicalize(env.2.join("a.txt")).unwrap()));
     assert!(!ledger.has_read(&fs::canonicalize(env.2.join("img.png")).unwrap()));
 }
@@ -71,6 +87,9 @@ fn missing_file_suggests_similar_names_and_sets_is_error_when_all_fail() {
     let res = execute(&env.1, Some(&env.2.to_string_lossy()), &args, &mut ledger);
 
     assert!(res.is_error);
-    assert!(res.content.contains("=== ERROR: Read Failed (read_files) ==="));
+    assert!(
+        res.content
+            .contains("=== ERROR: Read Failed (read_files) ===")
+    );
     assert!(res.content.contains("Did you mean: config.toml?"));
 }

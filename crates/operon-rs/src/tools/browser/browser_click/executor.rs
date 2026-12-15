@@ -2,9 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::tools::browser::{
-    BrowserClickRequest, BrowserErrorKind, BrowserHost, BrowserHostError,
-};
+use crate::tools::browser::{BrowserClickRequest, BrowserErrorKind, BrowserHost, BrowserHostError};
 
 use super::args::BrowserClickArgs;
 use super::error::format_click_error;

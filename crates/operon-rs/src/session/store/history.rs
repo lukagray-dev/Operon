@@ -56,7 +56,11 @@ pub async fn rollback_session(
             ))
         })?;
 
-    let mut cutoff = if inclusive { target_idx + 1 } else { target_idx };
+    let mut cutoff = if inclusive {
+        target_idx + 1
+    } else {
+        target_idx
+    };
     // Never leave an orphaned `turn_timestamp` marker at the tail of `messages`.
     while cutoff > 0 && bundle.messages[cutoff - 1].kind == MessageKind::TurnTimestamp {
         cutoff -= 1;
@@ -94,6 +98,7 @@ pub async fn rollback_session(
     let surviving_clone = bundle.messages.clone();
     let is_work = bundle.mode == SessionMode::Work;
     tokio::task::spawn_blocking(move || -> Result<()> {
+        super::activity::prune_snapshots(&dir_clone, &surviving_clone)?;
         prune_unreferenced_media_sync(&dir_clone, &surviving_clone)?;
         prune_unreferenced_subagents_sync(&dir_clone, &surviving_clone)?;
         if is_work {
@@ -197,6 +202,7 @@ pub async fn fork_session(
     let dst_dir = store.session_dir_for_bundle(&forked_bundle);
     let msgs_for_copy = cloned_messages;
     tokio::task::spawn_blocking(move || -> Result<()> {
+        super::activity::copy_snapshots(&src_dir, &dst_dir, &msgs_for_copy)?;
         copy_referenced_media_sync(&src_dir, &dst_dir, &msgs_for_copy)?;
         copy_referenced_subagents_sync(&src_dir, &dst_dir, &msgs_for_copy)?;
         Ok(())
@@ -240,7 +246,8 @@ pub async fn set_message_feedback(
             ))
         })?;
 
-    let updated_at = feedback.map(|_| Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+    let updated_at =
+        feedback.map(|_| Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
     target.feedback = feedback;
     target.feedback_updated_at = updated_at.clone();
 

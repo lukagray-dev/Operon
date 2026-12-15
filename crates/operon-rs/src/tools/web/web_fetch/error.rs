@@ -61,7 +61,9 @@ impl WebFetchError {
             Self::UnsupportedContentType { url, content_type } => format_tool_error(
                 "Unsupported Content Type",
                 "web_fetch",
-                &format!("Cannot extract readable Markdown from binary/non-text MIME type '{content_type}'."),
+                &format!(
+                    "Cannot extract readable Markdown from binary/non-text MIME type '{content_type}'."
+                ),
                 &format!("Target URL: {url}"),
                 "Fetch an HTML, Markdown, JSON, or plain-text page instead.",
             ),

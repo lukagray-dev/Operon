@@ -50,8 +50,10 @@ impl CdpTabRegistry {
         // Drop closed targets cleanly while preserving stable numeric IDs for surviving tabs.
         let live_ids: std::collections::HashSet<&str> =
             targets.iter().map(|t| t.target_id.as_str()).collect();
-        self.id_to_target.retain(|_, tid| live_ids.contains(tid.as_str()));
-        self.target_to_id.retain(|tid, _| live_ids.contains(tid.as_str()));
+        self.id_to_target
+            .retain(|_, tid| live_ids.contains(tid.as_str()));
+        self.target_to_id
+            .retain(|tid, _| live_ids.contains(tid.as_str()));
 
         for t in targets {
             if !self.target_to_id.contains_key(&t.target_id) {
@@ -97,12 +99,16 @@ impl CdpTabRegistry {
                 "No active browser tab is currently open.",
             )
         })?;
-        let target_id = self.id_to_target.get(&resolved_id).cloned().ok_or_else(|| {
-            BrowserHostError::new(
-                BrowserErrorKind::TabNotFound,
-                format!("Browser tab {resolved_id} was not found."),
-            )
-        })?;
+        let target_id = self
+            .id_to_target
+            .get(&resolved_id)
+            .cloned()
+            .ok_or_else(|| {
+                BrowserHostError::new(
+                    BrowserErrorKind::TabNotFound,
+                    format!("Browser tab {resolved_id} was not found."),
+                )
+            })?;
         Ok((resolved_id, target_id))
     }
 }
@@ -229,7 +235,10 @@ impl DesktopCdpBrowserHost {
             .map_err(|err| {
                 BrowserHostError::new(
                     BrowserErrorKind::Unavailable,
-                    format!("Failed to launch Chromium ({}): {err}", browser_bin.display()),
+                    format!(
+                        "Failed to launch Chromium ({}): {err}",
+                        browser_bin.display()
+                    ),
                 )
             })?;
 
@@ -283,8 +292,12 @@ impl BrowserHost for DesktopCdpBrowserHost {
                         reg.active_tab_id = Some(id);
                         tid
                     };
-                    conn.send_cmd("Target.activateTarget", None, json!({ "targetId": target_id }))
-                        .await?;
+                    conn.send_cmd(
+                        "Target.activateTarget",
+                        None,
+                        json!({ "targetId": target_id }),
+                    )
+                    .await?;
                     let targets = conn.list_page_targets().await?;
                     tabs = self.registry.lock().await.sync_targets(&targets);
                     Ok(BrowserTabsResult {
@@ -361,7 +374,9 @@ impl BrowserHost for DesktopCdpBrowserHost {
             let (mut conn, _) = self.connect_and_sync(true).await?;
             let (resolved_id, target_id) = self.registry.lock().await.resolve_target(tab_id)?;
             let session_id = conn.attach_to_target(&target_id).await?;
-            let _ = conn.send_cmd("Page.enable", Some(&session_id), json!({})).await;
+            let _ = conn
+                .send_cmd("Page.enable", Some(&session_id), json!({}))
+                .await;
 
             match action {
                 BrowserNavigateAction::Goto { url } => {
@@ -408,7 +423,11 @@ impl BrowserHost for DesktopCdpBrowserHost {
                 .await
                 .unwrap_or_else(|_| json!({}));
             let _ = conn
-                .send_cmd("Target.detachFromTarget", None, json!({ "sessionId": session_id }))
+                .send_cmd(
+                    "Target.detachFromTarget",
+                    None,
+                    json!({ "sessionId": session_id }),
+                )
                 .await;
 
             Ok(BrowserNavigateResult {
@@ -455,7 +474,11 @@ impl BrowserHost for DesktopCdpBrowserHost {
             };
 
             let _ = conn
-                .send_cmd("Target.detachFromTarget", None, json!({ "sessionId": session_id }))
+                .send_cmd(
+                    "Target.detachFromTarget",
+                    None,
+                    json!({ "sessionId": session_id }),
+                )
                 .await;
 
             let elements: Vec<BrowserSnapshotElement> = snap_val
@@ -505,7 +528,11 @@ impl BrowserHost for DesktopCdpBrowserHost {
             let expr = format!("({CLICK_FN_JS})({ref_json}, {})", req.press_enter);
             let out = conn.eval_value(&session_id, &expr).await?;
             let _ = conn
-                .send_cmd("Target.detachFromTarget", None, json!({ "sessionId": session_id }))
+                .send_cmd(
+                    "Target.detachFromTarget",
+                    None,
+                    json!({ "sessionId": session_id }),
+                )
                 .await;
 
             if !out.get("ok").and_then(Value::as_bool).unwrap_or(false) {
@@ -554,13 +581,16 @@ impl BrowserHost for DesktopCdpBrowserHost {
             let (resolved_id, target_id) = self.registry.lock().await.resolve_target(tab_id)?;
             let session_id = conn.attach_to_target(&target_id).await?;
 
-            let fields_json = serde_json::to_string(&fields).map_err(|e| {
-                BrowserHostError::new(BrowserErrorKind::HostError, e.to_string())
-            })?;
+            let fields_json = serde_json::to_string(&fields)
+                .map_err(|e| BrowserHostError::new(BrowserErrorKind::HostError, e.to_string()))?;
             let expr = format!("({FILL_FN_JS})({fields_json})");
             let out = conn.eval_value(&session_id, &expr).await?;
             let _ = conn
-                .send_cmd("Target.detachFromTarget", None, json!({ "sessionId": session_id }))
+                .send_cmd(
+                    "Target.detachFromTarget",
+                    None,
+                    json!({ "sessionId": session_id }),
+                )
                 .await;
 
             let outcomes: Vec<BrowserFillFieldOutcome> =
@@ -593,7 +623,11 @@ impl BrowserHost for DesktopCdpBrowserHost {
             let expr = format!("({SCROLL_FN_JS})({dir_json}, {ref_json})");
             let out = conn.eval_value(&session_id, &expr).await?;
             let _ = conn
-                .send_cmd("Target.detachFromTarget", None, json!({ "sessionId": session_id }))
+                .send_cmd(
+                    "Target.detachFromTarget",
+                    None,
+                    json!({ "sessionId": session_id }),
+                )
                 .await;
 
             if !out.get("ok").and_then(Value::as_bool).unwrap_or(false) {
@@ -614,7 +648,10 @@ impl BrowserHost for DesktopCdpBrowserHost {
                 tab_id: resolved_id,
                 direction: req.direction,
                 y_offset: out.get("y_offset").and_then(Value::as_i64).unwrap_or(0),
-                scroll_height: out.get("scroll_height").and_then(Value::as_i64).unwrap_or(0),
+                scroll_height: out
+                    .get("scroll_height")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0),
             })
         })
     }
@@ -750,7 +787,11 @@ impl CdpConnection {
                 if kind != "page" {
                     return None;
                 }
-                let url = item.get("url").and_then(Value::as_str).unwrap_or("").to_string();
+                let url = item
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 if url.starts_with("devtools://") {
                     return None;
                 }
@@ -788,7 +829,11 @@ impl CdpConnection {
             })
     }
 
-    async fn eval_value(&mut self, session_id: &str, expression: &str) -> Result<Value, BrowserHostError> {
+    async fn eval_value(
+        &mut self,
+        session_id: &str,
+        expression: &str,
+    ) -> Result<Value, BrowserHostError> {
         let res = self
             .send_cmd(
                 "Runtime.evaluate",
@@ -867,7 +912,10 @@ fn find_chromium_executable() -> Option<PathBuf> {
             "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
             "/Applications/Chromium.app/Contents/MacOS/Chromium",
         ];
-        candidates.into_iter().map(PathBuf::from).find(|p| p.is_file())
+        candidates
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_file())
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -879,7 +927,10 @@ fn find_chromium_executable() -> Option<PathBuf> {
             "/usr/bin/chromium-browser",
             "/usr/bin/microsoft-edge",
         ];
-        candidates.into_iter().map(PathBuf::from).find(|p| p.is_file())
+        candidates
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_file())
     }
 }
 

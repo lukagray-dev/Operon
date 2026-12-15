@@ -320,7 +320,9 @@ mod tests {
         for _ in 0..30 {
             let resp: Value = serde_json::from_str(
                 &client_router
-                    .handle_json_str(r#"{"jsonrpc":"2.0","id":1,"method":"remote.devices","params":{}}"#)
+                    .handle_json_str(
+                        r#"{"jsonrpc":"2.0","id":1,"method":"remote.devices","params":{}}"#,
+                    )
                     .await
                     .unwrap(),
             )
@@ -376,7 +378,10 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let wrk_id = remote_wrk["result"]["session"]["id"].as_str().unwrap().to_string();
+        let wrk_id = remote_wrk["result"]["session"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         assert!(wrk_id.starts_with("wrk_"));
         assert!(host_state.session_store.load_bundle(&wrk_id).await.is_ok());
 
@@ -406,7 +411,9 @@ mod tests {
                     if ev["method"] == "session.event"
                         && ev["params"]["event"]["type"] == "ApprovalRequired"
                     {
-                        approval_req_id = ev["params"]["event"]["request_id"].as_str().map(str::to_string);
+                        approval_req_id = ev["params"]["event"]["request_id"]
+                            .as_str()
+                            .map(str::to_string);
                         break;
                     }
                 }

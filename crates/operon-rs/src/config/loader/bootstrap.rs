@@ -77,7 +77,11 @@ pub fn bootstrap_operon_dir(paths: &OperonPaths) -> Result<BootstrapReport> {
 
     seed_json_if_missing(&paths.index_json(), &IndexManifest::default(), &mut report)?;
     seed_json_if_missing(&paths.app_config_json(), &AppConfig::default(), &mut report)?;
-    seed_json_if_missing(&paths.profile_json(), &ProfileConfig::default(), &mut report)?;
+    seed_json_if_missing(
+        &paths.profile_json(),
+        &ProfileConfig::default(),
+        &mut report,
+    )?;
     seed_json_if_missing(
         &paths.permissions_json(),
         &PermissionsConfig::default(),

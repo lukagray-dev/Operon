@@ -110,13 +110,8 @@ pub async fn maybe_compact_before_turn_with_ledger(
             messages: &bundle.messages[start..],
             media_base64,
             reasoning_effort: ReasoningEffort::Off,
-        }) && let Some(provider_tokens) = try_fetch_provider_input_tokens(
-            http.client(),
-            creds,
-            &model.model_id,
-            &req.body,
-        )
-        .await
+        }) && let Some(provider_tokens) =
+            try_fetch_provider_input_tokens(http.client(), creds, &model.model_id, &req.body).await
         {
             effective_tokens = provider_tokens;
         }
@@ -126,8 +121,7 @@ pub async fn maybe_compact_before_turn_with_ledger(
         return Ok(false);
     }
 
-    let Some(plan) =
-        prepare_compaction(&bundle.messages, bundle.context.active_from_message_index)
+    let Some(plan) = prepare_compaction(&bundle.messages, bundle.context.active_from_message_index)
     else {
         return Ok(false);
     };
@@ -167,16 +161,10 @@ pub async fn maybe_compact_before_turn_with_ledger(
     })?;
 
     let mut assembler = StreamAssembler::new();
-    let outcome = stream_chat_request_with_http(
-        http,
-        creds.provider,
-        &req,
-        cmd_rx,
-        |delta| {
-            let _ = assembler.push_delta(delta);
-            Ok(())
-        },
-    )
+    let outcome = stream_chat_request_with_http(http, creds.provider, &req, cmd_rx, |delta| {
+        let _ = assembler.push_delta(delta);
+        Ok(())
+    })
     .await?;
 
     if outcome == StreamOutcome::Cancelled {
@@ -190,8 +178,9 @@ pub async fn maybe_compact_before_turn_with_ledger(
         ));
     }
 
-    let tokens_after = count_text_tokens(creds.provider, &model.model_id, &summary)
-        .saturating_add(count_text_tokens(creds.provider, &model.model_id, system_prompt));
+    let tokens_after = count_text_tokens(creds.provider, &model.model_id, &summary).saturating_add(
+        count_text_tokens(creds.provider, &model.model_id, system_prompt),
+    );
 
     let active_idx = apply_compaction_checkpoint(
         bundle,

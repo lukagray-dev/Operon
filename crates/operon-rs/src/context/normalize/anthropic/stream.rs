@@ -42,7 +42,10 @@ pub fn parse_sse_event(event_name: Option<&str>, data: &str) -> Result<Vec<Norma
 
         "message_start" => {
             if let Some(usage) = payload.get("message").and_then(|m| m.get("usage")) {
-                let base_in = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+                let base_in = usage
+                    .get("input_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 let cache_create = usage
                     .get("cache_creation_input_tokens")
                     .and_then(Value::as_u64)
@@ -68,7 +71,11 @@ pub fn parse_sse_event(event_name: Option<&str>, data: &str) -> Result<Vec<Norma
             if let Some(cb) = payload.get("content_block")
                 && cb.get("type").and_then(Value::as_str) == Some("tool_use")
             {
-                let call_id = cb.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                let call_id = cb
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 let name = cb
                     .get("name")
                     .and_then(Value::as_str)

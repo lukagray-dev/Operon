@@ -23,6 +23,8 @@ pub mod providers;
 pub mod session;
 pub mod sync;
 pub mod tools;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod workspace_browser;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod cron;
@@ -35,9 +37,7 @@ pub mod prelude {
         BootstrapReport, ConfigStore, OperonPaths, OperonWatcher, PathLockRegistry, SettingsBundle,
         bootstrap_operon_dir,
     };
-    pub use crate::context::types::{
-        MessageFeedbackValue, ReasoningEffort, SessionBundle,
-    };
+    pub use crate::context::types::{MessageFeedbackValue, ReasoningEffort, SessionBundle};
     pub use crate::error::{OperonError, Result};
     pub use crate::events::{SessionCommand, SessionEvent, StorageChangedEvent, StorageScope};
     pub use crate::providers::{

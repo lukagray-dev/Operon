@@ -59,8 +59,11 @@ pub fn parse_path_and_range(
     }
 
     if let Some(pos) = trimmed.rfind(':') {
-        let is_windows_drive =
-            pos == 1 && trimmed.as_bytes().first().is_some_and(u8::is_ascii_alphabetic);
+        let is_windows_drive = pos == 1
+            && trimmed
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphabetic);
         if !is_windows_drive && pos > 0 {
             let suffix = &trimmed[pos + 1..];
             if looks_like_range_attempt(suffix) {
@@ -95,9 +98,13 @@ fn looks_like_range_attempt(suffix: &str) -> bool {
 }
 
 fn parse_range_spec(spec: &str) -> std::result::Result<ParsedLineRange, (String, String)> {
-    let example = r#"Use `#start-end` or `#start-EOF` with 1-indexed lines (e.g. `src/lib.rs#1-25`)."#;
+    let example =
+        r#"Use `#start-end` or `#start-EOF` with 1-indexed lines (e.g. `src/lib.rs#1-25`)."#;
     let Some((left, right)) = spec.split_once('-') else {
-        return Err((format!("Invalid range suffix '#{spec}'."), example.to_string()));
+        return Err((
+            format!("Invalid range suffix '#{spec}'."),
+            example.to_string(),
+        ));
     };
 
     let left_clean = left

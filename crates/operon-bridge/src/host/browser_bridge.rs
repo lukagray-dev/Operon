@@ -14,10 +14,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use operon_rs::tools::browser::{
-    BrowserClickRequest, BrowserClickResult, BrowserErrorKind, BrowserFillField,
-    BrowserFillResult, BrowserFuture, BrowserHost, BrowserHostError, BrowserNavigateAction,
-    BrowserNavigateResult, BrowserScrollRequest, BrowserScrollResult, BrowserSnapshotRequest,
-    BrowserSnapshotResult, BrowserTabInfo, BrowserTabsAction, BrowserTabsResult,
+    BrowserClickRequest, BrowserClickResult, BrowserErrorKind, BrowserFillField, BrowserFillResult,
+    BrowserFuture, BrowserHost, BrowserHostError, BrowserNavigateAction, BrowserNavigateResult,
+    BrowserScrollRequest, BrowserScrollResult, BrowserSnapshotRequest, BrowserSnapshotResult,
+    BrowserTabInfo, BrowserTabsAction, BrowserTabsResult,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -44,7 +44,8 @@ pub struct ReverseRpcBrowserHost {
 
 impl std::fmt::Debug for ReverseRpcBrowserHost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ReverseRpcBrowserHost").finish_non_exhaustive()
+        f.debug_struct("ReverseRpcBrowserHost")
+            .finish_non_exhaustive()
     }
 }
 
@@ -123,9 +124,8 @@ impl BrowserHost for ReverseRpcBrowserHost {
         action: BrowserTabsAction,
     ) -> BrowserFuture<'_, Result<BrowserTabsResult, BrowserHostError>> {
         Box::pin(async move {
-            let args = serde_json::to_value(action).map_err(|e| {
-                BrowserHostError::new(BrowserErrorKind::HostError, e.to_string())
-            })?;
+            let args = serde_json::to_value(action)
+                .map_err(|e| BrowserHostError::new(BrowserErrorKind::HostError, e.to_string()))?;
             self.call_browser("browser_tabs", args, REVERSE_BROWSER_TIMEOUT)
                 .await
         })
@@ -137,9 +137,8 @@ impl BrowserHost for ReverseRpcBrowserHost {
         action: BrowserNavigateAction,
     ) -> BrowserFuture<'_, Result<BrowserNavigateResult, BrowserHostError>> {
         Box::pin(async move {
-            let mut args = serde_json::to_value(action).map_err(|e| {
-                BrowserHostError::new(BrowserErrorKind::HostError, e.to_string())
-            })?;
+            let mut args = serde_json::to_value(action)
+                .map_err(|e| BrowserHostError::new(BrowserErrorKind::HostError, e.to_string()))?;
             if let Some(id) = tab_id
                 && let Some(obj) = args.as_object_mut()
             {
@@ -155,9 +154,8 @@ impl BrowserHost for ReverseRpcBrowserHost {
         req: BrowserSnapshotRequest,
     ) -> BrowserFuture<'_, Result<BrowserSnapshotResult, BrowserHostError>> {
         Box::pin(async move {
-            let args = serde_json::to_value(req).map_err(|e| {
-                BrowserHostError::new(BrowserErrorKind::HostError, e.to_string())
-            })?;
+            let args = serde_json::to_value(req)
+                .map_err(|e| BrowserHostError::new(BrowserErrorKind::HostError, e.to_string()))?;
             self.call_browser("browser_snapshot", args, REVERSE_BROWSER_TIMEOUT)
                 .await
         })
@@ -168,9 +166,8 @@ impl BrowserHost for ReverseRpcBrowserHost {
         req: BrowserClickRequest,
     ) -> BrowserFuture<'_, Result<BrowserClickResult, BrowserHostError>> {
         Box::pin(async move {
-            let args = serde_json::to_value(req).map_err(|e| {
-                BrowserHostError::new(BrowserErrorKind::HostError, e.to_string())
-            })?;
+            let args = serde_json::to_value(req)
+                .map_err(|e| BrowserHostError::new(BrowserErrorKind::HostError, e.to_string()))?;
             self.call_browser("browser_click", args, REVERSE_BROWSER_TIMEOUT)
                 .await
         })
@@ -196,9 +193,8 @@ impl BrowserHost for ReverseRpcBrowserHost {
         req: BrowserScrollRequest,
     ) -> BrowserFuture<'_, Result<BrowserScrollResult, BrowserHostError>> {
         Box::pin(async move {
-            let args = serde_json::to_value(req).map_err(|e| {
-                BrowserHostError::new(BrowserErrorKind::HostError, e.to_string())
-            })?;
+            let args = serde_json::to_value(req)
+                .map_err(|e| BrowserHostError::new(BrowserErrorKind::HostError, e.to_string()))?;
             self.call_browser("browser_scroll", args, REVERSE_BROWSER_TIMEOUT)
                 .await
         })

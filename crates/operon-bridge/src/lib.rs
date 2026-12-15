@@ -21,8 +21,8 @@ pub mod remote;
 pub mod transport;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use operon_rs::config::schema::HostKind;
@@ -54,7 +54,8 @@ use crate::remote::client::RemoteClientManager;
 use crate::transport::{BroadcastSink, RpcSink};
 
 /// Map of pending reverse-RPC calls (`rev_<ULID>`) awaiting host replies.
-pub type PendingReverseCalls = Arc<Mutex<HashMap<String, oneshot::Sender<Result<Value, RpcError>>>>>;
+pub type PendingReverseCalls =
+    Arc<Mutex<HashMap<String, oneshot::Sender<Result<Value, RpcError>>>>>;
 
 /// Shared per-instance state backing [`RpcRouter`] with zero process-global session statics.
 pub struct BridgeState {
@@ -337,8 +338,11 @@ impl RpcRouter {
         if env.jsonrpc != "2.0" {
             let id = env.id?;
             return Some(
-                RpcResponse::err(id, RpcError::new(ERR_INVALID_REQUEST, "invalid JSON-RPC version"))
-                    .to_json_string(),
+                RpcResponse::err(
+                    id,
+                    RpcError::new(ERR_INVALID_REQUEST, "invalid JSON-RPC version"),
+                )
+                .to_json_string(),
             );
         }
 
@@ -481,6 +485,61 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    async fn viewer_routes_only_read_the_named_sessions_project() {
+        let tmp = TempRoot::new("viewer");
+        let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).unwrap();
+        let workspace = tmp.0.join("project");
+        fs::create_dir_all(&workspace).unwrap();
+        fs::write(workspace.join("file.txt"), "current file").unwrap();
+        fs::write(tmp.0.join("outside.txt"), "outside").unwrap();
+
+        // Exercise the real JSON transport so a handler rename or accidentally
+        // exposed remote namespace fails here, before reaching a webview.
+        async fn call(router: &RpcRouter, method: &str, params: Value) -> Value {
+            let request = serde_json::json!({
+                "jsonrpc":"2.0", "id":1, "method":method, "params":params
+            });
+            let frame = router.handle_json_str(&request.to_string()).await.unwrap();
+            serde_json::from_str(&frame).unwrap()
+        }
+        let created = call(
+            &router,
+            "session.create",
+            serde_json::json!({"mode": "work", "workspace_dir": workspace}),
+        )
+        .await;
+        let id = created["result"]["session"]["id"].as_str().unwrap();
+        let params = |path: &str| serde_json::json!({"session_id": id, "path": path, "workspace_dir": tmp.0});
+        let tree = call(&router, "viewer.list_directory", params("")).await;
+        assert_eq!(tree["result"]["entries"][0]["path"], "file.txt");
+        let file = call(&router, "viewer.read_file", params("file.txt")).await;
+        assert_eq!(file["result"]["text"], "current file");
+        let denied = call(&router, "viewer.read_file", params("../outside.txt")).await;
+        assert_eq!(denied["error"]["code"], -32001);
+        let missing = call(&router, "viewer.agent_diff", params("file.txt")).await;
+        assert!(missing["result"]["notice"].is_string());
+        let attachment = call(
+            &router,
+            "viewer.media",
+            serde_json::json!({"session_id": id, "media_id": "med_other"}),
+        )
+        .await;
+        assert!(attachment["error"].is_object());
+        for method in [
+            "viewer.list_directory",
+            "viewer.read_file",
+            "viewer.git_changes",
+            "viewer.git_diff",
+            "viewer.agent_changes",
+            "viewer.agent_diff",
+            "viewer.media",
+        ] {
+            assert!(!crate::remote::host::is_allowed_remote_method(method));
+        }
+    }
+
+    #[tokio::test]
     async fn router_validates_envelope_and_returns_method_not_found() {
         let tmp = TempRoot::new("notfound");
         let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).expect("router");
@@ -498,7 +557,10 @@ mod tests {
     async fn router_rejects_malformed_json_and_ignores_notifications() {
         let tmp = TempRoot::new("malformed");
         let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).expect("router");
-        let err_reply = router.handle_json_str("{bad").await.expect("error expected");
+        let err_reply = router
+            .handle_json_str("{bad")
+            .await
+            .expect("error expected");
         let parsed: Value = serde_json::from_str(&err_reply).expect("valid json");
         assert_eq!(parsed["error"]["code"], -32700);
 
@@ -531,7 +593,10 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(info["result"]["capabilities"]["has_shell"], !cfg!(any(target_os = "android", target_os = "ios")));
+        assert_eq!(
+            info["result"]["capabilities"]["has_shell"],
+            !cfg!(any(target_os = "android", target_os = "ios"))
+        );
 
         let settings: Value = serde_json::from_str(
             &router
@@ -566,9 +631,11 @@ mod tests {
         .unwrap();
         let prov_list = providers["result"]["providers"].as_array().unwrap();
         assert_eq!(prov_list.len(), 13);
-        assert!(prov_list.iter().all(|p| {
-            p["configured"] == false && p["models"].as_array().unwrap().is_empty()
-        }));
+        assert!(
+            prov_list.iter().all(|p| {
+                p["configured"] == false && p["models"].as_array().unwrap().is_empty()
+            })
+        );
 
         let voice_stop: Value = serde_json::from_str(
             &router
@@ -662,8 +729,7 @@ mod tests {
         .unwrap();
         let mut profile = settings["result"]["profile_redacted"].clone();
         profile["providers"]["openai"]["api_key"] = serde_json::json!("sk-bridge-test");
-        profile["providers"]["openai"]["base_url"] =
-            serde_json::json!(format!("http://{addr}/v1"));
+        profile["providers"]["openai"]["base_url"] = serde_json::json!(format!("http://{addr}/v1"));
         profile["providers"]["openai"]["enabled"] = serde_json::json!(true);
         profile["defaults"]["work_provider"] = serde_json::json!("openai");
         profile["defaults"]["work_model"] = serde_json::json!("gpt-4o");
@@ -704,10 +770,9 @@ mod tests {
                 "model": "gpt-4o"
             }
         });
-        let send_resp: Value = serde_json::from_str(
-            &router.handle_json_str(&send_req.to_string()).await.unwrap(),
-        )
-        .unwrap();
+        let send_resp: Value =
+            serde_json::from_str(&router.handle_json_str(&send_req.to_string()).await.unwrap())
+                .unwrap();
         assert_eq!(send_resp["result"]["accepted"], true);
 
         // Read streamed `session.event` frames until `Done`.
@@ -716,7 +781,10 @@ mod tests {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            assert!(!remaining.is_zero(), "timed out waiting for Done notification");
+            assert!(
+                !remaining.is_zero(),
+                "timed out waiting for Done notification"
+            );
             let n = tokio::time::timeout(remaining, reader.read(&mut tmp_chunk))
                 .await
                 .unwrap()
@@ -750,7 +818,9 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let msgs = get_resp["result"]["session"]["messages"].as_array().unwrap();
+        let msgs = get_resp["result"]["session"]["messages"]
+            .as_array()
+            .unwrap();
         assert_eq!(msgs.len(), 3);
         let asst_id = msgs[2]["id"].as_str().unwrap();
 
@@ -787,7 +857,12 @@ mod tests {
         )
         .unwrap();
         let forked_id = fork_resp["result"]["session"]["id"].as_str().unwrap();
-        assert!(fork_resp["result"]["session"]["title"].as_str().unwrap().ends_with("(Fork)"));
+        assert!(
+            fork_resp["result"]["session"]["title"]
+                .as_str()
+                .unwrap()
+                .ends_with("(Fork)")
+        );
 
         let rb_resp: Value = serde_json::from_str(
             &router
@@ -804,7 +879,13 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(rb_resp["result"]["session"]["messages"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            rb_resp["result"]["session"]["messages"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
 
         let del_resp: Value = serde_json::from_str(
             &router
@@ -978,7 +1059,10 @@ mod tests {
 
         while !saw_done {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            assert!(!remaining.is_zero(), "timed out waiting for AskQuestion/Done");
+            assert!(
+                !remaining.is_zero(),
+                "timed out waiting for AskQuestion/Done"
+            );
             let n = tokio::time::timeout(remaining, reader.read(&mut tmp_chunk))
                 .await
                 .unwrap()
@@ -1039,7 +1123,9 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let msgs = get_resp["result"]["session"]["messages"].as_array().unwrap();
+        let msgs = get_resp["result"]["session"]["messages"]
+            .as_array()
+            .unwrap();
         assert_eq!(msgs.len(), 5); // ts + user + asst(ask) + tool(answer) + asst(final)
     }
 
@@ -1436,7 +1522,10 @@ mod tests {
 
         while !saw_done {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            assert!(!remaining.is_zero(), "timed out waiting for reverse-RPC / Done");
+            assert!(
+                !remaining.is_zero(),
+                "timed out waiting for reverse-RPC / Done"
+            );
             let n = tokio::time::timeout(remaining, reader.read(&mut tmp_chunk))
                 .await
                 .unwrap()
@@ -1488,7 +1577,12 @@ mod tests {
                         "id": rev_id,
                         "result": result_payload
                     });
-                    assert!(router.handle_json_str(&reply_frame.to_string()).await.is_none());
+                    assert!(
+                        router
+                            .handle_json_str(&reply_frame.to_string())
+                            .await
+                            .is_none()
+                    );
                 } else if msg.get("method").and_then(Value::as_str) == Some("session.event")
                     && msg["params"]["event"]["type"] == "Done"
                 {
@@ -1556,7 +1650,9 @@ mod tests {
         let _ = pump.await;
         let emitted = frames.lock().unwrap();
         assert!(
-            emitted.iter().any(|f| f.contains("\"method\":\"storage.changed\"")),
+            emitted
+                .iter()
+                .any(|f| f.contains("\"method\":\"storage.changed\"")),
             "expected storage.changed notification frame on sink"
         );
     }

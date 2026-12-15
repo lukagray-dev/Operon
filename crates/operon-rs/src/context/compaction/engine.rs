@@ -36,7 +36,10 @@ pub struct CompactionPlan {
 ///
 /// Returns `None` if there is nothing prior to the latest user turn to compact.
 #[must_use]
-pub fn prepare_compaction(messages: &[SessionMessage], active_from: usize) -> Option<CompactionPlan> {
+pub fn prepare_compaction(
+    messages: &[SessionMessage],
+    active_from: usize,
+) -> Option<CompactionPlan> {
     let start = active_from.min(messages.len());
     let latest_user_idx = messages
         .iter()
@@ -208,11 +211,36 @@ mod tests {
             initial_snapshot: None,
             sources: None,
             messages: vec![
-                make_msg("m0", MessageRole::System, MessageKind::TurnTimestamp, "> ts 1"),
-                make_msg("m1", MessageRole::User, MessageKind::Message, "First prompt"),
-                make_msg("m2", MessageRole::Assistant, MessageKind::Message, "First reply"),
-                make_msg("m3", MessageRole::System, MessageKind::TurnTimestamp, "> ts 2"),
-                make_msg("m4", MessageRole::User, MessageKind::Message, "Latest prompt"),
+                make_msg(
+                    "m0",
+                    MessageRole::System,
+                    MessageKind::TurnTimestamp,
+                    "> ts 1",
+                ),
+                make_msg(
+                    "m1",
+                    MessageRole::User,
+                    MessageKind::Message,
+                    "First prompt",
+                ),
+                make_msg(
+                    "m2",
+                    MessageRole::Assistant,
+                    MessageKind::Message,
+                    "First reply",
+                ),
+                make_msg(
+                    "m3",
+                    MessageRole::System,
+                    MessageKind::TurnTimestamp,
+                    "> ts 2",
+                ),
+                make_msg(
+                    "m4",
+                    MessageRole::User,
+                    MessageKind::Message,
+                    "Latest prompt",
+                ),
             ],
         };
 
@@ -221,7 +249,8 @@ mod tests {
             .expect("compaction plan 1");
         assert_eq!(plan1.slice_start, 0);
         assert_eq!(plan1.insert_index, 3);
-        let idx1 = apply_compaction_checkpoint(&mut bundle, &plan1, "Checkpoint 1".into(), 190_000, 1_500);
+        let idx1 =
+            apply_compaction_checkpoint(&mut bundle, &plan1, "Checkpoint 1".into(), 190_000, 1_500);
         assert_eq!(idx1, 3);
         assert_eq!(bundle.context.active_from_message_index, 3);
         assert_eq!(bundle.messages.len(), 6);
@@ -229,15 +258,35 @@ mod tests {
         assert_eq!(bundle.messages[5].id, "m4");
 
         // Append another assistant reply + new user turn, then run Compaction #2.
-        bundle.messages.push(make_msg("m5", MessageRole::Assistant, MessageKind::Message, "Second reply"));
-        bundle.messages.push(make_msg("m6", MessageRole::System, MessageKind::TurnTimestamp, "> ts 3"));
-        bundle.messages.push(make_msg("m7", MessageRole::User, MessageKind::Message, "Third prompt"));
+        bundle.messages.push(make_msg(
+            "m5",
+            MessageRole::Assistant,
+            MessageKind::Message,
+            "Second reply",
+        ));
+        bundle.messages.push(make_msg(
+            "m6",
+            MessageRole::System,
+            MessageKind::TurnTimestamp,
+            "> ts 3",
+        ));
+        bundle.messages.push(make_msg(
+            "m7",
+            MessageRole::User,
+            MessageKind::Message,
+            "Third prompt",
+        ));
 
         let plan2 = prepare_compaction(&bundle.messages, bundle.context.active_from_message_index)
             .expect("compaction plan 2");
         assert_eq!(plan2.slice_start, 3);
-        assert!(plan2.summarization_prompt.contains("PRIOR COMPACTION SUMMARY"));
-        let idx2 = apply_compaction_checkpoint(&mut bundle, &plan2, "Checkpoint 2".into(), 192_000, 1_800);
+        assert!(
+            plan2
+                .summarization_prompt
+                .contains("PRIOR COMPACTION SUMMARY")
+        );
+        let idx2 =
+            apply_compaction_checkpoint(&mut bundle, &plan2, "Checkpoint 2".into(), 192_000, 1_800);
         assert_eq!(bundle.context.active_from_message_index, idx2);
         // Original messages 0..3 remain untouched in history!
         assert_eq!(bundle.messages[1].id, "m1");

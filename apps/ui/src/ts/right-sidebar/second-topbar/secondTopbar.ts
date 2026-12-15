@@ -13,6 +13,7 @@ import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/wor
 import { messagesState } from "../../main-content/messages/shared/state.js";
 import { appState } from "../../shared/state.js";
 import { resolveArtifactDocument } from "../main-content/artifacts/state.js";
+import { openArtifactSource } from "../main-content/artifacts/ipc.js";
 import { reviewState } from "../main-content/review/state.js";
 import type { ReviewScope } from "../main-content/review/types.js";
 import { sideQuestionState } from "../main-content/side-question/state.js";
@@ -261,16 +262,13 @@ function openSecondTopbarMenu(
       openFileBtn.setAttribute("role", "menuitem");
       openFileBtn.appendChild(createIcon("icon-right-sidebar-code"));
       const label = document.createElement("span");
-      label.textContent = "Open in Explorer";
+      label.textContent =
+        appState.getHostKind() === "vscode" ? "Open in Editor" : "Open in Explorer";
       openFileBtn.appendChild(label);
       openFileBtn.addEventListener("click", (event) => {
         event.stopPropagation();
         dismissSecondTopbarMenu();
-        rightSidebarState.openTab({
-          kind: "explorer",
-          title: tab.title,
-          filePath: tab.filePath,
-        });
+        if (tab.filePath) void openArtifactSource(tab.filePath, tab.title);
       });
       menu.appendChild(openFileBtn);
     }
@@ -358,6 +356,7 @@ export function renderRightSidebarSecondTopbar(
   container: HTMLElement,
   model: RightSidebarDisplayModel,
   onRefreshExplorer: () => void,
+  onRevealDirectory: (path: string) => void,
 ): void {
   const tab = model.activeTab;
   if (!tab || model.isEmptyState) {
@@ -413,9 +412,7 @@ export function renderRightSidebarSecondTopbar(
       itemBtn.addEventListener("click", () => {
         if (!crumb.isFile) {
           rightSidebarState.setExplorerSidebarOpen(true);
-          if (crumb.path) {
-            rightSidebarState.expandDir(crumb.path);
-          }
+          onRevealDirectory(crumb.path);
         }
       });
 
@@ -447,6 +444,7 @@ export function renderRightSidebarSecondTopbar(
 
     const totals = document.createElement("span");
     totals.className = "review-topbar-totals";
+    totals.title = "Selected file changes";
     const addTotal = document.createElement("span");
     addTotal.className = "rev-stat-add";
     addTotal.textContent = `+${revModel.totalInsertions}`;
@@ -516,8 +514,8 @@ export function renderRightSidebarSecondTopbar(
     refreshBtn.id = "btn-second-topbar-refresh";
     refreshBtn.type = "button";
     refreshBtn.className = "right-sidebar-topbar-btn";
-    refreshBtn.title = "Refresh workspace tree";
-    refreshBtn.setAttribute("aria-label", "Refresh workspace tree");
+    refreshBtn.title = "Refresh workspace and file";
+    refreshBtn.setAttribute("aria-label", refreshBtn.title);
     refreshBtn.appendChild(createIcon("icon-right-sidebar-refresh"));
     refreshBtn.addEventListener("click", () => {
       onRefreshExplorer();
@@ -552,6 +550,19 @@ export function renderRightSidebarSecondTopbar(
       openCommitCaretMenu(commitCaret);
     });
 
+    // The desktop bridge currently provides read-only Git status and diffs.
+    if (model.hostKind === "desktop") {
+      commitPrimary.disabled = commitCaret.disabled = true;
+      commitPrimary.title = commitCaret.title = "Commit is unavailable in read-only Review";
+      const refresh = document.createElement("button");
+      refresh.type = "button";
+      refresh.className = "right-sidebar-topbar-btn";
+      refresh.title = "Refresh changes";
+      refresh.setAttribute("aria-label", refresh.title);
+      refresh.appendChild(createIcon("icon-right-sidebar-refresh"));
+      refresh.addEventListener("click", () => reviewState.refresh());
+      right.appendChild(refresh);
+    }
     splitCommit.append(commitPrimary, commitCaret);
     right.appendChild(splitCommit);
 

@@ -207,9 +207,8 @@ pub fn restore_main_window(app: &AppHandle) {
 fn build_tray_icon(app: &AppHandle) -> Result<TrayIcon, String> {
     let show_item = MenuItem::with_id(app, MENU_SHOW_ID, "Show Operon", true, None::<&str>)
         .map_err(|e| format!("failed to create Show Operon tray item: {e}"))?;
-    let new_win_item =
-        MenuItem::with_id(app, MENU_NEW_WINDOW_ID, "New Window", true, None::<&str>)
-            .map_err(|e| format!("failed to create New Window tray item: {e}"))?;
+    let new_win_item = MenuItem::with_id(app, MENU_NEW_WINDOW_ID, "New Window", true, None::<&str>)
+        .map_err(|e| format!("failed to create New Window tray item: {e}"))?;
     let separator = PredefinedMenuItem::separator(app)
         .map_err(|e| format!("failed to create tray separator: {e}"))?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, "Quit Operon", true, None::<&str>)
@@ -369,8 +368,7 @@ pub fn sync_autostart(enabled: bool) -> Result<(), String> {
         let config_dir = std::env::var_os("XDG_CONFIG_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
-                std::env::var_os("HOME")
-                    .map(|h| std::path::PathBuf::from(h).join(".config"))
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
             })
             .ok_or_else(|| "cannot resolve XDG config directory for autostart".to_string())?;
         let autostart_dir = config_dir.join("autostart");
@@ -438,7 +436,10 @@ mod tests {
     #[test]
     fn load_behavior_from_path_reads_valid_json_and_falls_back_on_missing() {
         let missing = PathBuf::from("/nonexistent/operon/config.json");
-        assert_eq!(load_behavior_from_path(&missing), AppBehaviorConfig::default());
+        assert_eq!(
+            load_behavior_from_path(&missing),
+            AppBehaviorConfig::default()
+        );
 
         let temp_dir = std::env::temp_dir().join(format!(
             "operon_desktop_behavior_test_{}",

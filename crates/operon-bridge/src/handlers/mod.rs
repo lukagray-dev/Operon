@@ -16,6 +16,8 @@ pub mod remote;
 pub mod session;
 pub mod settings;
 pub mod sync;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod viewer;
 pub mod voice;
 
 use serde_json::{Value, json};
@@ -64,6 +66,10 @@ pub async fn dispatch_method(
         }
 
         m if m.starts_with("provider.") => provider::handle(state, m, params).await,
+
+        // The remote relay only permits selected namespaces. File viewing stays local.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        m if m.starts_with("viewer.") => viewer::handle(state, m, params).await,
 
         m if m.starts_with("session.") || m.starts_with("workspace.") => {
             session::handle(state, m, params).await

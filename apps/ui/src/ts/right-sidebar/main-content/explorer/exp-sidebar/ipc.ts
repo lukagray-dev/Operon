@@ -8,31 +8,23 @@
 import { getRpc } from "../../../../shared/rpc.js";
 import type { WorkspaceEntryDto } from "./types.js";
 
-/** Fetches workspace directories and files via `workspace.list_entries`. */
+/** Page immediate children independently of the composer lookup limits. */
 export async function fetchWorkspaceTreeEntriesIpc(
-  workspaceDir: string,
+  session_id: string,
+  path: string,
+  current: () => boolean,
 ): Promise<WorkspaceEntryDto[]> {
-  const [dirsRes, filesRes] = await Promise.all([
-    getRpc().call<{ entries: WorkspaceEntryDto[] }>("workspace.list_entries", {
-      workspace_dir: workspaceDir,
-      kind: "directories",
-      query: "",
-      limit: 500,
-    }),
-    getRpc().call<{ entries: WorkspaceEntryDto[] }>("workspace.list_entries", {
-      workspace_dir: workspaceDir,
-      kind: "files",
-      query: "",
-      limit: 1000,
-    }),
-  ]);
-
-  const combined: WorkspaceEntryDto[] = [];
-  if (Array.isArray(dirsRes.entries)) {
-    combined.push(...dirsRes.entries);
+  const entries: WorkspaceEntryDto[] = [];
+  let offset = 0;
+  while (current()) {
+    const page = await getRpc().call<{ entries: WorkspaceEntryDto[]; next_offset: number | null }>(
+      "viewer.list_directory",
+      { session_id, path, offset },
+    );
+    entries.push(...page.entries);
+    if (page.next_offset == null) break;
+    if (page.next_offset <= offset) throw new Error("Invalid directory page");
+    offset = page.next_offset;
   }
-  if (Array.isArray(filesRes.entries)) {
-    combined.push(...filesRes.entries);
-  }
-  return combined;
+  return entries;
 }

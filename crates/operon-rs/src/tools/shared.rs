@@ -183,7 +183,8 @@ mod tests {
 
     #[test]
     fn unwraps_valid_stringified_json_array_and_reports_syntax_error_inside_broken_string() {
-        let wrapped = json!("[{\"path\":\"a.txt\",\"edits\":[{\"old_string\":\"1\",\"new_string\":\"2\"}]}]");
+        let wrapped =
+            json!("[{\"path\":\"a.txt\",\"edits\":[{\"old_string\":\"1\",\"new_string\":\"2\"}]}]");
         let ok = parse_required_json_array(
             Some(&wrapped),
             "operations",

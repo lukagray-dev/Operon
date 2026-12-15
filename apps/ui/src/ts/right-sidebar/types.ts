@@ -9,10 +9,10 @@ import type { SummaryArtifactItem } from "../main-content/summary-panel/types.js
 
 /** Tab / quick-action kinds hosted inside `#right-sidebar`. */
 export type RightSidebarTabKind =
-  "explorer" | "review" | "terminal" | "browser" | "side-chat" | "artifacts";
+  "explorer" | "review" | "terminal" | "browser" | "side-chat" | "artifacts" | "media";
 
 /** Quick-action identifiers shown in the Right Sidebar Empty State. */
-export type RightSidebarQuickActionId = RightSidebarTabId;
+export type RightSidebarQuickActionId = RightSidebarTabId | "media";
 
 /** Single opened tab rendered inside the First Topbar (`right-sidebar/topbar/`). */
 export interface RightSidebarTab {
@@ -21,6 +21,7 @@ export interface RightSidebarTab {
   title: string;
   iconClass: string;
   filePath?: string;
+  workspaceDir?: string | null;
   fileIconSrc?: string | null;
   closable: boolean;
 }

@@ -90,7 +90,10 @@ mod tests {
                 enabled: true,
                 transport: McpTransport::Stdio,
                 command: Some("npx".into()),
-                args: Some(vec!["-y".into(), "@modelcontextprotocol/server-github".into()]),
+                args: Some(vec![
+                    "-y".into(),
+                    "@modelcontextprotocol/server-github".into(),
+                ]),
                 env: None,
                 url: None,
                 headers: None,

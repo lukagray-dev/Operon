@@ -14,6 +14,10 @@ import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import * as vscode from "vscode";
 import { DaemonClient, resolveDaemonBinary } from "./daemonClient";
+import { FileViewer } from "./fileViewer";
+
+// Sidebar and standalone webviews share one content provider per extension host.
+let fileViewer: FileViewer;
 import { renderWebviewHtml, type RenderWebviewHtmlOptions } from "./webviewHtml";
 
 /** Resolves the static UI folder (`ui/` packaged in extension, or monorepo `../ui/dist`). */
@@ -263,6 +267,16 @@ function attachRpcBridge(
       });
     };
 
+    if (parsedRequest.method === "shell.open_file" || parsedRequest.method === "shell.open_diff") {
+      try {
+        await fileViewer.open(parsedRequest.method, parsedRequest.params ?? {});
+        await replyOk({ ok: true });
+      } catch (error) {
+        await replyErr(-32603, error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
+
     // Intercept `shell.open_settings` in the extension host to launch an editor-area WebviewPanel tab.
     if (parsedRequest.method === "shell.open_settings") {
       const tab =
@@ -397,7 +411,8 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
 export function activate(context: vscode.ExtensionContext): void {
   const daemonBin = resolveDaemonBinary(context.extensionPath);
   const daemon = new DaemonClient(daemonBin);
-  context.subscriptions.push(daemon);
+  fileViewer = new FileViewer(vscode, daemon);
+  context.subscriptions.push(daemon, fileViewer);
 
   const activeWorkspaceWebviews = new Set<vscode.Webview>();
   const registerWorkspaceWebview = (webview: vscode.Webview): vscode.Disposable => {

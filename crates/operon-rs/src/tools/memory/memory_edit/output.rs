@@ -8,7 +8,10 @@ pub fn format_memory_edit_reports(reports: &[FileEditReport]) -> String {
     let raw = format_edit_reports(reports);
     if let Some(rest) = raw.strip_prefix("=== Applied ") {
         let count = reports.len();
-        if reports.iter().all(|r| r.file_error.is_none() && r.failed_hunks == 0) {
+        if reports
+            .iter()
+            .all(|r| r.file_error.is_none() && r.failed_hunks == 0)
+        {
             let mut lines = raw.lines().collect::<Vec<_>>();
             if !lines.is_empty() {
                 let header = format!("=== Edited {count} memory file(s) ===");

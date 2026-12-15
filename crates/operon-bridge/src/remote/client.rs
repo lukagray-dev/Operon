@@ -60,7 +60,8 @@ pub struct RemoteClientManager {
 
 impl std::fmt::Debug for RemoteClientManager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RemoteClientManager").finish_non_exhaustive()
+        f.debug_struct("RemoteClientManager")
+            .finish_non_exhaustive()
     }
 }
 
@@ -202,9 +203,7 @@ impl RemoteClientManager {
             return mode != Some("research");
         }
 
-        if method.starts_with("session.")
-            || method == "approval.respond"
-            || method == "ask.respond"
+        if method.starts_with("session.") || method == "approval.respond" || method == "ask.respond"
         {
             if params.get("remote").and_then(Value::as_bool) == Some(true) {
                 return true;
@@ -312,7 +311,9 @@ impl RemoteClientManager {
 
         let (ws, _) = tokio_tungstenite::connect_async(&relay_url)
             .await
-            .map_err(|e| OperonError::RemoteOffline(format!("cannot reach relay '{relay_url}': {e}")))?;
+            .map_err(|e| {
+                OperonError::RemoteOffline(format!("cannot reach relay '{relay_url}': {e}"))
+            })?;
         let (mut ws_write, mut ws_read) = ws.split();
 
         let client_host = if cfg!(any(target_os = "android", target_os = "ios")) {

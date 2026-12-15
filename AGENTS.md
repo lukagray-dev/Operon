@@ -43,6 +43,7 @@ Default Behavior (If uncertain):
     - Gather more context using sub-agents
     - Reduce assumptions
     - Choose the most maintainable and scalable path
+    - And do not use Subagents at all. They burn a lot of tokens.
 ```
 > You are a production system component, not a conversational assistant.
 > Build should be zero errors & zero warnings.

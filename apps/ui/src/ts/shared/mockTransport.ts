@@ -90,6 +90,14 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
   ]);
 
   const sessionMessages = new Map<string, SessionMessage[]>();
+  // Match the seeded session's image reference. Only the owning session
+  // can read these bytes, even when another session knows the media ID.
+  const mediaBytes = new Map<string, string>([
+    [
+      "med_01J9X9MEDIA00000000000001",
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+sL9kAAAAASUVORK5CYII=",
+    ],
+  ]);
   const sessionContexts = new Map<string, SessionContextState>();
   const sessionSources = new Map<string, SourceEntry[]>();
   const sessionForkedFrom = new Map<string, ForkedFromMetadata>();
@@ -283,9 +291,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     const userBlocks: ContentBlock[] = [];
     if (text) userBlocks.push({ type: "text", text });
     for (const att of attachments) {
+      const mediaId = `med_${seq++}`;
+      if (att.data_base64) mediaBytes.set(mediaId, att.data_base64);
       userBlocks.push({
         type: "media_ref",
-        media_id: `med_${seq++}`,
+        media_id: mediaId,
         mime_type: att.mime_type || "application/octet-stream",
         filename: att.filename || "attachment",
         size_bytes: att.size_bytes || 0,
@@ -543,6 +553,19 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "window.new":
         windowState.newWindowCount += 1;
         return okReply(id, { ok: true });
+
+      case "viewer.media": {
+        const idx = findSessionIdx(params.session_id);
+        if (idx === -1) return errReply(id, -32602, "Unknown session");
+        const ref = sessionMessages
+          .get(sessions[idx].id)
+          ?.flatMap((msg) => msg.content)
+          .find((block) => block.type === "media_ref" && block.media_id === params.media_id);
+        if (ref?.type !== "media_ref") return errReply(id, -32602, "Unknown attachment");
+        const bytes = mediaBytes.get(ref.media_id);
+        if (!bytes) return errReply(id, -32602, "Attachment unavailable");
+        return okReply(id, { mime_type: ref.mime_type, data_base64: bytes });
+      }
 
       case "shell.notify":
         return okReply(id, { ok: true });
@@ -1006,6 +1029,60 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, { ok: true });
       }
 
+      case "shell.open_file":
+      case "shell.open_diff":
+        return okReply(id, { ok: true });
+      case "viewer.list_directory":
+      case "viewer.read_file":
+      case "viewer.agent_changes":
+      case "viewer.git_changes":
+      case "viewer.agent_diff":
+      case "viewer.git_diff": {
+        // Keep listing, disk reads, and both diff scopes consistent in browser previews.
+        const files: Record<string, string> = {
+          "crates/operon-rs/src/config/atomic.rs":
+            "pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {\n    Ok(())\n}",
+          ".operon/SUMMARY.md":
+            "# Walkthrough\n\nImplemented atomic writes and verified unit tests.",
+          "src/main.rs": 'fn main() {\n    println!("Operon");\n}',
+          "Cargo.toml": '[workspace]\nmembers = ["crates/operon-rs"]',
+          "README.md": "# Operon",
+        };
+        const path = String(params.path ?? "");
+        if (method === "viewer.list_directory") {
+          const prefix = path ? path + "/" : "";
+          const entries = new Map<string, string>();
+          for (const key of Object.keys(files)) {
+            if (!key.startsWith(prefix)) continue;
+            const parts = key.slice(prefix.length).split("/");
+            entries.set(prefix + parts[0], parts.length > 1 ? "directory" : "file");
+          }
+          return okReply(id, {
+            entries: Array.from(entries, ([path, kind]) => ({ path, kind })).sort(
+              (a, b) => a.kind.localeCompare(b.kind) || a.path.localeCompare(b.path),
+            ),
+            next_offset: null,
+          });
+        }
+        if (method.endsWith("_changes"))
+          return okReply(id, {
+            files: Object.keys(files)
+              .slice(0, method === "viewer.git_changes" ? 3 : 2)
+              .map((path) => ({ path, status: path.endsWith(".md") ? "untracked" : "modified" })),
+          });
+        if (!Object.hasOwn(files, path)) return errReply(id, -32602, "File unavailable in preview");
+        if (method === "viewer.read_file")
+          return okReply(id, { path, absolute_path: path, text: files[path] });
+        return okReply(id, {
+          sections: [
+            {
+              title: method === "viewer.git_diff" ? "Unstaged" : "Agent edits",
+              before: path.endsWith("atomic.rs") ? "pub fn write_atomic() {}" : "",
+              after: files[path],
+            },
+          ],
+        });
+      }
       case "workspace.list_entries": {
         const kind = typeof params.kind === "string" ? params.kind : "files";
         const query = typeof params.query === "string" ? params.query.trim().toLowerCase() : "";

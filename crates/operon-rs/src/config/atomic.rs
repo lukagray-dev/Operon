@@ -98,8 +98,7 @@ pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<()> {
 
         file.write_all(bytes)
             .map_err(|e| OperonError::io(&tmp_path, e))?;
-        file.sync_all()
-            .map_err(|e| OperonError::io(&tmp_path, e))?;
+        file.sync_all().map_err(|e| OperonError::io(&tmp_path, e))?;
         Ok(())
     })();
 
@@ -137,6 +136,12 @@ pub async fn write_bytes_locked(
 ) -> Result<()> {
     let mutex = registry.lock_for(target);
     let _guard = mutex.lock().await;
+    write_bytes_under_guard(target, bytes).await
+}
+
+/// Callers performing a read-modify-write already own the path lock and must
+/// keep it across the read, atomic rename and history capture.
+pub(crate) async fn write_bytes_under_guard(target: &Path, bytes: Vec<u8>) -> Result<()> {
     let path_owned = target.to_path_buf();
     tokio::task::spawn_blocking(move || atomic_write_bytes(&path_owned, &bytes))
         .await
@@ -182,7 +187,8 @@ mod tests {
     struct TempDirGuard(PathBuf);
     impl TempDirGuard {
         fn new(label: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("operon-atomic-{label}-{}", Uuid::new_v4()));
+            let dir =
+                std::env::temp_dir().join(format!("operon-atomic-{label}-{}", Uuid::new_v4()));
             fs::create_dir_all(&dir).expect("create temp dir");
             Self(dir)
         }

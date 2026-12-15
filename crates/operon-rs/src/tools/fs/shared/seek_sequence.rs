@@ -238,8 +238,7 @@ pub fn apply_sequential_edits(
             let old_lines = count_spanned_lines(&old_lf);
             let end_line = start_line + old_lines.saturating_sub(1);
 
-            let mut next_buf =
-                String::with_capacity(buffer.len() - old_lf.len() + new_lf.len());
+            let mut next_buf = String::with_capacity(buffer.len() - old_lf.len() + new_lf.len());
             next_buf.push_str(&buffer[..byte_pos]);
             next_buf.push_str(&new_lf);
             next_buf.push_str(&buffer[byte_pos + old_lf.len()..]);
@@ -487,6 +486,9 @@ mod tests {
                 new_string: "let b = 3;".into(),
             }],
         );
-        assert_eq!(unique.updated_text, "let a = 1;\r\nlet b = 3;\r\nlet a = 1;\r\n");
+        assert_eq!(
+            unique.updated_text,
+            "let a = 1;\r\nlet b = 3;\r\nlet a = 1;\r\n"
+        );
     }
 }

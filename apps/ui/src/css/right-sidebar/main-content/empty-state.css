@@ -260,3 +260,28 @@
   -webkit-mask-image: url("../../../assets/icons/right-sidebar/file-text.svg");
   mask-image: url("../../../assets/icons/right-sidebar/file-text.svg");
 }
+
+/* Media uses native details controls for keyboard and screen reader support. */
+.right-sidebar-media {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  font: 13px var(--ui-font);
+  color: var(--text-primary);
+}
+
+.right-sidebar-media summary {
+  cursor: pointer;
+}
+
+.right-sidebar-media img {
+  max-width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+.right-sidebar-media > * {
+  padding: 8px;
+}

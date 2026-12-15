@@ -42,7 +42,8 @@ pub fn tool_input_schema() -> Value {
 
 /// Validates raw JSON arguments into [`ReadFilesArgs`].
 pub fn parse_args(input: &Value) -> std::result::Result<ReadFilesArgs, (String, String)> {
-    const EXAMPLE: &str = r#"Example: {"paths": ["crates/operon-rs/Cargo.toml", "src/lib.rs#1-80"]}"#;
+    const EXAMPLE: &str =
+        r#"Example: {"paths": ["crates/operon-rs/Cargo.toml", "src/lib.rs#1-80"]}"#;
 
     if !input.is_object() {
         return Err((

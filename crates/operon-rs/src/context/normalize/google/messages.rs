@@ -36,11 +36,10 @@ pub fn build_gemini_contents(
                             filename,
                             ..
                         } => {
-                            let media_allowed = (supports_vision && mime_type.starts_with("image/"))
+                            let media_allowed = (supports_vision
+                                && mime_type.starts_with("image/"))
                                 || (supports_video && mime_type.starts_with("video/"));
-                            if media_allowed
-                                && let Some(b64) = media_base64.get(media_id)
-                            {
+                            if media_allowed && let Some(b64) = media_base64.get(media_id) {
                                 parts.push(json!({
                                     "inlineData": {
                                         "mimeType": mime_type,

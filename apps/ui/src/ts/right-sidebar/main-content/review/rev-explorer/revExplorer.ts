@@ -60,9 +60,8 @@ function appendReviewTreeNodes(
       continue;
     }
 
-    const change = changeMap.get(node.path.toLowerCase());
-    const isActive =
-      Boolean(activeFilePath) && activeFilePath!.toLowerCase() === node.path.toLowerCase();
+    const change = changeMap.get(node.path);
+    const isActive = Boolean(activeFilePath) && activeFilePath! === node.path;
 
     const row = document.createElement("button");
     row.type = "button";
@@ -92,14 +91,15 @@ function appendReviewTreeNodes(
       badge.className = `rev-explorer-badge is-${change.badge.toLowerCase()}`;
       badge.textContent = change.badge;
       badge.title =
-        change.badge === "U"
+        change.status ??
+        (change.badge === "U"
           ? `Untracked (+${change.insertions})`
-          : `Modified (+${change.insertions} -${change.deletions})`;
+          : `Modified (+${change.insertions} -${change.deletions})`);
       row.appendChild(badge);
     }
 
     row.addEventListener("click", () => {
-      reviewState.selectFile(node.path);
+      reviewState.selectFile(change?.path ?? node.path);
     });
     container.appendChild(row);
   }
@@ -190,9 +190,15 @@ export function renderRevExplorer(parent: HTMLElement, model: ReviewDisplayModel
   } else {
     const changeMap = new Map<string, ReviewFileChange>();
     for (const file of model.files) {
-      changeMap.set(file.path.toLowerCase(), file);
+      changeMap.set(file.path.replace(/^\/+/, ""), file);
     }
-    appendReviewTreeNodes(treeScroll, treeNodes, 0, model.selectedFile?.path ?? null, changeMap);
+    appendReviewTreeNodes(
+      treeScroll,
+      treeNodes,
+      0,
+      model.selectedFile?.path.replace(/^\/+/, "") ?? null,
+      changeMap,
+    );
   }
 
   pane.appendChild(treeScroll);

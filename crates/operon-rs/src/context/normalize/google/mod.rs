@@ -101,11 +101,11 @@ pub fn build_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::schema::PermissionPolicyDecision;
     use crate::context::normalize::NormalizedStreamDelta;
     use crate::context::types::{
         ContentBlock, LoadedTool, MessageKind, MessageRole, SessionMessage,
     };
-    use crate::config::schema::PermissionPolicyDecision;
     use crate::providers::{ApiCredentials, ModelConfig, Provider, SecretString};
     use std::collections::HashMap;
 
@@ -169,7 +169,10 @@ mod tests {
             req.url,
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
         );
-        assert_eq!(req.body["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+        assert_eq!(
+            req.body["generationConfig"]["thinkingConfig"]["includeThoughts"],
+            true
+        );
         let decl_params = &req.body["tools"][0]["functionDeclarations"][0]["parameters"];
         assert!(decl_params.get("$schema").is_none());
         assert!(decl_params.get("additionalProperties").is_none());

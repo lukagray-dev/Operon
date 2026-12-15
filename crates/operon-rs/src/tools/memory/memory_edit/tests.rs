@@ -51,7 +51,9 @@ async fn edits_memory_file_with_fuzzy_fallback() {
     let res = execute(&env.1, &env.2, &args).await;
     assert!(!res.is_error);
     assert!(res.content.contains("=== Edited 1 memory file(s) ==="));
-    assert!(fs::read_to_string(env.1.memory_dir().join("notes.md"))
-        .unwrap()
-        .contains("- User prefers dark theme"));
+    assert!(
+        fs::read_to_string(env.1.memory_dir().join("notes.md"))
+            .unwrap()
+            .contains("- User prefers dark theme")
+    );
 }

@@ -47,11 +47,12 @@ export function renderRevEditor(parent: HTMLElement, model: ReviewDisplayModel):
     empty.appendChild(createIcon("icon-right-sidebar-review"));
     const title = document.createElement("div");
     title.className = "editor-empty-title";
-    title.textContent = "No changes to review";
+    title.textContent = model.viewerMessage ?? "No changes to review";
     const sub = document.createElement("div");
     sub.className = "editor-empty-subtitle";
     sub.textContent = "Edited files will appear in Changes on the left with full inline diffs.";
-    empty.append(title, sub);
+    if (model.viewerMessage) empty.append(title);
+    else empty.append(title, sub);
     editor.appendChild(empty);
     parent.appendChild(editor);
     return;
@@ -126,7 +127,16 @@ export function renderRevEditor(parent: HTMLElement, model: ReviewDisplayModel):
   const codeScroll = document.createElement("div");
   codeScroll.className = "editor-code-scroll rev-editor-code-scroll";
 
-  for (const line of file.lines) {
+  function appendNotice(message: string) {
+    const note = document.createElement("div");
+    note.className = "review-status-banner";
+    note.textContent = message;
+    codeScroll.append(note);
+  }
+  if (file.notice) appendNotice(file.notice);
+  for (const [index, line] of file.lines.entries()) {
+    const heading = file.headings?.get(index);
+    if (heading) appendNotice(heading);
     const row = document.createElement("div");
     row.className = `editor-code-line rev-diff-line is-${line.type}`;
 

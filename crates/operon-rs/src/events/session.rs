@@ -69,6 +69,9 @@ pub enum SessionEvent {
         /// Assigned `[n]` source indices when AI Research search/fetch tools ran.
         #[serde(skip_serializing_if = "Option::is_none")]
         assigned_source_indices: Option<Vec<u32>>,
+        /// UI-only per-file execution metadata.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        file_outcomes: Vec<crate::session::store::activity::FileOutcome>,
     },
     /// Streamed visible assistant Markdown text delta.
     TextDelta {
@@ -286,6 +289,7 @@ mod tests {
                 is_error: false,
                 content: "=== Cargo.toml ===".into(),
                 duration_ms: Some(12),
+                file_outcomes: Vec::new(),
                 assigned_source_indices: None,
             },
             SessionEvent::TextDelta {

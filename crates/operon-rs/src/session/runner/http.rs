@@ -69,8 +69,9 @@ where
         match res {
             Ok(outcome) => return Ok(outcome),
             Err(err) => {
-                let can_retry =
-                    !emitted_any_delta && attempt < MAX_PRE_OUTPUT_RETRIES && is_retryable_stream_error(&err);
+                let can_retry = !emitted_any_delta
+                    && attempt < MAX_PRE_OUTPUT_RETRIES
+                    && is_retryable_stream_error(&err);
                 if !can_retry {
                     return Err(err);
                 }
@@ -221,8 +222,8 @@ where
             Err(err) => err.valid_up_to(),
         };
         if valid_up_to > 0 {
-            let chunk_str = std::str::from_utf8(&pending_bytes[..valid_up_to])
-                .expect("validated UTF-8 prefix");
+            let chunk_str =
+                std::str::from_utf8(&pending_bytes[..valid_up_to]).expect("validated UTF-8 prefix");
             line_buf.push_str(chunk_str);
             pending_bytes.drain(..valid_up_to);
         }
@@ -299,7 +300,9 @@ where
 fn is_retryable_stream_error(err: &OperonError) -> bool {
     match err {
         OperonError::Http(_) => true,
-        OperonError::Provider { status, message, .. } => match status {
+        OperonError::Provider {
+            status, message, ..
+        } => match status {
             None => message.contains("HTTP request failed") || message.contains("stalled"),
             Some(code) => *code == 408 || *code == 429 || *code >= 500,
         },
@@ -370,8 +373,8 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
     async fn done_without_trailing_blank_line_and_pre_output_retry_both_succeed() {

@@ -25,7 +25,8 @@ fn transitions_statuses_and_reports_missing_ids() {
     assert!(res.content.contains("[x] todo_01: A (completed)"));
     assert!(res.content.contains("[~] todo_02: B updated (in_progress)"));
 
-    let bad = parse_args(&json!({ "updates": [{ "id": "todo_99", "status": "completed" }] })).unwrap();
+    let bad =
+        parse_args(&json!({ "updates": [{ "id": "todo_99", "status": "completed" }] })).unwrap();
     let bad_res = execute(&mut todos, &bad);
     assert!(bad_res.is_error);
     assert!(bad_res.content.contains("todo_99"));

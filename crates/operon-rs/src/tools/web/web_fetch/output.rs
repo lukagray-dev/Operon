@@ -21,7 +21,10 @@ pub struct FetchedWebPage {
 #[must_use]
 pub fn format_fetched_page(source_index: Option<u32>, page: &FetchedWebPage) -> String {
     let header = match source_index {
-        Some(idx) => format!("=== Fetched [{idx}]: {} ({}) ===", page.title, page.final_url),
+        Some(idx) => format!(
+            "=== Fetched [{idx}]: {} ({}) ===",
+            page.title, page.final_url
+        ),
         None => format!("=== Fetched: {} ({}) ===", page.title, page.final_url),
     };
 

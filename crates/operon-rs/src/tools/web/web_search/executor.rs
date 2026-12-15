@@ -21,8 +21,7 @@ use super::output::SearchResultItem;
 const DUCKDUCKGO_HTML_ENDPOINT: &str = "https://html.duckduckgo.com/html/";
 const DUCKDUCKGO_LITE_ENDPOINT: &str = "https://lite.duckduckgo.com/lite/";
 
-const BROWSER_USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /// Executes `web_search` against DuckDuckGo HTML with one fallback to DuckDuckGo Lite.
 pub async fn execute(
@@ -67,8 +66,9 @@ async fn fetch_and_parse(
     args: &WebSearchArgs,
     is_lite: bool,
 ) -> std::result::Result<Vec<SearchResultItem>, WebSearchError> {
-    let mut target = Url::parse(endpoint)
-        .map_err(|e| WebSearchError::Network(format!("Invalid search endpoint '{endpoint}': {e}")))?;
+    let mut target = Url::parse(endpoint).map_err(|e| {
+        WebSearchError::Network(format!("Invalid search endpoint '{endpoint}': {e}"))
+    })?;
     target.query_pairs_mut().append_pair("q", &args.query);
 
     let resp = client
@@ -84,10 +84,9 @@ async fn fetch_and_parse(
         .map_err(|e| WebSearchError::Network(format!("Search request failed: {e}")))?;
 
     let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| WebSearchError::Network(format!("Failed reading search response body: {e}")))?;
+    let body = resp.text().await.map_err(|e| {
+        WebSearchError::Network(format!("Failed reading search response body: {e}"))
+    })?;
 
     if status.as_u16() == 202 || status.as_u16() == 429 || status.as_u16() == 403 {
         return Err(WebSearchError::RateLimitedOrBlocked {
@@ -246,13 +245,17 @@ pub fn unwrap_duckduckgo_url(raw_href: &str) -> Option<String> {
     let parsed = Url::parse(&full_candidate).ok()?;
 
     // Skip DuckDuckGo sponsored ad redirect links (`y.js`).
-    if parsed.host_str().is_some_and(|h| h.ends_with("duckduckgo.com"))
+    if parsed
+        .host_str()
+        .is_some_and(|h| h.ends_with("duckduckgo.com"))
         && parsed.path().starts_with("/y.js")
     {
         return None;
     }
 
-    if parsed.host_str().is_some_and(|h| h.ends_with("duckduckgo.com"))
+    if parsed
+        .host_str()
+        .is_some_and(|h| h.ends_with("duckduckgo.com"))
         && parsed.path().starts_with("/l/")
     {
         for (k, v) in parsed.query_pairs() {
