@@ -3,9 +3,7 @@
  * (`apps/ui/src/ts/right-sidebar/main-content/side-question/state.ts`).
  *
  * Manages per-tab ephemeral Side Question threads (`tabId -> thread`), draft text,
- * automatic concise thread titles (`Side Question: <Topic>`), and clean formatting.
- * Kept 100% DOM-free so thread creation, submission, and title derivation can be
- * thoroughly unit-tested in Node.
+ * pending/completed/error turn transitions, and thread title formatting without touching DOM.
  */
 
 import {
@@ -20,18 +18,12 @@ type SideQuestionListener = () => void;
 
 const DEFAULT_SIDE_QUESTION_TITLE = "New Side Question";
 
-/** Derives a crisp, human-readable Side Question title from the first prompt. */
+/** Derives a concise initial thread title from the user's first prompt. */
 export function deriveSideQuestionTitle(rawPrompt: string): string {
   const clean = rawPrompt.replace(/\s+/g, " ").trim();
   if (!clean) {
     return DEFAULT_SIDE_QUESTION_TITLE;
   }
-
-  const lower = clean.toLowerCase();
-  if (/^(hi|hello|hey|yo|good\s+(morning|afternoon|evening))[\s!?.]*$/i.test(lower)) {
-    return "General Greeting";
-  }
-
   const clipped = clean.length > 36 ? `${clean.slice(0, 33).trimEnd()}...` : clean;
   return clipped.charAt(0).toUpperCase() + clipped.slice(1);
 }
@@ -112,9 +104,9 @@ class SideQuestionStateManager {
   }
 
   /**
-   * Submits a side question inside `tabId` without touching the main session timeline.
-   * Transitions the thread from `New Side Question` -> `Side Question: <Topic>` on the
-   * first prompt while preparing the turn for live streaming integration.
+   * Begins a pending Side Question turn inside `tabId` without interrupting the main session.
+   * The caller (`sideQuestion.ts`) then dispatches `sendSideQuestionIpc` and settles
+   * the turn via `completeTurn` or `failTurn`.
    */
   public submitPrompt(
     tabId: string,
@@ -137,9 +129,8 @@ class SideQuestionStateManager {
     const createdTurn: SideQuestionTurn = {
       id: `sq_turn_${this.turnSeq++}`,
       prompt,
-      responseMarkdown:
-        "Side question captured without interrupting the main conversation. Live ephemeral model streaming will attach here during backend wiring.",
-      status: "completed",
+      responseMarkdown: "",
+      status: "pending",
       createdAtMs: Date.now(),
       contextExcerpt: contextExcerpt?.trim() || undefined,
     };
@@ -154,8 +145,49 @@ class SideQuestionStateManager {
     };
   }
 
-  /** Re-runs an earlier prompt turn as a fresh turn in the current thread. */
-  public retryTurn(tabId: string, turnId: string): SideQuestionTurn | null {
+  /** Finalizes a pending turn with response Markdown (and optional refined title) from RPC. */
+  public completeTurn(
+    tabId: string,
+    turnId: string,
+    responseMarkdown: string,
+    refinedTitle?: string,
+  ): void {
+    const thread = this.threads.get(tabId);
+    if (!thread) {
+      return;
+    }
+    const turn = thread.turns.find((t) => t.id === turnId);
+    if (!turn) {
+      return;
+    }
+    turn.responseMarkdown = responseMarkdown;
+    turn.status = "completed";
+    if (refinedTitle && refinedTitle.trim()) {
+      thread.title = refinedTitle.trim();
+    }
+    this.notify();
+  }
+
+  /** Marks a turn as failed cleanly when RPC returns an error. */
+  public failTurn(tabId: string, turnId: string, errorMessage: string): void {
+    const thread = this.threads.get(tabId);
+    if (!thread) {
+      return;
+    }
+    const turn = thread.turns.find((t) => t.id === turnId);
+    if (!turn) {
+      return;
+    }
+    turn.responseMarkdown = errorMessage;
+    turn.status = "error";
+    this.notify();
+  }
+
+  /** Queues an earlier prompt again as a fresh pending turn. */
+  public retryTurn(
+    tabId: string,
+    turnId: string,
+  ): { turn: SideQuestionTurn; threadTitle: string } | null {
     const thread = this.threads.get(tabId);
     if (!thread) {
       return null;
@@ -164,8 +196,7 @@ class SideQuestionStateManager {
     if (!found) {
       return null;
     }
-    const result = this.submitPrompt(tabId, found.prompt, found.contextExcerpt);
-    return result ? result.turn : null;
+    return this.submitPrompt(tabId, found.prompt, found.contextExcerpt);
   }
 
   /** Clears all turns in `tabId` and returns it to the empty `New Side Question` state. */

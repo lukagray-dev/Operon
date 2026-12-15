@@ -2,20 +2,18 @@
  * Pure State Manager for the Right Sidebar Terminal Panel
  * (`apps/ui/src/ts/right-sidebar/main-content/terminal/state.ts`).
  *
- * Manages multiple interactive terminal instances, active shell selection,
- * right-sidebar drawer visibility (`Terminals` list), and structured prompt/output
- * buffers. Kept 100% DOM-free so shell lifecycle behavior can be unit-tested in Node.
+ * Manages terminal instances, active selection, right-sidebar drawer visibility,
+ * and command/output scrollback buffers without executing or fabricating fake shell output.
  */
 
 import type { TerminalBufferEntry, TerminalDisplayModel, TerminalInstance } from "./types.js";
 
 type TerminalListener = () => void;
 
-/** Infers whether the active workspace/host expects PowerShell or POSIX bash. */
+/** Resolves the shell executable label and prompt format for a workspace path. */
 export function resolveDefaultShellSpec(workspaceDir: string | null): {
   title: string;
   shellName: string;
-  bannerText: string;
   cwd: string;
   promptPrefix: string;
 } {
@@ -28,22 +26,19 @@ export function resolveDefaultShellSpec(workspaceDir: string | null): {
       (!trimmedDir && typeof navigator !== "undefined" && /win/i.test(navigator.platform || "")));
 
   if (looksWindows) {
-    const cwd = trimmedDir || "D:\\Operon";
+    const cwd = trimmedDir || ".";
     return {
       title: "powershell.exe",
       shellName: "powershell.exe",
-      bannerText:
-        "Windows PowerShell 5.1\r\nCopyright (C) Microsoft Corporation. All rights reserved.",
       cwd,
       promptPrefix: `PS ${cwd}> `,
     };
   }
 
-  const cwd = trimmedDir || "~/workspace";
+  const cwd = trimmedDir || ".";
   return {
     title: "bash",
     shellName: "bash",
-    bannerText: "Operon Interactive Shell (bash)",
     cwd,
     promptPrefix: `${cwd} $ `,
   };
@@ -90,17 +85,9 @@ class TerminalStateManager {
       shellName: spec.shellName,
       cwd: spec.cwd,
       status: "idle",
-      bannerText: spec.bannerText,
+      bannerText: "",
       promptPrefix: spec.promptPrefix,
-      entries: [
-        {
-          id: `term_entry_${this.entrySeq++}`,
-          kind: "banner",
-          text: spec.bannerText,
-          cwdSnapshot: spec.cwd,
-          timestampMs: Date.now(),
-        },
-      ],
+      entries: [],
       createdAtMs: Date.now(),
     };
 
@@ -179,7 +166,35 @@ class TerminalStateManager {
     this.notify();
   }
 
-  /** Appends an external output line (e.g., from a streamed PTY chunk or command). */
+  /** Applies initial shell metadata/banner received from `terminal.spawn` RPC. */
+  public applySpawnMetadata(
+    terminalId: string,
+    opts: { banner?: string; cwd?: string; promptPrefix?: string },
+  ): void {
+    const target = this.terminals.find((term) => term.id === terminalId);
+    if (!target) {
+      return;
+    }
+    if (opts.cwd) {
+      target.cwd = opts.cwd;
+    }
+    if (opts.promptPrefix) {
+      target.promptPrefix = opts.promptPrefix;
+    }
+    if (opts.banner && !target.bannerText) {
+      target.bannerText = opts.banner;
+      target.entries.unshift({
+        id: `term_entry_${this.entrySeq++}`,
+        kind: "banner",
+        text: opts.banner,
+        cwdSnapshot: target.cwd,
+        timestampMs: Date.now(),
+      });
+    }
+    this.notify();
+  }
+
+  /** Appends a real or mock-transport PTY output/error chunk to `terminalId`. */
   public appendEntry(terminalId: string, kind: TerminalBufferEntry["kind"], text: string): void {
     const target = this.terminals.find((term) => term.id === terminalId);
     if (!target) {
@@ -196,19 +211,20 @@ class TerminalStateManager {
   }
 
   /**
-   * Records a submitted shell line in the terminal buffer.
-   * Local UI-safe commands (`clear`, `cls`, `pwd`) execute deterministically right away;
-   * all other commands wait for the PTY backend wiring phase without fabricating output.
+   * Records a submitted shell line locally (handling UI buffer `clear`/`cls` directly)
+   * and returns the trimmed command when remote execution via `ipc.ts` is required.
    */
-  public submitCommand(terminalId: string, rawCommand: string): void {
+  public recordSubmittedCommand(
+    terminalId: string,
+    rawCommand: string,
+  ): { command: string; cwd: string } | null {
     const target = this.terminals.find((term) => term.id === terminalId);
     if (!target) {
-      return;
+      return null;
     }
 
     const command = rawCommand.trim();
     if (!command) {
-      // Pressing Enter on an empty line simply advances a fresh prompt line.
       target.entries.push({
         id: `term_entry_${this.entrySeq++}`,
         kind: "command",
@@ -217,16 +233,17 @@ class TerminalStateManager {
         timestampMs: Date.now(),
       });
       this.notify();
-      return;
+      return null;
     }
 
     const lower = command.toLowerCase();
     if (lower === "clear" || lower === "cls") {
       target.entries = [];
       this.notify();
-      return;
+      return null;
     }
 
+    target.status = "running";
     target.entries.push({
       id: `term_entry_${this.entrySeq++}`,
       kind: "command",
@@ -234,33 +251,43 @@ class TerminalStateManager {
       cwdSnapshot: target.cwd,
       timestampMs: Date.now(),
     });
+    this.notify();
+    return { command, cwd: target.cwd };
+  }
 
-    if (lower === "pwd") {
+  /** Marks a terminal command finished after `terminal.exec` completes or fails. */
+  public finishCommand(
+    terminalId: string,
+    opts: { output?: string; error?: string; cwd?: string },
+  ): void {
+    const target = this.terminals.find((term) => term.id === terminalId);
+    if (!target) {
+      return;
+    }
+    target.status = "idle";
+    if (opts.cwd) {
+      target.cwd = opts.cwd;
+      target.promptPrefix =
+        target.shellName === "powershell.exe" ? `PS ${opts.cwd}> ` : `${opts.cwd} $ `;
+    }
+    if (opts.output) {
       target.entries.push({
         id: `term_entry_${this.entrySeq++}`,
         kind: "output",
-        text: target.cwd,
-        cwdSnapshot: target.cwd,
-        timestampMs: Date.now(),
-      });
-    } else if (/^echo\s+/i.test(command)) {
-      target.entries.push({
-        id: `term_entry_${this.entrySeq++}`,
-        kind: "output",
-        text: command.replace(/^echo\s+/i, "").replace(/^["']|["']$/g, ""),
-        cwdSnapshot: target.cwd,
-        timestampMs: Date.now(),
-      });
-    } else {
-      target.entries.push({
-        id: `term_entry_${this.entrySeq++}`,
-        kind: "output",
-        text: `PTY execution for "${command}" awaits backend terminal transport wiring.`,
+        text: opts.output,
         cwdSnapshot: target.cwd,
         timestampMs: Date.now(),
       });
     }
-
+    if (opts.error) {
+      target.entries.push({
+        id: `term_entry_${this.entrySeq++}`,
+        kind: "error",
+        text: opts.error,
+        cwdSnapshot: target.cwd,
+        timestampMs: Date.now(),
+      });
+    }
     this.notify();
   }
 

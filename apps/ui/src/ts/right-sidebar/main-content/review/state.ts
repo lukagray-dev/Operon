@@ -255,7 +255,7 @@ class ReviewStateManager {
   private commitModalOpen = false;
   private commitIncludeUnstaged = true;
   private commitMessage = "";
-  private commitBranch = "main";
+  private commitBranch = "No repo";
   private lastCommitStatus: string | null = null;
   private readonly listeners = new Set<ReviewListener>();
 
@@ -351,7 +351,16 @@ class ReviewStateManager {
 
   public openCommitModal(branch?: string | null): void {
     this.commitModalOpen = true;
-    this.commitBranch = branch?.trim() || "main";
+    this.commitBranch = branch?.trim() || "No repo";
+    this.notify();
+  }
+
+  public setCommitBranch(branch: string | null): void {
+    const clean = branch?.trim() || "No repo";
+    if (this.commitBranch === clean) {
+      return;
+    }
+    this.commitBranch = clean;
     this.notify();
   }
 
@@ -379,14 +388,13 @@ class ReviewStateManager {
     this.notify();
   }
 
-  /** Submits the Commit dialog request locally until backend `git.commit` RPC is wired. */
-  public submitCommit(fileCount: number): void {
-    const summary =
-      this.commitMessage.trim() ||
-      `Auto-generated commit summary for ${fileCount} file change${fileCount === 1 ? "" : "s"}`;
-    this.lastCommitStatus = `Prepared commit on ${this.commitBranch}: "${summary}" (backend git.commit awaits wiring)`;
-    this.commitModalOpen = false;
-    this.commitMessage = "";
+  /** Applies the resolved RPC result (`git.commit`) or RPC error onto Commit UI state. */
+  public finishCommit(opts: { statusMessage: string; succeeded: boolean }): void {
+    this.lastCommitStatus = opts.statusMessage;
+    if (opts.succeeded) {
+      this.commitModalOpen = false;
+      this.commitMessage = "";
+    }
     this.notify();
   }
 

@@ -159,6 +159,18 @@
   margin-bottom: 0;
 }
 
+.side-question-status-note {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.side-question-error-note {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--color-destructive);
+}
+
 /* Bottom Input Region Dock (Reuses `main-content/input` classes identically) */
 .side-question-composer-dock {
   flex-shrink: 0;

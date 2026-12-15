@@ -9,6 +9,8 @@
  */
 
 import { messagesState } from "../../../main-content/messages/shared/state.js";
+import { appState } from "../../../shared/state.js";
+import { commitReviewChangesIpc, fetchReviewBranchesIpc } from "./ipc.js";
 import { renderRevEditor } from "./rev-editor/revEditor.js";
 import { renderRevExplorer } from "./rev-explorer/revExplorer.js";
 import { reviewState } from "./state.js";
@@ -19,6 +21,27 @@ function createIcon(iconClass: string): HTMLSpanElement {
   icon.className = `ui-icon ${iconClass}`;
   icon.setAttribute("aria-hidden", "true");
   return icon;
+}
+
+async function dispatchReviewCommit(model: ReviewDisplayModel): Promise<void> {
+  try {
+    const res = await commitReviewChangesIpc({
+      workspaceDir: appState.getActiveWorkspaceDir(),
+      branch: model.commitBranch,
+      message: model.commitMessage,
+      includeUnstaged: model.commitIncludeUnstaged,
+      fileCount: model.allScopeFilesCount,
+    });
+    reviewState.finishCommit({
+      statusMessage: res.summary,
+      succeeded: res.ok,
+    });
+  } catch (err) {
+    reviewState.finishCommit({
+      statusMessage: err instanceof Error ? err.message : String(err),
+      succeeded: false,
+    });
+  }
 }
 
 function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
@@ -112,7 +135,7 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   textarea.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      reviewState.submitCommit(model.allScopeFilesCount);
+      void dispatchReviewCommit(model);
     }
   });
   modal.appendChild(textarea);
@@ -137,7 +160,7 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   const enterIcon = createIcon("icon-right-sidebar-corner-down-left");
   commitBtn.append(label, enterIcon);
   commitBtn.addEventListener("click", () => {
-    reviewState.submitCommit(model.allScopeFilesCount);
+    void dispatchReviewCommit(model);
   });
 
   footer.append(cancelBtn, commitBtn);
@@ -150,6 +173,22 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
 /** Renders the Review split workspace (`rev-explorer` + `rev-editor`) inside `container`. */
 export function renderReviewView(container: HTMLElement): void {
   const model = reviewState.buildDisplayModel(messagesState.getItems());
+
+  // Resolve real Git branch whenever Commit modal opens while branch is unset.
+  if (model.commitModalOpen && model.commitBranch === "No repo") {
+    const workspaceDir = appState.getActiveWorkspaceDir();
+    if (workspaceDir) {
+      void fetchReviewBranchesIpc(workspaceDir)
+        .then((res) => {
+          if (res.is_git_repo && res.current_branch) {
+            reviewState.setCommitBranch(res.current_branch);
+          }
+        })
+        .catch(() => {
+          // Leave "No repo" cleanly if workspace.branches fails or is not a Git repository.
+        });
+    }
+  }
 
   // Preserve filter input focus if user is currently typing inside `#rev-explorer-filter-input`.
   const existingFilter = document.getElementById(

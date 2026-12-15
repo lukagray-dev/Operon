@@ -4,12 +4,12 @@
  *
  * Mounts the active terminal viewport on the left side of the Terminal panel:
  * - Uses bundled `window.Terminal` (`assets/vendor/xterm/xterm.js`) + `FitAddon`
- *   when loaded in the browser, keeping Strict OLED Monochrome styling (`#000000`
- *   background, solid white block cursor, bundled monospace font).
+ *   when loaded in the browser, routing commands through `terminal/ipc.ts` (`getRpc()`).
  * - Falls back cleanly to a lightweight accessible DOM terminal surface in headless
  *   or test environments without xterm loaded.
  */
 
+import { execTerminalCommandIpc, spawnTerminalSessionIpc } from "../ipc.js";
 import { terminalState } from "../state.js";
 import type { TerminalInstance } from "../types.js";
 
@@ -44,13 +44,56 @@ interface CachedXtermMount {
 }
 
 const xtermMounts = new Map<string, CachedXtermMount>();
+const spawnedIds = new Set<string>();
 
 function formatPromptAnsi(prefix: string): string {
   return `\x1b[37m${prefix}\x1b[0m`;
 }
 
+async function dispatchTerminalCommand(terminalId: string, rawCommand: string): Promise<void> {
+  const pending = terminalState.recordSubmittedCommand(terminalId, rawCommand);
+  if (!pending) {
+    return;
+  }
+
+  try {
+    const res = await execTerminalCommandIpc(terminalId, pending.cwd, pending.command);
+    terminalState.finishCommand(terminalId, {
+      output: res.is_error ? undefined : res.output,
+      error: res.is_error ? res.output : undefined,
+      cwd: res.cwd,
+    });
+  } catch (err) {
+    terminalState.finishCommand(terminalId, {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/** Triggers initial `terminal.spawn` handshake once per terminal tab ID. */
+export function ensureTerminalSpawned(instance: TerminalInstance): void {
+  if (spawnedIds.has(instance.id)) {
+    return;
+  }
+  spawnedIds.add(instance.id);
+  void spawnTerminalSessionIpc(instance.cwd === "." ? null : instance.cwd, instance.shellName)
+    .then((res) => {
+      terminalState.applySpawnMetadata(instance.id, {
+        banner: res.banner,
+        cwd: res.cwd,
+        promptPrefix: res.prompt_prefix,
+      });
+    })
+    .catch((err) => {
+      terminalState.appendEntry(
+        instance.id,
+        "error",
+        err instanceof Error ? err.message : String(err),
+      );
+    });
+}
+
 function hydrateXtermEntries(mount: CachedXtermMount, instance: TerminalInstance): void {
-  // Re-sync when cleared or opened for the first time.
   if (instance.entries.length < mount.lastEntryCount) {
     mount.xterm.clear();
     mount.lastEntryCount = 0;
@@ -145,13 +188,12 @@ function getOrCreateXtermMount(instance: TerminalInstance): CachedXtermMount | n
     mount.resizeObserver = observer;
   }
 
-  // Handle interactive keyboard typing cleanly inside xterm until backend PTY streams attach.
   xterm.onData((chunk: string) => {
     for (const ch of chunk) {
       if (ch === "\r") {
         const commandToRun = mount.inputBuffer;
         mount.inputBuffer = "";
-        terminalState.submitCommand(instance.id, commandToRun);
+        void dispatchTerminalCommand(instance.id, commandToRun);
         return;
       }
       if (ch === "\u007f" || ch === "\b") {
@@ -162,14 +204,12 @@ function getOrCreateXtermMount(instance: TerminalInstance): CachedXtermMount | n
         continue;
       }
       if (ch === "\u0003") {
-        // Ctrl+C cancels current input line without closing the shell.
         mount.inputBuffer = "";
         const current = terminalState.getTerminals().find((t) => t.id === instance.id);
         xterm.write(`^C\r\n${formatPromptAnsi(current?.promptPrefix ?? instance.promptPrefix)}`);
         return;
       }
       if (ch === "\u000c") {
-        // Ctrl+L clears terminal scrollback.
         mount.inputBuffer = "";
         terminalState.clearTerminal(instance.id);
         return;
@@ -194,14 +234,12 @@ export function pruneClosedTerminalMounts(activeIds: ReadonlySet<string>): void 
       mount.xterm.dispose();
       mount.wrapperEl.remove();
       xtermMounts.delete(id);
+      spawnedIds.delete(id);
     }
   }
 }
 
-/**
- * Renders the left-hand Terminal viewport inside `parent`.
- * Preserves live xterm DOM mounts across re-renders so focus and cursor stay steady.
- */
+/** Renders the left-hand Terminal viewport inside `parent`. */
 export function renderTerminalMainContent(
   parent: HTMLElement,
   activeTerminal: TerminalInstance | null,
@@ -232,13 +270,14 @@ export function renderTerminalMainContent(
     return;
   }
 
+  ensureTerminalSpawned(activeTerminal);
+
   const mount = getOrCreateXtermMount(activeTerminal);
   if (mount) {
     hydrateXtermEntries(mount, activeTerminal);
     pane.appendChild(mount.wrapperEl);
     parent.appendChild(pane);
 
-    // Defer fit until layout geometry settles in the Right Sidebar flex container.
     requestAnimationFrame(() => {
       mount.fitAddon?.fit?.();
       mount.xterm.focus();
@@ -246,7 +285,7 @@ export function renderTerminalMainContent(
     return;
   }
 
-  // Fallback monochrome DOM terminal when running in environments without window.Terminal.
+  // Accessible monochrome DOM terminal surface when running without window.Terminal.
   const surface = document.createElement("div");
   surface.className = "terminal-fallback-surface";
 
@@ -256,7 +295,7 @@ export function renderTerminalMainContent(
     if (entry.kind === "command") {
       const prompt = document.createElement("span");
       prompt.className = "terminal-fallback-prompt";
-      prompt.textContent = `PS ${entry.cwdSnapshot}> `;
+      prompt.textContent = activeTerminal.promptPrefix;
       const cmd = document.createElement("span");
       cmd.textContent = entry.text;
       block.append(prompt, cmd);
@@ -275,7 +314,7 @@ export function renderTerminalMainContent(
     if (input) {
       input.value = "";
     }
-    terminalState.submitCommand(activeTerminal.id, cmd);
+    void dispatchTerminalCommand(activeTerminal.id, cmd);
   });
 
   const promptLabel = document.createElement("span");

@@ -51,8 +51,8 @@ export function renderArtifactsView(container: HTMLElement, tab: RightSidebarTab
     const sub = document.createElement("div");
     sub.className = "artifacts-empty-subtitle";
     sub.textContent = docModel.filePath
-      ? `No inline content cached yet for ${docModel.filePath}. Disk artifact streaming will attach during backend wiring.`
-      : "No artifact document content is available yet for this session.";
+      ? `No cached content found for ${docModel.filePath} in this session.`
+      : "No artifact document content is available for this session.";
 
     empty.append(title, sub);
 

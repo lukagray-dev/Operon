@@ -678,7 +678,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         const workspaceDir =
           typeof params.workspace_dir === "string" ? params.workspace_dir.trim() : "";
         if (!workspaceDir) {
-          return errReply(id, -32602, "workspace.allow_directory requires a non-empty workspace_dir");
+          return errReply(
+            id,
+            -32602,
+            "workspace.allow_directory requires a non-empty workspace_dir",
+          );
         }
         settingsStore.addOwnerAllowedDirectory(workspaceDir);
         return okReply(id, {
@@ -742,8 +746,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         const typed = params as SessionCreateParams;
         const mode: SessionMode = typed.mode === "research" ? "research" : "work";
         const effectiveHost = typed.host ?? host;
-        const workspaceDir =
-          mode === "research" ? null : (typed.workspace_dir?.trim() || null);
+        const workspaceDir = mode === "research" ? null : typed.workspace_dir?.trim() || null;
         if (effectiveHost === "vscode" && mode === "work" && workspaceDir) {
           settingsStore.addOwnerAllowedDirectory(workspaceDir);
         }
@@ -1040,6 +1043,86 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
 
       case "voice.stop": {
         return okReply(id, { stopped: true });
+      }
+
+      case "terminal.spawn": {
+        const workspaceDir =
+          typeof params.workspace_dir === "string" && params.workspace_dir.trim()
+            ? params.workspace_dir.trim()
+            : "D:\\Operon";
+        const isPosix = workspaceDir.startsWith("/") || workspaceDir.startsWith("~");
+        const shell = isPosix ? "bash" : "powershell.exe";
+        const banner = isPosix
+          ? "Operon Interactive Shell (bash)"
+          : "Windows PowerShell 5.1\r\nCopyright (C) Microsoft Corporation. All rights reserved.";
+        const promptPrefix = isPosix ? `${workspaceDir} $ ` : `PS ${workspaceDir}> `;
+        return okReply(id, {
+          terminal_id: `mock_term_${Date.now()}`,
+          shell,
+          cwd: workspaceDir,
+          banner,
+          prompt_prefix: promptPrefix,
+        });
+      }
+
+      case "terminal.exec": {
+        const cwd =
+          typeof params.cwd === "string" && params.cwd.trim() ? params.cwd.trim() : "D:\\Operon";
+        const command = typeof params.command === "string" ? params.command.trim() : "";
+        const lower = command.toLowerCase();
+        if (lower === "pwd") {
+          return okReply(id, { output: cwd, exit_code: 0, cwd });
+        }
+        if (/^echo\s+/i.test(command)) {
+          return okReply(id, {
+            output: command.replace(/^echo\s+/i, "").replace(/^["']|["']$/g, ""),
+            exit_code: 0,
+            cwd,
+          });
+        }
+        return okReply(id, {
+          output: `[mock] Executed "${command}" in ${cwd} (exit 0)`,
+          exit_code: 0,
+          cwd,
+        });
+      }
+
+      case "side_chat.send": {
+        const prompt = typeof params.prompt === "string" ? params.prompt.trim() : "";
+        const cleanLower = prompt.toLowerCase();
+        const isGreeting = /^(hi|hello|hey|yo|good\s+(morning|afternoon|evening))[\s!?.]*$/i.test(
+          cleanLower,
+        );
+        const title = isGreeting
+          ? "General Greeting"
+          : prompt.length > 36
+            ? `${prompt.slice(0, 33).trimEnd()}...`
+            : prompt || "Side Question";
+        const responseMarkdown = isGreeting
+          ? "Hello! Ask any side question here without interrupting your main conversation."
+          : `Here is a quick side note regarding **${title}**:\n\n- Mock Side Question response via \`side_chat.send\`.`;
+        return okReply(id, {
+          title: title.charAt(0).toUpperCase() + title.slice(1),
+          response_markdown: responseMarkdown,
+        });
+      }
+
+      case "git.commit": {
+        const branch =
+          typeof params.branch === "string" && params.branch.trim() && params.branch !== "No repo"
+            ? params.branch.trim()
+            : "main";
+        const fileCount = typeof params.file_count === "number" ? params.file_count : 1;
+        const msg =
+          typeof params.message === "string" && params.message.trim()
+            ? params.message.trim()
+            : `chore: commit ${fileCount} modified file${fileCount === 1 ? "" : "s"}`;
+        return okReply(id, {
+          ok: true,
+          commit_sha: "mock1a2b",
+          branch,
+          summary: `Committed "${msg}" on ${branch} (mock1a2b).`,
+        });
       }
 
       default: {

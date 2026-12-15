@@ -23,6 +23,7 @@ import {
 import { appState } from "../../../shared/state.js";
 import type { ProviderInfo, ReasoningEffort } from "../../../shared/types.js";
 import { rightSidebarState } from "../../state.js";
+import { sendSideQuestionIpc } from "./ipc.js";
 import { formatRelativeAge, resolveProviderIconClass, sideQuestionState } from "./state.js";
 import type { SideQuestionDisplayModel, SideQuestionTurn } from "./types.js";
 
@@ -59,6 +60,35 @@ function resizeSideTextarea(textarea: HTMLTextAreaElement): void {
   textarea.style.overflowY = shouldScroll ? "auto" : "hidden";
 }
 
+function dispatchSideQuestionTurn(
+  tabId: string,
+  submitted: { turn: SideQuestionTurn; threadTitle: string },
+): void {
+  rightSidebarState.updateTabTitle(tabId, submitted.threadTitle);
+  const selected = appState.getSelectedModel("work");
+  void sendSideQuestionIpc({
+    sessionId: appState.getActiveSessionId(),
+    prompt: submitted.turn.prompt,
+    provider: selected.provider,
+    model: selected.model,
+    reasoning: selected.reasoning,
+    contextExcerpt: submitted.turn.contextExcerpt,
+  })
+    .then((res) => {
+      sideQuestionState.completeTurn(tabId, submitted.turn.id, res.response_markdown, res.title);
+      if (res.title && res.title.trim()) {
+        rightSidebarState.updateTabTitle(tabId, res.title.trim());
+      }
+    })
+    .catch((err) => {
+      sideQuestionState.failTurn(
+        tabId,
+        submitted.turn.id,
+        err instanceof Error ? err.message : String(err),
+      );
+    });
+}
+
 function handleSubmitSideQuestion(tabId: string): void {
   const thread = sideQuestionState.getThread(tabId);
   const draft = thread?.draftText ?? "";
@@ -66,8 +96,7 @@ function handleSubmitSideQuestion(tabId: string): void {
   if (!submitted) {
     return;
   }
-  // Keep First Topbar tab label synchronized with the active Side Question topic.
-  rightSidebarState.updateTabTitle(tabId, submitted.threadTitle);
+  dispatchSideQuestionTurn(tabId, submitted);
 }
 
 async function openModelPickerPopover(anchorBtn: HTMLButtonElement): Promise<void> {
@@ -207,21 +236,36 @@ function buildTurnNodes(tabId: string, turns: readonly SideQuestionTurn[]): Docu
     retryBtn.setAttribute("aria-label", "Ask again");
     retryBtn.appendChild(createIcon("icon-right-sidebar-redo"));
     retryBtn.addEventListener("click", () => {
-      sideQuestionState.retryTurn(tabId, turn.id);
+      const retried = sideQuestionState.retryTurn(tabId, turn.id);
+      if (retried) {
+        dispatchSideQuestionTurn(tabId, retried);
+      }
     });
     userMeta.appendChild(retryBtn);
 
     userGroup.appendChild(userMeta);
     turnWrap.appendChild(userGroup);
 
-    // 2. Left-aligned Assistant Reply (Markdown rendered cleanly)
+    // 2. Left-aligned Assistant Reply (Pending, Error, or Markdown)
     const assistantWrap = document.createElement("div");
     assistantWrap.className = "side-question-assistant";
 
-    const markdownEl = document.createElement("div");
-    markdownEl.className = "markdown-body side-question-markdown";
-    renderMarkdownIntoElement(markdownEl, turn.responseMarkdown, { renderMath: true });
-    assistantWrap.appendChild(markdownEl);
+    if (turn.status === "pending") {
+      const thinkingEl = document.createElement("div");
+      thinkingEl.className = "side-question-status-note";
+      thinkingEl.textContent = "Thinking...";
+      assistantWrap.appendChild(thinkingEl);
+    } else if (turn.status === "error") {
+      const errEl = document.createElement("div");
+      errEl.className = "side-question-error-note";
+      errEl.textContent = turn.responseMarkdown;
+      assistantWrap.appendChild(errEl);
+    } else {
+      const markdownEl = document.createElement("div");
+      markdownEl.className = "markdown-body side-question-markdown";
+      renderMarkdownIntoElement(markdownEl, turn.responseMarkdown, { renderMath: true });
+      assistantWrap.appendChild(markdownEl);
+    }
 
     turnWrap.appendChild(assistantWrap);
     frag.appendChild(turnWrap);

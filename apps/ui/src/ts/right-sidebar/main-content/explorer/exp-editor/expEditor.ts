@@ -90,8 +90,7 @@ export function renderExplorerEditor(parent: HTMLElement, filePath: string | und
     title.textContent = filePath;
     const sub = document.createElement("div");
     sub.className = "editor-empty-subtitle";
-    sub.textContent =
-      "Editor shell ready. Live disk read/write will connect in the backend wiring step.";
+    sub.textContent = "No inline content cached for this file in the current session.";
     pending.append(title, sub);
     editor.appendChild(pending);
   }
@@ -103,7 +102,7 @@ export function renderExplorerEditor(parent: HTMLElement, filePath: string | und
   leftInfo.textContent = filePath;
   const rightInfo = document.createElement("span");
   rightInfo.className = "editor-status-item";
-  rightInfo.textContent = `${lang.toUpperCase()} · ${sessionMatch ? "Session preview" : "Pending backend read"}`;
+  rightInfo.textContent = `${lang.toUpperCase()} · ${sessionMatch ? "Session preview" : "Workspace file"}`;
   statusBar.append(leftInfo, rightInfo);
   editor.appendChild(statusBar);
 

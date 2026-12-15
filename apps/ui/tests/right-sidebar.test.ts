@@ -18,14 +18,20 @@ import {
   collectAllDirectoryPaths,
 } from "../src/ts/right-sidebar/main-content/explorer/exp-sidebar/state.js";
 import { extractFileContentFromSession } from "../src/ts/right-sidebar/main-content/explorer/exp-editor/state.js";
+import { commitReviewChangesIpc } from "../src/ts/right-sidebar/main-content/review/ipc.js";
 import {
   extractReviewChangesFromMessages,
   reviewState,
 } from "../src/ts/right-sidebar/main-content/review/state.js";
+import { sendSideQuestionIpc } from "../src/ts/right-sidebar/main-content/side-question/ipc.js";
 import {
   deriveSideQuestionTitle,
   sideQuestionState,
 } from "../src/ts/right-sidebar/main-content/side-question/state.js";
+import {
+  execTerminalCommandIpc,
+  spawnTerminalSessionIpc,
+} from "../src/ts/right-sidebar/main-content/terminal/ipc.js";
 import {
   resolveDefaultShellSpec,
   terminalState,
@@ -222,7 +228,9 @@ test("buildRightSidebarDisplayModel exposes 5 quick actions, Artifacts, Modified
   }
 });
 
-test("terminalState manages multi-shell lifecycle, prompt commands, and Terminals drawer visibility", () => {
+test("terminalState and terminal IPC route spawn and command execution strictly through mockTransport", async () => {
+  const client = new RpcClient(createMockTransport("desktop"));
+  resetRpcForTests(client);
   terminalState.reset();
 
   const winSpec = resolveDefaultShellSpec("D:\\Operon");
@@ -238,8 +246,24 @@ test("terminalState manages multi-shell lifecycle, prompt commands, and Terminal
     assert.equal(first.title, "powershell.exe");
     assert.equal(terminalState.isSidebarOpen(), true);
 
-    terminalState.submitCommand(first.id, "pwd");
-    terminalState.submitCommand(first.id, "echo Hello Operon");
+    const spawned = await spawnTerminalSessionIpc("D:\\Operon", first.shellName);
+    terminalState.applySpawnMetadata(first.id, {
+      banner: spawned.banner,
+      cwd: spawned.cwd,
+      promptPrefix: spawned.prompt_prefix,
+    });
+    assert.ok(spawned.banner.includes("Windows PowerShell"));
+
+    const pendingPwd = terminalState.recordSubmittedCommand(first.id, "pwd");
+    assert.ok(pendingPwd);
+    const pwdRes = await execTerminalCommandIpc(first.id, pendingPwd.cwd, pendingPwd.command);
+    terminalState.finishCommand(first.id, { output: pwdRes.output, cwd: pwdRes.cwd });
+
+    const pendingEcho = terminalState.recordSubmittedCommand(first.id, "echo Hello Operon");
+    assert.ok(pendingEcho);
+    const echoRes = await execTerminalCommandIpc(first.id, pendingEcho.cwd, pendingEcho.command);
+    terminalState.finishCommand(first.id, { output: echoRes.output, cwd: echoRes.cwd });
+
     let updated = terminalState.getActiveTerminal();
     assert.ok(updated);
     assert.ok(updated.entries.some((e) => e.text === "D:\\Operon"));
@@ -252,7 +276,7 @@ test("terminalState manages multi-shell lifecycle, prompt commands, and Terminal
     terminalState.toggleSidebar();
     assert.equal(terminalState.isSidebarOpen(), false);
 
-    terminalState.submitCommand(first.id, "clear");
+    assert.equal(terminalState.recordSubmittedCommand(first.id, "clear"), null);
     terminalState.selectTerminal(first.id);
     updated = terminalState.getActiveTerminal();
     assert.equal(updated?.entries.length, 0);
@@ -261,10 +285,13 @@ test("terminalState manages multi-shell lifecycle, prompt commands, and Terminal
     assert.equal(terminalState.getActiveTerminalId(), second.id);
   } finally {
     terminalState.reset();
+    resetRpcForTests(null);
   }
 });
 
-test("sideQuestionState transitions from New Side Question to titled turns cleanly", () => {
+test("sideQuestionState transitions from New Side Question to titled RPC turns via mockTransport", async () => {
+  const client = new RpcClient(createMockTransport("desktop"));
+  resetRpcForTests(client);
   rightSidebarState.reset();
   sideQuestionState.reset();
   appState.resetForTests();
@@ -282,7 +309,6 @@ test("sideQuestionState transitions from New Side Question to titled turns clean
     assert.equal(emptyModel.turns.length, 0);
     assert.equal(emptyModel.canSend, false);
 
-    assert.equal(deriveSideQuestionTitle("Hi"), "General Greeting");
     assert.equal(
       deriveSideQuestionTitle("explain atomic config writes"),
       "Explain atomic config writes",
@@ -297,8 +323,23 @@ test("sideQuestionState transitions from New Side Question to titled turns clean
 
     const submitted = sideQuestionState.submitPrompt(tab.id, "Hi");
     assert.ok(submitted);
-    assert.equal(submitted.threadTitle, "General Greeting");
-    rightSidebarState.updateTabTitle(tab.id, submitted.threadTitle);
+    assert.equal(submitted.turn.status, "pending");
+
+    const rpcReply = await sendSideQuestionIpc({
+      sessionId: null,
+      prompt: submitted.turn.prompt,
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+      reasoning: "low",
+    });
+    assert.equal(rpcReply.title, "General Greeting");
+    sideQuestionState.completeTurn(
+      tab.id,
+      submitted.turn.id,
+      rpcReply.response_markdown,
+      rpcReply.title,
+    );
+    rightSidebarState.updateTabTitle(tab.id, rpcReply.title);
 
     const activeModel = sideQuestionState.buildDisplayModel(
       tab.id,
@@ -307,6 +348,7 @@ test("sideQuestionState transitions from New Side Question to titled turns clean
     assert.equal(activeModel.hasPrompted, true);
     assert.equal(activeModel.secondTopbarTitle, "Side Question: General Greeting");
     assert.equal(activeModel.turns.length, 1);
+    assert.equal(activeModel.turns[0].status, "completed");
     assert.equal(activeModel.draftText, "");
 
     const retried = sideQuestionState.retryTurn(tab.id, activeModel.turns[0].id);
@@ -323,6 +365,7 @@ test("sideQuestionState transitions from New Side Question to titled turns clean
   } finally {
     sideQuestionState.reset();
     rightSidebarState.reset();
+    resetRpcForTests(null);
     appState.resetForTests();
   }
 });
@@ -440,7 +483,14 @@ test("reviewState extracts edited file trees, full-file Myers diffs, search filt
     assert.equal(modalState.commitBranch, "main");
     assert.equal(modalState.commitIncludeUnstaged, false);
 
-    reviewState.submitCommit(scoped.allScopeFilesCount);
+    const commitRes = await commitReviewChangesIpc({
+      workspaceDir: res.session.workspace_dir,
+      branch: modalState.commitBranch,
+      message: modalState.commitMessage,
+      includeUnstaged: modalState.commitIncludeUnstaged,
+      fileCount: scoped.allScopeFilesCount,
+    });
+    reviewState.finishCommit({ statusMessage: commitRes.summary, succeeded: commitRes.ok });
     modalState = reviewState.buildDisplayModel(uiItems);
     assert.equal(modalState.commitModalOpen, false);
     assert.ok(modalState.lastCommitStatus?.includes("Implement review diff explorer"));

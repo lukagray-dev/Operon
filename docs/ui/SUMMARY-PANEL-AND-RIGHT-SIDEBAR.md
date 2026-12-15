@@ -56,16 +56,14 @@ This document specifies the **Session Summary / Overview Panel** (`apps/ui/src/t
 * **`exp-editor/` (`expEditor.ts`, `state.ts`, `types.ts`):** Right-hand VS Code-style code viewer with line-number gutter, syntax highlighting via bundled `window.hljs`, status bar, and session-transcript preview support.
 
 ### 2.6 Review Panel (`right-sidebar/main-content/review/`)
-* **`rev-explorer/` (`revExplorer.ts`):** Mirrors `left-sidebar` / `exp-sidebar` with a resizable/collapsible `Changes` tree of edited/created files (`M`, `U`, `A`, `D` badges), dev-tool icons, collapse-all button, and optional inline file filter input.
-* **`rev-editor/` (`revEditor.ts`):** Mirrors `exp-editor` as a full-file syntax-highlighted viewer with dual old/new line-number gutters, `-` / `+` sign gutter, green/red inline line highlights computed via `myersDiffLines`, file header stats, and status bar.
-* **Commit Modal (`review.ts`, `state.ts`):** Centered Liquid Glass commit dialog (`Include unstaged changes`, message textarea, `Cancel`, `Commit`).
+* **`rev-explorer/` (`revExplorer.ts`), `rev-editor/` (`revEditor.ts`), `state.ts`, `ipc.ts`, `review.ts`:** Mirrors `left-sidebar` / `exp-sidebar` and `exp-editor` with full-file red/green Myers diffs, branch lookup (`workspace.branches`), and Git commit dispatch (`git.commit`) routed strictly via `getRpc()`.
 
 ### 2.7 Terminal Panel (`right-sidebar/main-content/terminal/`)
-* **`main-content/` (`terminalMain.ts`):** Mounts bundled `xterm.js` + `FitAddon` (`apps/ui/src/assets/vendor/xterm/`) in Strict OLED `#000000` canvas with interactive keyboard prompt handling and DOM fallback.
+* **`main-content/` (`terminalMain.ts`), `ipc.ts`, `state.ts`:** Mounts bundled `xterm.js` + `FitAddon` (`apps/ui/src/assets/vendor/xterm/`) in Strict OLED `#000000` canvas, routing `terminal.spawn` and `terminal.exec` strictly through `getRpc()` (mocked under `?mock=1` in `shared/mockTransport.ts`), with DOM fallback.
 * **`right-sidebar/` (`terminalSidebar.ts`):** Collapsible `Terminals` drawer listing open shell instances with `+` spawn and hover kill controls (Background Tasks omitted).
 
 ### 2.8 Side Question Panel (`right-sidebar/main-content/side-question/`)
-* **`sideQuestion.ts`, `state.ts`, `types.ts`:** Off-thread Q&A panel featuring the centered empty state, right-aligned user prompt cards (with relative age, Copy, Re-ask), left-aligned Markdown replies (`renderMarkdownIntoElement`), and a bottom composer mirroring `apps/ui/src/ts/main-content/input/` (`.input-pill`, `+` trigger, `.input-icon-btn`, `.input-send-btn`, and `.input-footer` model selector + `WebViewVoiceController` voice input).
+* **`sideQuestion.ts`, `state.ts`, `ipc.ts`, `types.ts`:** Off-thread Q&A panel dispatching `side_chat.send` strictly via `getRpc()`, featuring the centered empty state, right-aligned user prompt cards (relative age, Copy, Re-ask), left-aligned Markdown replies (`renderMarkdownIntoElement`), and a bottom composer mirroring `apps/ui/src/ts/main-content/input/` (`.input-pill`, `+` trigger, `.input-icon-btn`, `.input-send-btn`, and `.input-footer` model selector + `WebViewVoiceController` voice input).
 
 ### 2.9 Artifacts Viewer (`right-sidebar/main-content/artifacts/`)
 * **`artifacts.ts`, `state.ts`, `types.ts`:** Resolves `Walkthrough` (`.operon/SUMMARY.md`), `Implementation Plan` (`.operon/PLAN.md`), and workspace artifacts into full scrollable Markdown typography via `renderMarkdownIntoElement`.
