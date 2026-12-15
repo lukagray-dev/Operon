@@ -1,0 +1,110 @@
+/* ============================================================================
+ * Explorer Right Code Editor Surface (`exp-editor`)
+ * ============================================================================ */
+
+.editor-pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.editor-code-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 0 18px 0;
+  font-family: var(--mono-font);
+  font-size: 12.5px;
+  line-height: 1.55;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.editor-code-line {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 14px 0 0;
+  min-height: 19px;
+}
+
+.editor-code-line:hover {
+  background-color: rgba(255, 255, 255, 0.035);
+}
+
+.editor-line-num {
+  width: 48px;
+  padding-right: 14px;
+  text-align: right;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.editor-line-code {
+  white-space: pre;
+  color: var(--text-primary);
+  min-width: 0;
+  flex: 1;
+}
+
+.editor-status-bar {
+  height: 24px;
+  padding: 0 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--bg-surface-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.editor-status-item {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.editor-empty-state .ui-icon {
+  width: 22px;
+  height: 22px;
+  background-color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.editor-empty-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.editor-empty-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  max-width: 320px;
+  line-height: 1.45;
+}
+
+.icon-right-sidebar-code {
+  -webkit-mask-image: url("../../../../assets/icons/right-sidebar/code.svg");
+  mask-image: url("../../../../assets/icons/right-sidebar/code.svg");
+}

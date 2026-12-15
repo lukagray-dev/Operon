@@ -127,8 +127,7 @@ test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", (
   assert.equal(idle.showNewChatButton, true);
   assert.equal(idle.showRightSidebarButton, false);
 
-  // Active Research session: middle shows title, right shows `•••` + New Chat;
-  // Share, Summary, Right Sidebar, and Settings overflow into `•••`.
+  // Active Research session on Mobile: Summary is disabled in Research mode everywhere.
   appState.selectSession("res_01", null);
   const active = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(active.showMobileModeTitle, false);
@@ -141,12 +140,20 @@ test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", (
   assert.equal(active.showSummaryButton, false);
   assert.equal(active.showRightSidebarButton, false);
   assert.equal(active.overflowShareInMore, true);
-  assert.equal(active.overflowSummaryInMore, true);
+  assert.equal(active.overflowSummaryInMore, false);
   assert.equal(active.overflowRightSidebarInMore, true);
   assert.equal(active.overflowSettingsInMore, true);
   assert.equal(active.canOpenIn, false);
   assert.equal(active.canCopyWorkingDir, false);
   assert.equal(active.canMoveToProject, false);
+
+  // Connected Mobile Remote Cockpit in Work mode enables Summary inside `•••`.
+  appState.setActiveMode("work");
+  appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
+  appState.selectSession("wrk_01", "D:\\Operon");
+  const mobileRemoteWork = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(mobileRemoteWork.showSummaryButton, false);
+  assert.equal(mobileRemoteWork.overflowSummaryInMore, true);
 
   appState.resetForTests();
 });
@@ -180,7 +187,7 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
   assert.equal(vsActive.canCopyWorkingDir, true);
   assert.equal(vsActive.canMoveToProject, true);
 
-  // Chrome keeps Settings & New Chat in the topbar plus Summary & Open in inside `•••`.
+  // Chrome keeps Settings & New Chat in the topbar, omitting Summary on Chrome & Research.
   appState.resetForTests();
   appState.initHostDefaults("chrome");
 
@@ -201,16 +208,17 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
   assert.equal(researchActive.showNewChatButton, true);
   assert.equal(researchActive.showRightSidebarButton, true);
   assert.equal(researchActive.overflowShareInMore, true);
-  assert.equal(researchActive.overflowSummaryInMore, true);
+  assert.equal(researchActive.overflowSummaryInMore, false);
   assert.equal(researchActive.overflowRightSidebarInMore, false);
   assert.equal(researchActive.canOpenIn, true);
   assert.equal(researchActive.canOpenWorkspaceTargets, false);
   assert.equal(researchActive.canCopyWorkingDir, false);
   assert.equal(researchActive.canMoveToProject, false);
 
-  // Connector session is Work mode but must not allow Move to project.
+  // Connector session is Work mode on Chrome: still omits Summary and blocks Move to project.
   appState.selectSession("chn_01", null);
   const connectorActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(connectorActive.overflowSummaryInMore, false);
   assert.equal(connectorActive.canMoveToProject, false);
 
   appState.resetForTests();

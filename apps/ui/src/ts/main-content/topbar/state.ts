@@ -40,6 +40,11 @@ export function buildTopbarDisplayModel(
   const isDesktop = host === "desktop";
   const isVsCode = host === "vscode";
   const isResearchMode = snapshot.activeMode === "research";
+  const isWorkSession = !isResearchMode && activeSession?.mode === "work";
+  const canShowSummary =
+    hasActiveSession &&
+    isWorkSession &&
+    (isDesktop || (isMobile && snapshot.remoteStatus.connected));
 
   return {
     hostKind: host,
@@ -59,16 +64,17 @@ export function buildTopbarDisplayModel(
     showSettingsButton: isMobile ? !hasActiveSession : !isDesktop && !isVsCode,
     showNewChatButton: !isDesktop && !isVsCode,
     showShareButton: isDesktop && hasActiveSession,
-    showSummaryButton: isDesktop && hasActiveSession,
+    // Summary Panel is Work-only on Desktop and connected Mobile Remote Cockpit.
+    showSummaryButton: isDesktop && canShowSummary,
     showRightSidebarButton: !isMobile,
 
-    summaryActive: hasActiveSession && snapshot.overviewOpen,
+    summaryActive: canShowSummary && snapshot.overviewOpen,
     rightSidebarActive: snapshot.rightSidebarOpen,
 
     // Anything excluded from a surface's topbar moves into that surface's `•••` menu
-    // (VS Code omits Summary and Open in per IDE surface rules).
+    // (VS Code and Chrome omit Summary; Research mode omits Summary everywhere).
     overflowShareInMore: !isDesktop && hasActiveSession,
-    overflowSummaryInMore: !isDesktop && !isVsCode && hasActiveSession,
+    overflowSummaryInMore: isMobile && canShowSummary,
     overflowRightSidebarInMore: isMobile && hasActiveSession,
     overflowSettingsInMore: isMobile && hasActiveSession,
 

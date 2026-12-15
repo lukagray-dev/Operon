@@ -260,7 +260,8 @@ function setupButtons(): void {
   });
 
   document.getElementById("btn-topbar-summary")?.addEventListener("click", () => {
-    if (!appState.getActiveSessionId()) {
+    const model = getCurrentDisplayModel();
+    if (!model.showSummaryButton) {
       return;
     }
     appState.toggleOverview();

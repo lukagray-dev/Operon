@@ -1,0 +1,163 @@
+/* ============================================================================
+ * Right Sidebar First Topbar: Tabbar (`[tab 1] [tab 2] [+]`)
+ * ============================================================================ */
+
+.right-sidebar-topbar {
+  height: 40px;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  flex-shrink: 0;
+}
+
+.right-sidebar-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.right-sidebar-tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.right-sidebar-tab {
+  height: 28px;
+  max-width: 190px;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.right-sidebar-tab:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.right-sidebar-tab.is-active {
+  background-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.right-sidebar-tab-btn {
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.right-sidebar-tab.is-active .right-sidebar-tab-btn,
+.right-sidebar-tab:hover .right-sidebar-tab-btn {
+  color: var(--text-primary);
+}
+
+.right-sidebar-tab-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  background-color: currentColor;
+}
+
+.right-sidebar-tab-file-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.right-sidebar-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.right-sidebar-tab-close {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  flex-shrink: 0;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease;
+}
+
+.right-sidebar-tab:hover .right-sidebar-tab-close,
+.right-sidebar-tab.is-active .right-sidebar-tab-close {
+  opacity: 0.72;
+}
+
+.right-sidebar-tab-close:hover {
+  opacity: 1 !important;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.right-sidebar-tab-close .ui-icon {
+  width: 11px;
+  height: 11px;
+  background-color: var(--text-primary);
+}
+
+.right-sidebar-tab-add {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.right-sidebar-tab-add:hover,
+.right-sidebar-tab-add.is-active {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.right-sidebar-tab-add .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-secondary);
+}
+
+.right-sidebar-tab-add:hover .ui-icon,
+.right-sidebar-tab-add.is-active .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.icon-right-sidebar-plus {
+  -webkit-mask-image: url("../../../assets/icons/right-sidebar/plus.svg");
+  mask-image: url("../../../assets/icons/right-sidebar/plus.svg");
+}

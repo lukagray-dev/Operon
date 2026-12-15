@@ -32,6 +32,12 @@ export interface SelectedModelConfig {
 /** Identifiers matching the five top-level Desktop titlebar menus (`data-menu="..."`). */
 export type TitlebarMenuId = "file" | "view" | "mode" | "window" | "help";
 
+/** Target sub-panels opened from the Summary Panel or Right Sidebar. */
+export type RightSidebarTabId = "review" | "files" | "terminal" | "browser" | "side-chat";
+
+/** Optional desktop layout preference for the Summary Panel (`auto` adapts to viewport width). */
+export type SummaryPanelModeOverride = "auto" | "docked" | "floating";
+
 /** Mobile Remote Cockpit pairing status held in shared UI state. */
 export interface RemoteCockpitState {
   connected: boolean;
@@ -46,7 +52,9 @@ export interface AppStateSnapshot {
   viewKind: AppViewKind;
   sidebarOpen: boolean;
   rightSidebarOpen: boolean;
+  rightSidebarTab: RightSidebarTabId;
   overviewOpen: boolean;
+  summaryPanelModeOverride: SummaryPanelModeOverride;
   gitDiffOpen: boolean;
   terminalOpen: boolean;
   settingsOpen: boolean;
@@ -180,7 +188,9 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   viewKind: "workspace",
   sidebarOpen: true,
   rightSidebarOpen: false,
+  rightSidebarTab: "review",
   overviewOpen: false,
+  summaryPanelModeOverride: "auto",
   gitDiffOpen: false,
   terminalOpen: false,
   settingsOpen: false,
@@ -255,7 +265,7 @@ export class AppStateManager {
     hostWorkspaceDir?: string | null,
   ): void {
     const defaults = resolveHostDefaults(host);
-    const normalizedHostWs = host === "vscode" ? (hostWorkspaceDir?.trim() || null) : null;
+    const normalizedHostWs = host === "vscode" ? hostWorkspaceDir?.trim() || null : null;
     const patch: Partial<AppStateSnapshot> = {
       ...defaults,
       viewKind,
@@ -263,6 +273,9 @@ export class AppStateManager {
       settingsOpen: viewKind === "settings",
       activeSettingsTab: initialSettingsTab ?? this.state.activeSettingsTab,
     };
+    if (host === "vscode" || host === "chrome" || defaults.activeMode === "research") {
+      patch.overviewOpen = false;
+    }
     // When VS Code launches with a folder open and no active session yet, pre-bind the
     // draft composer to that project so direct prompts and top new-chat triggers target it.
     if (this.state.activeSessionId === null) {
@@ -328,6 +341,36 @@ export class AppStateManager {
     const next = !this.state.overviewOpen;
     this.update({ overviewOpen: next });
     return next;
+  }
+
+  public getRightSidebarTab(): RightSidebarTabId {
+    return this.state.rightSidebarTab;
+  }
+
+  public setRightSidebarTab(tab: RightSidebarTabId): void {
+    this.update({ rightSidebarTab: tab });
+  }
+
+  /**
+   * Routes a Summary Panel action (`Review`, `Files`, `Terminal`, `Side Chat`)
+   * into the shared right-sidebar / panel state flags so `right-sidebar/` and
+   * inline pre-wiring previews stay synchronized.
+   */
+  public openSummaryTarget(target: RightSidebarTabId): void {
+    this.update({
+      rightSidebarOpen: true,
+      rightSidebarTab: target,
+      gitDiffOpen: target === "review" ? true : this.state.gitDiffOpen,
+      terminalOpen: target === "terminal" ? true : this.state.terminalOpen,
+    });
+  }
+
+  public getSummaryPanelModeOverride(): SummaryPanelModeOverride {
+    return this.state.summaryPanelModeOverride;
+  }
+
+  public setSummaryPanelModeOverride(mode: SummaryPanelModeOverride): void {
+    this.update({ summaryPanelModeOverride: mode });
   }
 
   public getGitDiffOpen(): boolean {
@@ -487,6 +530,9 @@ export class AppStateManager {
       return false;
     }
     const patch: Partial<AppStateSnapshot> = { activeMode: mode };
+    if (mode === "research") {
+      patch.overviewOpen = false;
+    }
     if (
       mode === "work" &&
       this.state.hostKind === "vscode" &&
@@ -541,8 +587,7 @@ export class AppStateManager {
 
   /** Updates the IDE-provided workspace folder (e.g., when VS Code opens/closes a folder). */
   public setHostWorkspaceDir(workspaceDir: string | null): void {
-    const normalized =
-      this.state.hostKind === "vscode" ? (workspaceDir?.trim() || null) : null;
+    const normalized = this.state.hostKind === "vscode" ? workspaceDir?.trim() || null : null;
     const patch: Partial<AppStateSnapshot> = { hostWorkspaceDir: normalized };
     if (
       this.state.hostKind === "vscode" &&
@@ -615,8 +660,9 @@ export class AppStateManager {
       activeSessionId: sessionId,
       activeWorkspaceDir: workspaceDir,
       activeBranchName: workspaceDir ? this.state.activeBranchName : null,
-      // When leaving a session back to empty state, close the session-scoped Summary panel too.
-      overviewOpen: sessionId === null ? false : this.state.overviewOpen,
+      // When leaving a session back to empty state or opening a Research session, close Summary.
+      overviewOpen:
+        sessionId === null || sessionId.startsWith("res_") ? false : this.state.overviewOpen,
     });
   }
 
@@ -640,14 +686,18 @@ export class AppStateManager {
     deviceId: string | null;
     device?: RemoteDeviceInfo | null;
   }): void {
-    this.update({
+    const patch: Partial<AppStateSnapshot> = {
       remoteStatus: {
         ...this.state.remoteStatus,
         connected: next.connected,
         deviceId: next.deviceId,
         device: next.device ?? null,
       },
-    });
+    };
+    if (!next.connected && this.state.hostKind === "mobile") {
+      patch.overviewOpen = false;
+    }
+    this.update(patch);
   }
 
   public setRemoteDevices(devices: RemoteDeviceInfo[]): void {

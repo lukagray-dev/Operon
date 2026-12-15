@@ -1,0 +1,110 @@
+/* ============================================================================
+ * Right Sidebar Shared Second Topbar (Breadcrumbs / Context Title + Actions)
+ * ============================================================================ */
+
+.right-sidebar-second-topbar {
+  height: 36px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px 0 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: var(--bg-canvas);
+  flex-shrink: 0;
+}
+
+.second-topbar-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.second-topbar-title {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.second-topbar-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.second-topbar-breadcrumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.second-topbar-crumb {
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.second-topbar-crumb:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: var(--text-primary);
+}
+
+.second-topbar-crumb.is-file {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.second-topbar-crumb .ui-icon,
+.second-topbar-file-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.second-topbar-crumb .ui-icon {
+  background-color: currentColor;
+}
+
+.second-topbar-crumb-sep {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  background-color: var(--text-muted);
+}
+
+.second-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.icon-right-sidebar-chevron-right {
+  -webkit-mask-image: url("../../../assets/icons/right-sidebar/chevron-right.svg");
+  mask-image: url("../../../assets/icons/right-sidebar/chevron-right.svg");
+}
+
+.icon-right-sidebar-panel-left {
+  -webkit-mask-image: url("../../../assets/icons/right-sidebar/panel-left.svg");
+  mask-image: url("../../../assets/icons/right-sidebar/panel-left.svg");
+}

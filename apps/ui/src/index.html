@@ -25,6 +25,13 @@
     <link rel="stylesheet" href="./css/main-content/messages/asistant/work-group/diff-viewer.css" />
     <link rel="stylesheet" href="./css/main-content/permission/permission.css" />
     <link rel="stylesheet" href="./css/main-content/input/input.css" />
+    <link rel="stylesheet" href="./css/main-content/summary-panel/summary-panel.css" />
+    <link rel="stylesheet" href="./css/right-sidebar/right-sidebar.css" />
+    <link rel="stylesheet" href="./css/right-sidebar/topbar/topbar.css" />
+    <link rel="stylesheet" href="./css/right-sidebar/second-topbar/second-topbar.css" />
+    <link rel="stylesheet" href="./css/right-sidebar/main-content/empty-state.css" />
+    <link rel="stylesheet" href="./css/right-sidebar/main-content/explorer/exp-sidebar.css" />
+    <link rel="stylesheet" href="./css/right-sidebar/main-content/explorer/exp-editor.css" />
     <link rel="stylesheet" href="./css/remote/cockpit.css" />
     <link rel="stylesheet" href="./css/settings/settings.css" />
     <link rel="stylesheet" href="./css/settings/left-sidebar/sidebar.css" />
@@ -699,201 +706,239 @@
             </div>
           </header>
 
-          <!-- Central Workspace Stage (Scrollable Message Area + Bottom-Docked Input Panel) -->
+          <!-- Central Workspace Stage (Conversation Column + Docked/Floating/Sheet Summary Panel) -->
           <div id="main-workspace-stage" class="main-workspace-stage">
-            <div id="remote-status-bar" class="remote-status-bar" hidden></div>
-            <div id="main-messages-area" class="main-messages-area">
-              <div id="messages-list" class="messages-container" hidden></div>
-              <div id="empty-state" class="empty-state" aria-live="polite">
-                <h2 id="empty-state-title" class="empty-state-title"></h2>
-                <p id="empty-state-body" class="empty-state-body"></p>
-              </div>
-              <div id="remote-cockpit-panel" class="remote-cockpit-panel" hidden></div>
-            </div>
-
-            <div id="main-input-region" class="main-input-region" aria-label="Prompt input region">
-              <div
-                id="floating-permission-panel"
-                class="floating-permission-panel"
-                role="alertdialog"
-                aria-label="Tool approval required"
-                hidden
-              ></div>
-              <div id="input-shell" class="input-shell">
-                <!-- Project & Git Branch Header Strip (Work Mode + Workspace before 1st user message) -->
-                <div id="input-context-bar" class="input-context-bar" hidden>
-                  <button
-                    id="btn-input-project"
-                    class="input-context-chip"
-                    type="button"
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                    title="Switch active project"
-                  >
-                    <span class="ui-icon icon-input-folder" aria-hidden="true"></span>
-                    <span id="input-project-label" class="input-context-chip-label"></span>
-                    <span
-                      class="ui-icon icon-input-chevron-down input-context-chip-chevron"
-                      aria-hidden="true"
-                    ></span>
-                  </button>
-
-                  <button
-                    id="btn-input-branch"
-                    class="input-context-chip"
-                    type="button"
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                    title="Switch Git branch"
-                  >
-                    <span class="ui-icon icon-input-branch" aria-hidden="true"></span>
-                    <span id="input-branch-label" class="input-context-chip-label">No repo</span>
-                    <span
-                      class="ui-icon icon-input-chevron-down input-context-chip-chevron"
-                      aria-hidden="true"
-                    ></span>
-                  </button>
+            <div id="main-conversation-column" class="main-conversation-column">
+              <div id="remote-status-bar" class="remote-status-bar" hidden></div>
+              <div id="main-messages-area" class="main-messages-area">
+                <div id="messages-list" class="messages-container" hidden></div>
+                <div id="empty-state" class="empty-state" aria-live="polite">
+                  <h2 id="empty-state-title" class="empty-state-title"></h2>
+                  <p id="empty-state-body" class="empty-state-body"></p>
                 </div>
+                <div id="remote-cockpit-panel" class="remote-cockpit-panel" hidden></div>
+              </div>
 
-                <!-- Rounded Liquid Glass Prompt Pill -->
-                <div id="input-pill" class="input-pill">
-                  <div id="input-attachments" class="input-attachments" hidden></div>
-
-                  <div class="input-main-row">
+              <div
+                id="main-input-region"
+                class="main-input-region"
+                aria-label="Prompt input region"
+              >
+                <div
+                  id="floating-permission-panel"
+                  class="floating-permission-panel"
+                  role="alertdialog"
+                  aria-label="Tool approval required"
+                  hidden
+                ></div>
+                <div id="input-shell" class="input-shell">
+                  <!-- Project & Git Branch Header Strip (Work Mode + Workspace before 1st user message) -->
+                  <div id="input-context-bar" class="input-context-bar" hidden>
                     <button
-                      id="btn-input-attach"
-                      class="input-icon-btn"
+                      id="btn-input-project"
+                      class="input-context-chip"
                       type="button"
-                      title="Attach files or add context"
-                      aria-label="Attach files or add context"
                       aria-haspopup="menu"
                       aria-expanded="false"
+                      title="Switch active project"
                     >
-                      <span class="ui-icon icon-input-attach" aria-hidden="true"></span>
+                      <span class="ui-icon icon-input-folder" aria-hidden="true"></span>
+                      <span id="input-project-label" class="input-context-chip-label"></span>
+                      <span
+                        class="ui-icon icon-input-chevron-down input-context-chip-chevron"
+                        aria-hidden="true"
+                      ></span>
                     </button>
 
-                    <textarea
-                      id="prompt-textarea"
-                      class="prompt-textarea"
-                      rows="1"
-                      placeholder="Ask anything to research..."
-                      aria-label="Prompt input"
-                      spellcheck="true"
-                    ></textarea>
+                    <button
+                      id="btn-input-branch"
+                      class="input-context-chip"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      title="Switch Git branch"
+                    >
+                      <span class="ui-icon icon-input-branch" aria-hidden="true"></span>
+                      <span id="input-branch-label" class="input-context-chip-label">No repo</span>
+                      <span
+                        class="ui-icon icon-input-chevron-down input-context-chip-chevron"
+                        aria-hidden="true"
+                      ></span>
+                    </button>
+                  </div>
 
-                    <div class="input-trailing-actions">
+                  <!-- Rounded Liquid Glass Prompt Pill -->
+                  <div id="input-pill" class="input-pill">
+                    <div id="input-attachments" class="input-attachments" hidden></div>
+
+                    <div class="input-main-row">
                       <button
-                        id="btn-input-voice"
+                        id="btn-input-attach"
                         class="input-icon-btn"
                         type="button"
-                        title="Voice input"
-                        aria-label="Voice input"
-                        aria-pressed="false"
+                        title="Attach files or add context"
+                        aria-label="Attach files or add context"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
                       >
-                        <span
-                          id="icon-input-voice"
-                          class="ui-icon icon-input-voice"
-                          aria-hidden="true"
-                        ></span>
+                        <span class="ui-icon icon-input-attach" aria-hidden="true"></span>
                       </button>
 
-                      <button
-                        id="btn-input-send"
-                        class="input-send-btn"
-                        type="button"
-                        title="Send message (Enter)"
-                        aria-label="Send message"
-                        disabled
-                      >
-                        <span
-                          id="icon-input-send"
-                          class="ui-icon icon-input-send"
-                          aria-hidden="true"
-                        ></span>
-                      </button>
+                      <textarea
+                        id="prompt-textarea"
+                        class="prompt-textarea"
+                        rows="1"
+                        placeholder="Ask anything to research..."
+                        aria-label="Prompt input"
+                        spellcheck="true"
+                      ></textarea>
+
+                      <div class="input-trailing-actions">
+                        <button
+                          id="btn-input-voice"
+                          class="input-icon-btn"
+                          type="button"
+                          title="Voice input"
+                          aria-label="Voice input"
+                          aria-pressed="false"
+                        >
+                          <span
+                            id="icon-input-voice"
+                            class="ui-icon icon-input-voice"
+                            aria-hidden="true"
+                          ></span>
+                        </button>
+
+                        <button
+                          id="btn-input-send"
+                          class="input-send-btn"
+                          type="button"
+                          title="Send message (Enter)"
+                          aria-label="Send message"
+                          disabled
+                        >
+                          <span
+                            id="icon-input-send"
+                            class="ui-icon icon-input-send"
+                            aria-hidden="true"
+                          ></span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              <!-- Footer Controls: Disclaimer (left) + [auto-approve] [context ring] [provider icon] Model Name [Level] v (right) -->
-              <div id="input-footer" class="input-footer">
-                <span id="input-disclaimer" class="input-disclaimer"
-                  >Operon uses AI models and can make mistakes.</span
-                >
-
-                <div class="input-footer-controls">
-                  <button
-                    id="btn-input-auto-approve"
-                    class="input-footer-icon-btn"
-                    type="button"
-                    title="Auto-approve: Off (Ask before sensitive tools)"
-                    aria-label="Auto-approve: Off (Ask before sensitive tools)"
-                    aria-pressed="false"
+                <!-- Footer Controls: Disclaimer (left) + [auto-approve] [context ring] [provider icon] Model Name [Level] v (right) -->
+                <div id="input-footer" class="input-footer">
+                  <span id="input-disclaimer" class="input-disclaimer"
+                    >Operon uses AI models and can make mistakes.</span
                   >
-                    <span
-                      id="icon-input-auto-approve"
-                      class="ui-icon icon-input-auto-approve-off"
-                      aria-hidden="true"
-                    ></span>
-                  </button>
 
-                  <div
-                    id="input-context-indicator"
-                    class="input-context-indicator is-unconfigured"
-                    role="status"
-                    tabindex="0"
-                    data-tooltip="Context window: Unavailable (no model selected)"
-                    aria-label="Context window: Unavailable (no model selected)"
-                  >
-                    <svg class="context-ring-svg" viewBox="0 0 24 24" aria-hidden="true">
-                      <circle class="context-ring-track" cx="12" cy="12" r="9" />
-                      <circle
-                        id="input-context-ring-progress"
-                        class="context-ring-progress"
-                        cx="12"
-                        cy="12"
-                        r="9"
-                        stroke-dasharray="56.549"
-                        stroke-dashoffset="56.549"
-                      />
-                    </svg>
+                  <div class="input-footer-controls">
+                    <button
+                      id="btn-input-auto-approve"
+                      class="input-footer-icon-btn"
+                      type="button"
+                      title="Auto-approve: Off (Ask before sensitive tools)"
+                      aria-label="Auto-approve: Off (Ask before sensitive tools)"
+                      aria-pressed="false"
+                    >
+                      <span
+                        id="icon-input-auto-approve"
+                        class="ui-icon icon-input-auto-approve-off"
+                        aria-hidden="true"
+                      ></span>
+                    </button>
+
+                    <div
+                      id="input-context-indicator"
+                      class="input-context-indicator is-unconfigured"
+                      role="status"
+                      tabindex="0"
+                      data-tooltip="Context window: Unavailable (no model selected)"
+                      aria-label="Context window: Unavailable (no model selected)"
+                    >
+                      <svg class="context-ring-svg" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle class="context-ring-track" cx="12" cy="12" r="9" />
+                        <circle
+                          id="input-context-ring-progress"
+                          class="context-ring-progress"
+                          cx="12"
+                          cy="12"
+                          r="9"
+                          stroke-dasharray="56.549"
+                          stroke-dashoffset="56.549"
+                        />
+                      </svg>
+                    </div>
+
+                    <button
+                      id="btn-input-model"
+                      class="input-model-btn is-unconfigured"
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      title="Select model and reasoning effort"
+                    >
+                      <span
+                        id="input-model-provider-icon"
+                        class="input-provider-icon"
+                        aria-hidden="true"
+                        hidden
+                      ></span>
+                      <span id="input-model-name" class="input-model-name">Select model</span>
+                      <span id="input-model-reasoning" class="input-model-reasoning" hidden></span>
+                      <span
+                        class="ui-icon icon-input-chevron-down input-model-chevron"
+                        aria-hidden="true"
+                      ></span>
+                    </button>
                   </div>
-
-                  <button
-                    id="btn-input-model"
-                    class="input-model-btn is-unconfigured"
-                    type="button"
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                    title="Select model and reasoning effort"
-                  >
-                    <span
-                      id="input-model-provider-icon"
-                      class="input-provider-icon"
-                      aria-hidden="true"
-                      hidden
-                    ></span>
-                    <span id="input-model-name" class="input-model-name">Select model</span>
-                    <span id="input-model-reasoning" class="input-model-reasoning" hidden></span>
-                    <span
-                      class="ui-icon icon-input-chevron-down input-model-chevron"
-                      aria-hidden="true"
-                    ></span>
-                  </button>
                 </div>
-              </div>
 
-              <input
-                id="input-file-picker"
-                type="file"
-                multiple
-                accept="image/*,video/*,.pdf,.txt,.md,.json,.rs,.ts,.js,.py"
-                hidden
-              />
+                <input
+                  id="input-file-picker"
+                  type="file"
+                  multiple
+                  accept="image/*,video/*,.pdf,.txt,.md,.json,.rs,.ts,.js,.py"
+                  hidden
+                />
+              </div>
             </div>
+
+            <!-- Session Summary / Overview Panel (Desktop Docked/Floating & Mobile Remote 50% Sheet) -->
+            <div
+              id="summary-panel-backdrop"
+              class="summary-panel-backdrop"
+              aria-hidden="true"
+              hidden
+            ></div>
+            <aside
+              id="summary-panel"
+              class="summary-panel"
+              aria-label="Session Summary"
+              hidden
+            ></aside>
           </div>
         </section>
+
+        <!-- Cross-Surface Right Sidebar (Docked Resizable on Desktop, Overlay on Compact/VS Code/Chrome/Mobile) -->
+        <div
+          id="right-sidebar-backdrop"
+          class="right-sidebar-backdrop"
+          aria-hidden="true"
+          hidden
+        ></div>
+        <aside id="right-sidebar" class="right-sidebar" aria-label="Right Sidebar" hidden>
+          <div
+            id="right-sidebar-resize-handle"
+            class="right-sidebar-resize-handle"
+            aria-hidden="true"
+          ></div>
+          <div id="right-sidebar-topbar" class="right-sidebar-topbar" hidden></div>
+          <div id="right-sidebar-second-topbar" class="right-sidebar-second-topbar" hidden></div>
+          <div id="right-sidebar-main" class="right-sidebar-main"></div>
+        </aside>
       </main>
 
       <!-- Cross-Surface Settings Modal / Drill-Down Page / Standalone Tab -->

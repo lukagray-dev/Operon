@@ -1,0 +1,188 @@
+/* ============================================================================
+ * Explorer Split Container & Left Workspace Tree (`exp-sidebar`)
+ * ============================================================================ */
+
+.explorer-workspace {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.explorer-pane {
+  height: 100%;
+  min-width: 150px;
+  max-width: 360px;
+  flex-shrink: 0;
+  background-color: var(--bg-surface-1);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+}
+
+.explorer-pane-header {
+  height: 34px;
+  padding: 0 8px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.explorer-pane-title {
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-pane-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.explorer-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.explorer-icon-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.explorer-icon-btn .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: var(--text-secondary);
+}
+
+.explorer-icon-btn:hover .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.explorer-tree-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 4px 12px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.explorer-tree-row {
+  width: 100%;
+  height: 26px;
+  padding-right: 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 100ms ease,
+    color 100ms ease;
+}
+
+.explorer-tree-row:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.explorer-tree-row.is-selected {
+  background-color: rgba(255, 255, 255, 0.11);
+  color: var(--text-primary);
+}
+
+.explorer-tree-row .ui-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  background-color: var(--text-secondary);
+}
+
+.explorer-tree-row:hover .ui-icon,
+.explorer-tree-row.is-selected .ui-icon {
+  background-color: var(--text-primary);
+}
+
+.explorer-tree-file-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.explorer-tree-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-empty-note {
+  padding: 12px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.explorer-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 4px;
+  cursor: ew-resize;
+  z-index: 20;
+}
+
+.explorer-resize-handle:hover,
+.explorer-resize-handle.resizing {
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+.icon-right-sidebar-chevron-down {
+  -webkit-mask-image: url("../../../../assets/icons/right-sidebar/chevron-down.svg");
+  mask-image: url("../../../../assets/icons/right-sidebar/chevron-down.svg");
+}
+
+.icon-right-sidebar-folder {
+  -webkit-mask-image: url("../../../../assets/icons/right-sidebar/folder.svg");
+  mask-image: url("../../../../assets/icons/right-sidebar/folder.svg");
+}
+
+.icon-right-sidebar-folder-open {
+  -webkit-mask-image: url("../../../../assets/icons/right-sidebar/folder-open.svg");
+  mask-image: url("../../../../assets/icons/right-sidebar/folder-open.svg");
+}
+
+.icon-right-sidebar-collapse-all {
+  -webkit-mask-image: url("../../../../assets/icons/right-sidebar/chevrons-down-up.svg");
+  mask-image: url("../../../../assets/icons/right-sidebar/chevrons-down-up.svg");
+}

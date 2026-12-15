@@ -89,7 +89,9 @@ function updateScrollNavButtons(): void {
 
 function setupScrollTracking(): void {
   const viewport = document.getElementById("main-messages-area");
-  const stage = document.getElementById("main-workspace-stage");
+  const stage =
+    document.getElementById("main-conversation-column") ??
+    document.getElementById("main-workspace-stage");
   if (!viewport) return;
 
   if (stage) {

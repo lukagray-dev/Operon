@@ -1,0 +1,246 @@
+/**
+ * Cross-Surface Right Sidebar Controller
+ * (`apps/ui/src/ts/right-sidebar/rightSidebar.ts`).
+ *
+ * Coordinates `#right-sidebar` visibility, Desktop left-edge resizing,
+ * compact/overlay drawer behavior across surfaces, and renders:
+ * - First Topbar (`topbar/`): Tabbar + `+` empty-state trigger
+ * - Shared Second Topbar (`second-topbar/`): Breadcrumbs, Explorer toggle, Refresh, options
+ * - Main Content (`main-content/`): Empty State or dedicated Explorer + Editor (and future tabs)
+ */
+
+import { messagesState } from "../main-content/messages/shared/state.js";
+import { appState } from "../shared/state.js";
+import type { HostKind } from "../shared/types.js";
+import {
+  dismissRightSidebarEmptyMenu,
+  renderRightSidebarEmptyState,
+} from "./main-content/emptyState.js";
+import {
+  refreshExplorerWorkspace,
+  renderExplorerWorkspace,
+  setExplorerCacheUpdateListener,
+} from "./main-content/explorer/explorer.js";
+import {
+  dismissSecondTopbarMenu,
+  renderRightSidebarSecondTopbar,
+} from "./second-topbar/secondTopbar.js";
+import {
+  buildRightSidebarDisplayModel,
+  RIGHT_SIDEBAR_COMPACT_BREAKPOINT_PX,
+  RIGHT_SIDEBAR_MIN_WIDTH_PX,
+  rightSidebarState,
+} from "./state.js";
+import { renderRightSidebarTopbar } from "./topbar/topbar.js";
+import type { RightSidebarTab } from "./types.js";
+
+function getViewportWidth(): number {
+  return typeof window !== "undefined" ? window.innerWidth : 1280;
+}
+
+function isCompactDesktop(): boolean {
+  return (
+    appState.getHostKind() === "desktop" &&
+    getViewportWidth() <= RIGHT_SIDEBAR_COMPACT_BREAKPOINT_PX
+  );
+}
+
+function renderPendingTabPlaceholder(container: HTMLElement, tab: RightSidebarTab): void {
+  container.replaceChildren();
+  const wrap = document.createElement("div");
+  wrap.className = "right-sidebar-tab-placeholder";
+
+  const icon = document.createElement("span");
+  icon.className = `ui-icon ${tab.iconClass}`;
+  icon.setAttribute("aria-hidden", "true");
+
+  const title = document.createElement("div");
+  title.className = "right-sidebar-placeholder-title";
+  title.textContent = tab.title;
+
+  const desc = document.createElement("div");
+  desc.className = "right-sidebar-placeholder-desc";
+  desc.textContent =
+    tab.kind === "side-chat"
+      ? "Ask a side question without interrupting the main conversation."
+      : `${tab.title} view will be implemented in the next step.`;
+
+  wrap.append(icon, title, desc);
+  container.appendChild(wrap);
+}
+
+/** Synchronizes `#right-sidebar`, backdrop, Tabbar, Second Topbar, and main content. */
+export function renderRightSidebar(): void {
+  const sidebar = document.getElementById("right-sidebar");
+  const backdrop = document.getElementById("right-sidebar-backdrop");
+  const topbarEl = document.getElementById("right-sidebar-topbar");
+  const secondTopbarEl = document.getElementById("right-sidebar-second-topbar");
+  const mainEl = document.getElementById("right-sidebar-main");
+  if (!sidebar || !topbarEl || !secondTopbarEl || !mainEl) {
+    return;
+  }
+
+  const model = buildRightSidebarDisplayModel(
+    appState.getSnapshot(),
+    messagesState.getItems(),
+    getViewportWidth(),
+  );
+
+  if (!model.isOpen) {
+    dismissRightSidebarEmptyMenu();
+    dismissSecondTopbarMenu();
+    sidebar.hidden = true;
+    sidebar.removeAttribute("data-layout");
+    if (backdrop) {
+      backdrop.hidden = true;
+    }
+    return;
+  }
+
+  sidebar.hidden = false;
+  sidebar.dataset.layout = model.layoutMode;
+
+  if (backdrop) {
+    backdrop.hidden = model.layoutMode !== "overlay";
+  }
+
+  renderRightSidebarTopbar(topbarEl, model);
+  renderRightSidebarSecondTopbar(secondTopbarEl, model, () => {
+    refreshExplorerWorkspace(true);
+  });
+
+  if (model.isEmptyState || !model.activeTab) {
+    dismissSecondTopbarMenu();
+    mainEl.classList.remove("is-tab-active");
+    renderRightSidebarEmptyState(mainEl, model);
+    return;
+  }
+
+  dismissRightSidebarEmptyMenu();
+  mainEl.classList.add("is-tab-active");
+
+  if (model.activeTab.kind === "explorer") {
+    renderExplorerWorkspace(mainEl, model);
+    return;
+  }
+
+  renderPendingTabPlaceholder(mainEl, model.activeTab);
+}
+
+function setupDesktopResizeHandle(host: HostKind): void {
+  if (host !== "desktop") {
+    return;
+  }
+
+  const handle = document.getElementById("right-sidebar-resize-handle");
+  const sidebar = document.getElementById("right-sidebar");
+  const viewport = document.getElementById("main-viewport");
+  if (!handle || !sidebar) {
+    return;
+  }
+
+  let isResizing = false;
+  let startX = 0;
+  let startWidth = 520;
+
+  handle.addEventListener("mousedown", (event: MouseEvent) => {
+    if (isCompactDesktop()) {
+      return;
+    }
+    event.preventDefault();
+    isResizing = true;
+    startX = event.clientX;
+    startWidth = sidebar.getBoundingClientRect().width || 520;
+    handle.classList.add("resizing");
+    document.body.style.cursor = "ew-resize";
+  });
+
+  window.addEventListener("mousemove", (event: MouseEvent) => {
+    if (!isResizing) {
+      return;
+    }
+    const viewportWidth = viewport?.getBoundingClientRect().width || window.innerWidth;
+    const maxAllowed = Math.max(RIGHT_SIDEBAR_MIN_WIDTH_PX, Math.floor(viewportWidth * 0.72));
+    const delta = startX - event.clientX;
+    const clamped = Math.max(RIGHT_SIDEBAR_MIN_WIDTH_PX, Math.min(maxAllowed, startWidth + delta));
+    sidebar.style.width = `${clamped}px`;
+    sidebar.style.minWidth = `${clamped}px`;
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!isResizing) {
+      return;
+    }
+    isResizing = false;
+    handle.classList.remove("resizing");
+    document.body.style.cursor = "";
+  });
+}
+
+/** Initializes the cross-surface Right Sidebar (`apps/ui/src/ts/right-sidebar/`). */
+export function initRightSidebar(host: HostKind): void {
+  setupDesktopResizeHandle(host);
+
+  setExplorerCacheUpdateListener(() => {
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
+  const backdrop = document.getElementById("right-sidebar-backdrop");
+  backdrop?.addEventListener("click", () => {
+    dismissRightSidebarEmptyMenu();
+    dismissSecondTopbarMenu();
+    appState.setRightSidebarOpen(false);
+  });
+
+  window.addEventListener("click", () => {
+    dismissRightSidebarEmptyMenu();
+    dismissSecondTopbarMenu();
+  });
+
+  window.addEventListener("resize", () => {
+    dismissRightSidebarEmptyMenu();
+    dismissSecondTopbarMenu();
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
+  window.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.key !== "Escape") {
+      return;
+    }
+    dismissRightSidebarEmptyMenu();
+    dismissSecondTopbarMenu();
+    const snapshot = appState.getSnapshot();
+    if (snapshot.rightSidebarOpen && (host !== "desktop" || isCompactDesktop())) {
+      appState.setRightSidebarOpen(false);
+    }
+  });
+
+  appState.subscribe(() => {
+    renderRightSidebar();
+  });
+
+  rightSidebarState.subscribe(() => {
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
+  messagesState.onFullReset(() => {
+    rightSidebarState.reset();
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
+  messagesState.subscribe(() => {
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
+  renderRightSidebar();
+}

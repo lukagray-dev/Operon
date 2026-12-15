@@ -268,6 +268,133 @@ export function seedInitialSessions(
         },
       ]);
     }
+    if (summary.id === "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0") {
+      sessionMessages.set(summary.id, [
+        {
+          id: `msg_${summary.id}_1`,
+          role: "user",
+          kind: "message",
+          timestamp: summary.created_at,
+          content: [
+            { type: "text", text: summary.title },
+            {
+              type: "media_ref",
+              media_id: "med_01J9X9MEDIA00000000000001",
+              mime_type: "image/png",
+              filename: "architecture-wireframe.png",
+              size_bytes: 48200,
+            },
+          ],
+        },
+        {
+          id: `msg_${summary.id}_2`,
+          role: "assistant",
+          kind: "message",
+          timestamp: summary.updated_at,
+          provider: "gemini",
+          model: DEFAULT_PROVIDER_MODELS.work_model,
+          feedback: null,
+          feedback_updated_at: null,
+          work_spans: [
+            {
+              id: `span_${summary.id}_1`,
+              started_at: summary.created_at,
+              ended_at: summary.updated_at,
+              duration_ms: 4200,
+              before_content_index: 4,
+            },
+          ],
+          content: [
+            {
+              type: "tool_use",
+              id: "call_mock_plan_1",
+              name: "create_plan",
+              input: {
+                title: "Implementation Plan",
+                path: ".operon/PLAN.md",
+                content:
+                  "# Storage Layer Plan\n\n- Implement atomic file writer\n- Add config schema validation",
+              },
+            },
+            {
+              type: "tool_use",
+              id: "call_mock_edit_1",
+              name: "edit_file",
+              input: {
+                path: "crates/operon-rs/src/config/atomic.rs",
+                old_string: "pub fn write_atomic() {}",
+                new_string:
+                  "pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {\n    Ok(())\n}",
+              },
+            },
+            {
+              type: "tool_use",
+              id: "call_mock_cmd_1",
+              name: "run_command",
+              input: {
+                command: "cargo test -p operon-rs config::atomic",
+              },
+            },
+            {
+              type: "tool_use",
+              id: "call_mock_summary_1",
+              name: "write_file",
+              input: {
+                mode: "create",
+                path: ".operon/SUMMARY.md",
+                content: "# Walkthrough\n\nImplemented atomic writes and verified unit tests.",
+              },
+            },
+            {
+              type: "text",
+              text: `Ready to work on **${summary.title}**.`,
+            },
+          ],
+        },
+        {
+          id: `msg_${summary.id}_3`,
+          role: "tool",
+          kind: "tool_result",
+          timestamp: summary.updated_at,
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "call_mock_plan_1",
+              name: "create_plan",
+              content: "Created .operon/PLAN.md",
+              is_error: false,
+              duration_ms: 45,
+            },
+            {
+              type: "tool_result",
+              tool_use_id: "call_mock_edit_1",
+              name: "edit_file",
+              content: "Updated crates/operon-rs/src/config/atomic.rs",
+              is_error: false,
+              duration_ms: 82,
+            },
+            {
+              type: "tool_result",
+              tool_use_id: "call_mock_cmd_1",
+              name: "run_command",
+              content: "test result: ok. 4 passed; 0 failed",
+              is_error: false,
+              duration_ms: 1240,
+            },
+            {
+              type: "tool_result",
+              tool_use_id: "call_mock_summary_1",
+              name: "write_file",
+              content: "Created .operon/SUMMARY.md",
+              is_error: false,
+              duration_ms: 30,
+            },
+          ],
+        },
+      ]);
+      continue;
+    }
+
     sessionMessages.set(summary.id, [
       {
         id: `msg_${summary.id}_1`,
