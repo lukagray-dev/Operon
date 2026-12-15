@@ -17,16 +17,18 @@
   max-width: 360px;
   flex-shrink: 0;
   background-color: var(--bg-surface-1);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: none;
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .explorer-pane-header {
-  height: 34px;
-  padding: 0 8px 0 12px;
+  height: 38px;
+  padding: 6px 10px 6px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -35,14 +37,32 @@
   flex-shrink: 0;
 }
 
+.explorer-pane-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .explorer-pane-title {
   font-family: var(--ui-font);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--text-primary);
+  letter-spacing: 0.2px;
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.explorer-pane-count-pill {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-family: var(--mono-font);
+  background-color: rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius-pill);
+  padding: 1px 6px;
+  flex-shrink: 0;
 }
 
 .explorer-pane-actions {
@@ -53,15 +73,18 @@
 }
 
 .explorer-icon-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  border: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-badge);
+  border: 1px solid transparent;
   background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
 .explorer-icon-btn:hover {
@@ -69,8 +92,8 @@
 }
 
 .explorer-icon-btn .ui-icon {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   background-color: var(--text-secondary);
 }
 
@@ -83,30 +106,35 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 6px 4px 12px 4px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 
 .explorer-tree-row {
   width: 100%;
-  height: 26px;
+  height: 30px;
   padding-right: 8px;
-  border-radius: 6px;
-  border: none;
+  border-radius: var(--radius-badge);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-family: var(--ui-font);
-  font-size: 12.5px;
+  font-size: 13px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   text-align: left;
   cursor: pointer;
   transition:
-    background-color 100ms ease,
-    color 100ms ease;
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.explorer-tree-row.is-directory {
+  font-weight: 500;
 }
 
 .explorer-tree-row:hover {
@@ -115,7 +143,8 @@
 }
 
 .explorer-tree-row.is-selected {
-  background-color: rgba(255, 255, 255, 0.11);
+  background-color: var(--bg-surface-2);
+  border-color: rgba(255, 255, 255, 0.08);
   color: var(--text-primary);
 }
 

@@ -1,0 +1,174 @@
+/* ============================================================================
+ * Review Full-File Diff Editor (`apps/ui/src/css/right-sidebar/main-content/review/rev-editor.css`)
+ * - Mirrors `explorer/exp-editor.css` with inline green/red diff line tints.
+ * ============================================================================ */
+
+.rev-editor-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+}
+
+.rev-editor-file-header {
+  height: 34px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: rgba(10, 10, 10, 0.86);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rev-editor-file-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rev-editor-file-name {
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.rev-editor-file-dir {
+  font-family: var(--ui-font);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rev-editor-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rev-editor-file-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rev-stat-add {
+  color: #4ade80;
+  font-family: var(--mono-font);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rev-stat-del {
+  color: #f87171;
+  font-family: var(--mono-font);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rev-editor-open-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.rev-editor-open-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.rev-editor-open-btn .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+}
+
+/* Full-File Syntax-Highlighted Diff Lines */
+.rev-editor-code-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 6px 0 18px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.rev-diff-line {
+  display: flex;
+  align-items: baseline;
+  min-width: max-content;
+  width: 100%;
+  padding: 0 14px 0 0;
+  font-family: var(--mono-font);
+  font-size: 12.5px;
+  line-height: 1.58;
+}
+
+.rev-diff-line.is-add {
+  background-color: rgba(34, 197, 94, 0.16);
+}
+
+.rev-diff-line.is-del {
+  background-color: rgba(239, 68, 68, 0.16);
+}
+
+.rev-line-num {
+  width: 38px;
+  padding-right: 6px;
+  text-align: right;
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.28);
+  user-select: none;
+  -webkit-user-select: none;
+  font-size: 11.5px;
+}
+
+.rev-diff-line.is-add .rev-line-num.is-new {
+  color: rgba(74, 222, 128, 0.78);
+}
+
+.rev-diff-line.is-del .rev-line-num.is-old {
+  color: rgba(248, 113, 113, 0.78);
+}
+
+.rev-line-sign {
+  width: 16px;
+  text-align: center;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  font-weight: 600;
+}
+
+.rev-diff-line.is-add .rev-line-sign {
+  color: #4ade80;
+}
+
+.rev-diff-line.is-del .rev-line-sign {
+  color: #f87171;
+}
+
+.rev-line-code {
+  white-space: pre;
+  color: var(--text-primary);
+}

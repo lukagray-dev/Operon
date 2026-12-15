@@ -10,7 +10,13 @@
 
 import { copyTextToClipboard } from "../../main-content/messages/markdown/markdown.js";
 import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/work-group/tool-file-meta.js";
+import { messagesState } from "../../main-content/messages/shared/state.js";
 import { appState } from "../../shared/state.js";
+import { resolveArtifactDocument } from "../main-content/artifacts/state.js";
+import { reviewState } from "../main-content/review/state.js";
+import type { ReviewScope } from "../main-content/review/types.js";
+import { sideQuestionState } from "../main-content/side-question/state.js";
+import { terminalState } from "../main-content/terminal/state.js";
 import { rightSidebarState } from "../state.js";
 import type {
   RightSidebarDisplayModel,
@@ -19,16 +25,25 @@ import type {
 } from "../types.js";
 
 let secondOverflowMenuEl: HTMLElement | null = null;
+let reviewPopoverEl: HTMLElement | null = null;
 
-/** Dismisses any floating `⋮` menu opened from `#right-sidebar-second-topbar`. */
+/** Dismisses any floating `⋮` or Review dropdown menu opened from `#right-sidebar-second-topbar`. */
 export function dismissSecondTopbarMenu(): void {
   if (secondOverflowMenuEl) {
     secondOverflowMenuEl.remove();
     secondOverflowMenuEl = null;
   }
+  if (reviewPopoverEl) {
+    reviewPopoverEl.remove();
+    reviewPopoverEl = null;
+  }
   const btn = document.getElementById("btn-second-topbar-more");
   btn?.classList.remove("active");
   btn?.setAttribute("aria-expanded", "false");
+
+  const scopeBtn = document.getElementById("btn-review-scope");
+  scopeBtn?.classList.remove("active");
+  scopeBtn?.setAttribute("aria-expanded", "false");
 }
 
 function createIcon(iconClass: string): HTMLSpanElement {
@@ -78,6 +93,132 @@ export function buildExplorerBreadcrumbs(
   return crumbs;
 }
 
+function openReviewScopeMenu(anchorBtn: HTMLButtonElement): void {
+  if (reviewPopoverEl) {
+    dismissSecondTopbarMenu();
+    return;
+  }
+
+  const currentScope = reviewState.getScope();
+  const options: Array<{ id: ReviewScope; title: string; desc: string }> = [
+    {
+      id: "uncommitted",
+      title: "Uncommitted",
+      desc: "Staged index changes and working tree changes",
+    },
+    {
+      id: "agent_edits",
+      title: "Agent Edits",
+      desc: "Files modified by the agent in this conversation",
+    },
+  ];
+
+  const menu = document.createElement("div");
+  menu.className = "review-scope-popover";
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", "Review scope");
+
+  for (const opt of options) {
+    const selected = opt.id === currentScope;
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = `review-scope-option ${selected ? "is-selected" : ""}`;
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(selected));
+
+    const copy = document.createElement("div");
+    copy.className = "review-scope-option-copy";
+    const title = document.createElement("span");
+    title.className = "review-scope-option-title";
+    title.textContent = opt.title;
+    const desc = document.createElement("span");
+    desc.className = "review-scope-option-desc";
+    desc.textContent = opt.desc;
+    copy.append(title, desc);
+    item.appendChild(copy);
+
+    if (selected) {
+      const check = createIcon("icon-right-sidebar-check");
+      check.classList.add("review-scope-check");
+      item.appendChild(check);
+    }
+
+    item.addEventListener("click", (event) => {
+      event.stopPropagation();
+      dismissSecondTopbarMenu();
+      reviewState.setScope(opt.id);
+    });
+    menu.appendChild(item);
+  }
+
+  menu.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+
+  document.body.appendChild(menu);
+  reviewPopoverEl = menu;
+  anchorBtn.classList.add("active");
+  anchorBtn.setAttribute("aria-expanded", "true");
+
+  const anchorRect = anchorBtn.getBoundingClientRect();
+  const margin = 8;
+  menu.style.left = `${Math.max(margin, Math.round(anchorRect.left))}px`;
+  menu.style.top = `${Math.round(anchorRect.bottom + 6)}px`;
+}
+
+function openCommitCaretMenu(anchorBtn: HTMLButtonElement): void {
+  if (reviewPopoverEl) {
+    dismissSecondTopbarMenu();
+    return;
+  }
+
+  const menu = document.createElement("div");
+  menu.className = "right-sidebar-more-menu";
+  menu.setAttribute("role", "menu");
+
+  const actions = [
+    { label: "Stage All & Commit", includeUnstaged: true },
+    { label: "Commit Staged Only", includeUnstaged: false },
+  ];
+
+  for (const act of actions) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "right-sidebar-more-item";
+    item.setAttribute("role", "menuitem");
+    const span = document.createElement("span");
+    span.textContent = act.label;
+    item.appendChild(span);
+    item.addEventListener("click", (event) => {
+      event.stopPropagation();
+      dismissSecondTopbarMenu();
+      reviewState.setCommitIncludeUnstaged(act.includeUnstaged);
+      reviewState.openCommitModal();
+    });
+    menu.appendChild(item);
+  }
+
+  menu.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+
+  document.body.appendChild(menu);
+  reviewPopoverEl = menu;
+
+  const anchorRect = anchorBtn.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const margin = 8;
+  const left = Math.max(
+    margin,
+    Math.min(
+      window.innerWidth - (menuRect.width || 180) - margin,
+      anchorRect.right - (menuRect.width || 180),
+    ),
+  );
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(anchorRect.bottom + 6)}px`;
+}
+
 function openSecondTopbarMenu(
   anchorBtn: HTMLButtonElement,
   tab: RightSidebarTab,
@@ -92,7 +233,48 @@ function openSecondTopbarMenu(
   menu.className = "right-sidebar-more-menu";
   menu.setAttribute("role", "menu");
 
-  if (tab.filePath) {
+  if (tab.kind === "artifacts") {
+    const doc = resolveArtifactDocument(messagesState.getItems(), {
+      title: tab.title,
+      filePath: tab.filePath,
+    });
+    if (doc.markdownContent) {
+      const copyMdBtn = document.createElement("button");
+      copyMdBtn.type = "button";
+      copyMdBtn.className = "right-sidebar-more-item";
+      copyMdBtn.setAttribute("role", "menuitem");
+      copyMdBtn.appendChild(createIcon("icon-right-sidebar-copy"));
+      const label = document.createElement("span");
+      label.textContent = "Copy Markdown";
+      copyMdBtn.appendChild(label);
+      copyMdBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        dismissSecondTopbarMenu();
+        void copyTextToClipboard(doc.markdownContent!);
+      });
+      menu.appendChild(copyMdBtn);
+    }
+    if (tab.filePath) {
+      const openFileBtn = document.createElement("button");
+      openFileBtn.type = "button";
+      openFileBtn.className = "right-sidebar-more-item";
+      openFileBtn.setAttribute("role", "menuitem");
+      openFileBtn.appendChild(createIcon("icon-right-sidebar-code"));
+      const label = document.createElement("span");
+      label.textContent = "Open in Explorer";
+      openFileBtn.appendChild(label);
+      openFileBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        dismissSecondTopbarMenu();
+        rightSidebarState.openTab({
+          kind: "explorer",
+          title: tab.title,
+          filePath: tab.filePath,
+        });
+      });
+      menu.appendChild(openFileBtn);
+    }
+  } else if (tab.filePath) {
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className = "right-sidebar-more-item";
@@ -241,6 +423,52 @@ export function renderRightSidebarSecondTopbar(
     });
 
     left.appendChild(nav);
+  } else if (tab.kind === "review") {
+    const revModel = reviewState.buildDisplayModel(messagesState.getItems());
+    const wrap = document.createElement("div");
+    wrap.className = "review-topbar-left";
+
+    const scopeBtn = document.createElement("button");
+    scopeBtn.id = "btn-review-scope";
+    scopeBtn.type = "button";
+    scopeBtn.className = "review-scope-btn";
+    scopeBtn.setAttribute("aria-haspopup", "listbox");
+    scopeBtn.setAttribute("aria-expanded", "false");
+
+    const scopeLabel = document.createElement("span");
+    scopeLabel.textContent = revModel.scope === "agent_edits" ? "Agent Edits" : "Uncommitted";
+    scopeBtn.appendChild(scopeLabel);
+    scopeBtn.appendChild(createIcon("icon-right-sidebar-chevron-down"));
+    scopeBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openReviewScopeMenu(scopeBtn);
+    });
+    wrap.appendChild(scopeBtn);
+
+    const totals = document.createElement("span");
+    totals.className = "review-topbar-totals";
+    const addTotal = document.createElement("span");
+    addTotal.className = "rev-stat-add";
+    addTotal.textContent = `+${revModel.totalInsertions}`;
+    const delTotal = document.createElement("span");
+    delTotal.className = "rev-stat-del";
+    delTotal.textContent = `-${revModel.totalDeletions}`;
+    totals.append(addTotal, delTotal);
+    wrap.appendChild(totals);
+
+    left.appendChild(wrap);
+  } else if (tab.kind === "side-chat") {
+    const sqModel = sideQuestionState.buildDisplayModel(tab.id, appState.getSelectedModel("work"));
+    const title = document.createElement("span");
+    title.className = "second-topbar-title";
+    title.textContent = sqModel.secondTopbarTitle;
+    left.appendChild(title);
+  } else if (tab.kind === "terminal") {
+    const activeTerm = terminalState.getActiveTerminal();
+    const title = document.createElement("span");
+    title.className = "second-topbar-title";
+    title.textContent = activeTerm?.title || tab.title;
+    left.appendChild(title);
   } else {
     const title = document.createElement("span");
     title.className = "second-topbar-title";
@@ -295,6 +523,182 @@ export function renderRightSidebarSecondTopbar(
       onRefreshExplorer();
     });
     right.appendChild(refreshBtn);
+  } else if (tab.kind === "review") {
+    const revModel = reviewState.buildDisplayModel(messagesState.getItems());
+    const splitCommit = document.createElement("div");
+    splitCommit.className = "review-commit-split";
+
+    const commitPrimary = document.createElement("button");
+    commitPrimary.id = "btn-second-topbar-commit";
+    commitPrimary.type = "button";
+    commitPrimary.className = "review-commit-primary-btn";
+    commitPrimary.title = "Stage and commit all changes";
+    commitPrimary.textContent = "Commit";
+    commitPrimary.addEventListener("click", () => {
+      dismissSecondTopbarMenu();
+      reviewState.openCommitModal();
+    });
+
+    const commitCaret = document.createElement("button");
+    commitCaret.id = "btn-second-topbar-commit-options";
+    commitCaret.type = "button";
+    commitCaret.className = "review-commit-caret-btn";
+    commitCaret.title = "Commit options";
+    commitCaret.setAttribute("aria-label", "Commit options");
+    commitCaret.setAttribute("aria-haspopup", "menu");
+    commitCaret.appendChild(createIcon("icon-right-sidebar-chevron-down"));
+    commitCaret.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openCommitCaretMenu(commitCaret);
+    });
+
+    splitCommit.append(commitPrimary, commitCaret);
+    right.appendChild(splitCommit);
+
+    const moreBtn = document.createElement("button");
+    moreBtn.id = "btn-second-topbar-more";
+    moreBtn.type = "button";
+    moreBtn.className = "right-sidebar-topbar-btn";
+    moreBtn.title = "Review options";
+    moreBtn.setAttribute("aria-label", "Review options");
+    moreBtn.setAttribute("aria-haspopup", "menu");
+    moreBtn.setAttribute("aria-expanded", "false");
+    moreBtn.appendChild(createIcon("icon-right-sidebar-ellipsis-vertical"));
+    moreBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openSecondTopbarMenu(moreBtn, tab, model);
+    });
+    right.appendChild(moreBtn);
+
+    const searchBtn = document.createElement("button");
+    searchBtn.id = "btn-second-topbar-review-search";
+    searchBtn.type = "button";
+    searchBtn.className = `right-sidebar-topbar-btn ${revModel.searchOpen ? "active" : ""}`;
+    searchBtn.title = "Filter changed files";
+    searchBtn.setAttribute("aria-label", "Filter changed files");
+    searchBtn.setAttribute("aria-pressed", String(revModel.searchOpen));
+    searchBtn.appendChild(createIcon("icon-right-sidebar-search"));
+    searchBtn.addEventListener("click", () => {
+      if (!reviewState.isSidebarOpen()) {
+        reviewState.toggleSidebar();
+      }
+      reviewState.toggleSearch();
+    });
+    right.appendChild(searchBtn);
+
+    const toggleRevExplorerBtn = document.createElement("button");
+    toggleRevExplorerBtn.id = "btn-second-topbar-toggle-rev-explorer";
+    toggleRevExplorerBtn.type = "button";
+    toggleRevExplorerBtn.className = `right-sidebar-topbar-btn ${
+      revModel.sidebarOpen ? "active" : ""
+    }`;
+    toggleRevExplorerBtn.title = revModel.sidebarOpen
+      ? "Hide Changes Explorer"
+      : "Show Changes Explorer";
+    toggleRevExplorerBtn.setAttribute("aria-label", toggleRevExplorerBtn.title);
+    toggleRevExplorerBtn.setAttribute("aria-pressed", String(revModel.sidebarOpen));
+    toggleRevExplorerBtn.appendChild(createIcon("icon-right-sidebar-panel-left"));
+    toggleRevExplorerBtn.addEventListener("click", () => {
+      reviewState.toggleSidebar();
+    });
+    right.appendChild(toggleRevExplorerBtn);
+  } else if (tab.kind === "side-chat") {
+    const newSideBtn = document.createElement("button");
+    newSideBtn.id = "btn-second-topbar-new-side-question";
+    newSideBtn.type = "button";
+    newSideBtn.className = "right-sidebar-topbar-btn";
+    newSideBtn.title = "New Side Question";
+    newSideBtn.setAttribute("aria-label", "New Side Question");
+    newSideBtn.appendChild(createIcon("icon-right-sidebar-message-square-plus"));
+    newSideBtn.addEventListener("click", () => {
+      rightSidebarState.openTab({ kind: "side-chat", forceNew: true });
+    });
+    right.appendChild(newSideBtn);
+
+    const deleteSideBtn = document.createElement("button");
+    deleteSideBtn.id = "btn-second-topbar-delete-side-question";
+    deleteSideBtn.type = "button";
+    deleteSideBtn.className = "right-sidebar-topbar-btn";
+    deleteSideBtn.title = "Delete Side Question";
+    deleteSideBtn.setAttribute("aria-label", "Delete Side Question");
+    deleteSideBtn.appendChild(createIcon("icon-right-sidebar-trash"));
+    deleteSideBtn.addEventListener("click", () => {
+      const thread = sideQuestionState.getThread(tab.id);
+      if (thread && thread.turns.length > 0) {
+        sideQuestionState.clearThread(tab.id);
+        rightSidebarState.updateTabTitle(tab.id, "New Side Question");
+      } else {
+        sideQuestionState.removeThread(tab.id);
+        rightSidebarState.closeTab(tab.id);
+      }
+    });
+    right.appendChild(deleteSideBtn);
+  } else if (tab.kind === "terminal") {
+    const newTermBtn = document.createElement("button");
+    newTermBtn.id = "btn-second-topbar-new-terminal";
+    newTermBtn.type = "button";
+    newTermBtn.className = "right-sidebar-topbar-btn";
+    newTermBtn.title = "New Terminal";
+    newTermBtn.setAttribute("aria-label", "New Terminal");
+    newTermBtn.appendChild(createIcon("icon-right-sidebar-plus"));
+    newTermBtn.addEventListener("click", () => {
+      const created = terminalState.createTerminal(appState.getActiveWorkspaceDir());
+      rightSidebarState.updateTabTitle(tab.id, created.title);
+    });
+    right.appendChild(newTermBtn);
+
+    const toggleDrawerBtn = document.createElement("button");
+    toggleDrawerBtn.id = "btn-second-topbar-toggle-terminals";
+    toggleDrawerBtn.type = "button";
+    const isDrawerOpen = terminalState.isSidebarOpen();
+    toggleDrawerBtn.className = `right-sidebar-topbar-btn ${isDrawerOpen ? "active" : ""}`;
+    toggleDrawerBtn.title = isDrawerOpen ? "Hide Terminals List" : "Show Terminals List";
+    toggleDrawerBtn.setAttribute("aria-label", toggleDrawerBtn.title);
+    toggleDrawerBtn.setAttribute("aria-pressed", String(isDrawerOpen));
+    toggleDrawerBtn.appendChild(createIcon("icon-right-sidebar-panel-right"));
+    toggleDrawerBtn.addEventListener("click", () => {
+      terminalState.toggleSidebar();
+    });
+    right.appendChild(toggleDrawerBtn);
+  } else if (tab.kind === "artifacts") {
+    const moreBtn = document.createElement("button");
+    moreBtn.id = "btn-second-topbar-more";
+    moreBtn.type = "button";
+    moreBtn.className = "right-sidebar-topbar-btn";
+    moreBtn.title = "Artifact options";
+    moreBtn.setAttribute("aria-label", "Artifact options");
+    moreBtn.setAttribute("aria-haspopup", "menu");
+    moreBtn.setAttribute("aria-expanded", "false");
+    moreBtn.appendChild(createIcon("icon-right-sidebar-ellipsis-vertical"));
+    moreBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openSecondTopbarMenu(moreBtn, tab, model);
+    });
+    right.appendChild(moreBtn);
+
+    const refreshBtn = document.createElement("button");
+    refreshBtn.id = "btn-second-topbar-refresh-artifact";
+    refreshBtn.type = "button";
+    refreshBtn.className = "right-sidebar-topbar-btn";
+    refreshBtn.title = "Refresh artifact";
+    refreshBtn.setAttribute("aria-label", "Refresh artifact");
+    refreshBtn.appendChild(createIcon("icon-right-sidebar-refresh"));
+    refreshBtn.addEventListener("click", () => {
+      rightSidebarState.selectTab(tab.id);
+      onRefreshExplorer();
+    });
+    right.appendChild(refreshBtn);
+
+    const closeTabBtn = document.createElement("button");
+    closeTabBtn.type = "button";
+    closeTabBtn.className = "right-sidebar-topbar-btn";
+    closeTabBtn.title = `Close ${tab.title}`;
+    closeTabBtn.setAttribute("aria-label", `Close ${tab.title}`);
+    closeTabBtn.appendChild(createIcon("icon-right-sidebar-close"));
+    closeTabBtn.addEventListener("click", () => {
+      rightSidebarState.closeTab(tab.id);
+    });
+    right.appendChild(closeTabBtn);
   } else {
     const closeTabBtn = document.createElement("button");
     closeTabBtn.type = "button";

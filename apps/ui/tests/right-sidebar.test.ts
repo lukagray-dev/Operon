@@ -12,11 +12,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mapSessionBundleToUiItems } from "../src/ts/main-content/messages/shared/state.js";
+import { resolveArtifactDocument } from "../src/ts/right-sidebar/main-content/artifacts/state.js";
 import {
   buildExplorerTree,
   collectAllDirectoryPaths,
 } from "../src/ts/right-sidebar/main-content/explorer/exp-sidebar/state.js";
 import { extractFileContentFromSession } from "../src/ts/right-sidebar/main-content/explorer/exp-editor/state.js";
+import {
+  extractReviewChangesFromMessages,
+  reviewState,
+} from "../src/ts/right-sidebar/main-content/review/state.js";
+import {
+  deriveSideQuestionTitle,
+  sideQuestionState,
+} from "../src/ts/right-sidebar/main-content/side-question/state.js";
+import {
+  resolveDefaultShellSpec,
+  terminalState,
+} from "../src/ts/right-sidebar/main-content/terminal/state.js";
 import {
   buildExplorerBreadcrumbs,
   resolveWorkspaceLabel,
@@ -206,5 +219,233 @@ test("buildRightSidebarDisplayModel exposes 5 quick actions, Artifacts, Modified
     rightSidebarState.reset();
     resetRpcForTests(null);
     appState.resetForTests();
+  }
+});
+
+test("terminalState manages multi-shell lifecycle, prompt commands, and Terminals drawer visibility", () => {
+  terminalState.reset();
+
+  const winSpec = resolveDefaultShellSpec("D:\\Operon");
+  assert.equal(winSpec.shellName, "powershell.exe");
+  assert.equal(winSpec.promptPrefix, "PS D:\\Operon> ");
+
+  const posixSpec = resolveDefaultShellSpec("/home/operon/repo");
+  assert.equal(posixSpec.shellName, "bash");
+  assert.equal(posixSpec.promptPrefix, "/home/operon/repo $ ");
+
+  try {
+    const first = terminalState.ensureDefaultTerminal("D:\\Operon");
+    assert.equal(first.title, "powershell.exe");
+    assert.equal(terminalState.isSidebarOpen(), true);
+
+    terminalState.submitCommand(first.id, "pwd");
+    terminalState.submitCommand(first.id, "echo Hello Operon");
+    let updated = terminalState.getActiveTerminal();
+    assert.ok(updated);
+    assert.ok(updated.entries.some((e) => e.text === "D:\\Operon"));
+    assert.ok(updated.entries.some((e) => e.text === "Hello Operon"));
+
+    const second = terminalState.createTerminal("D:\\Operon");
+    assert.equal(second.title, "powershell.exe (2)");
+    assert.equal(terminalState.getActiveTerminalId(), second.id);
+
+    terminalState.toggleSidebar();
+    assert.equal(terminalState.isSidebarOpen(), false);
+
+    terminalState.submitCommand(first.id, "clear");
+    terminalState.selectTerminal(first.id);
+    updated = terminalState.getActiveTerminal();
+    assert.equal(updated?.entries.length, 0);
+
+    terminalState.closeTerminal(first.id);
+    assert.equal(terminalState.getActiveTerminalId(), second.id);
+  } finally {
+    terminalState.reset();
+  }
+});
+
+test("sideQuestionState transitions from New Side Question to titled turns cleanly", () => {
+  rightSidebarState.reset();
+  sideQuestionState.reset();
+  appState.resetForTests();
+
+  try {
+    const tab = rightSidebarState.openTab({ kind: "side-chat" });
+    assert.equal(tab.title, "New Side Question");
+
+    const emptyModel = sideQuestionState.buildDisplayModel(
+      tab.id,
+      appState.getSelectedModel("work"),
+    );
+    assert.equal(emptyModel.hasPrompted, false);
+    assert.equal(emptyModel.secondTopbarTitle, "New Side Question");
+    assert.equal(emptyModel.turns.length, 0);
+    assert.equal(emptyModel.canSend, false);
+
+    assert.equal(deriveSideQuestionTitle("Hi"), "General Greeting");
+    assert.equal(
+      deriveSideQuestionTitle("explain atomic config writes"),
+      "Explain atomic config writes",
+    );
+
+    sideQuestionState.setDraftText(tab.id, "Hi");
+    const readyModel = sideQuestionState.buildDisplayModel(
+      tab.id,
+      appState.getSelectedModel("work"),
+    );
+    assert.equal(readyModel.canSend, true);
+
+    const submitted = sideQuestionState.submitPrompt(tab.id, "Hi");
+    assert.ok(submitted);
+    assert.equal(submitted.threadTitle, "General Greeting");
+    rightSidebarState.updateTabTitle(tab.id, submitted.threadTitle);
+
+    const activeModel = sideQuestionState.buildDisplayModel(
+      tab.id,
+      appState.getSelectedModel("work"),
+    );
+    assert.equal(activeModel.hasPrompted, true);
+    assert.equal(activeModel.secondTopbarTitle, "Side Question: General Greeting");
+    assert.equal(activeModel.turns.length, 1);
+    assert.equal(activeModel.draftText, "");
+
+    const retried = sideQuestionState.retryTurn(tab.id, activeModel.turns[0].id);
+    assert.ok(retried);
+    assert.equal(sideQuestionState.getThread(tab.id)?.turns.length, 2);
+
+    sideQuestionState.clearThread(tab.id);
+    const clearedModel = sideQuestionState.buildDisplayModel(
+      tab.id,
+      appState.getSelectedModel("work"),
+    );
+    assert.equal(clearedModel.hasPrompted, false);
+    assert.equal(clearedModel.turns.length, 0);
+  } finally {
+    sideQuestionState.reset();
+    rightSidebarState.reset();
+    appState.resetForTests();
+  }
+});
+
+test("Artifacts tabs deduplicate and resolve Walkthrough and Implementation Plan markdown", async () => {
+  const client = new RpcClient(createMockTransport("desktop"));
+  resetRpcForTests(client);
+  rightSidebarState.reset();
+
+  try {
+    const res = await client.call<{ session: SessionBundle }>("session.get", {
+      session_id: "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
+    });
+    const uiItems = mapSessionBundleToUiItems(res.session);
+
+    const walkthroughTab = rightSidebarState.openTab({
+      kind: "artifacts",
+      title: "Walkthrough",
+      filePath: ".operon/SUMMARY.md",
+    });
+    assert.equal(walkthroughTab.kind, "artifacts");
+
+    const dupWalkthrough = rightSidebarState.openTab({
+      kind: "artifacts",
+      title: "Walkthrough",
+      filePath: ".operon/SUMMARY.md",
+    });
+    assert.equal(dupWalkthrough.id, walkthroughTab.id);
+
+    const planTab = rightSidebarState.openTab({
+      kind: "artifacts",
+      title: "Implementation Plan",
+      filePath: ".operon/PLAN.md",
+    });
+    assert.notEqual(planTab.id, walkthroughTab.id);
+
+    const walkthroughDoc = resolveArtifactDocument(uiItems, {
+      title: "Walkthrough",
+      filePath: ".operon/SUMMARY.md",
+    });
+    assert.equal(walkthroughDoc.hasContent, true);
+    assert.equal(walkthroughDoc.kind, "walkthrough");
+    assert.ok(walkthroughDoc.markdownContent?.includes("# Walkthrough"));
+    assert.equal(walkthroughDoc.headingCount, 1);
+
+    const planDoc = resolveArtifactDocument(uiItems, {
+      title: "Implementation Plan",
+      filePath: ".operon/PLAN.md",
+    });
+    assert.equal(planDoc.hasContent, true);
+    assert.equal(planDoc.kind, "plan");
+    assert.ok(planDoc.markdownContent?.includes("Storage Layer Plan"));
+
+    const missingDoc = resolveArtifactDocument(uiItems, {
+      title: "Unknown Artifact",
+      filePath: ".operon/NONEXISTENT.md",
+    });
+    assert.equal(missingDoc.hasContent, false);
+    assert.equal(missingDoc.markdownContent, null);
+  } finally {
+    rightSidebarState.reset();
+    resetRpcForTests(null);
+  }
+});
+
+test("reviewState extracts edited file trees, full-file Myers diffs, search filtering, and commit modal", async () => {
+  const client = new RpcClient(createMockTransport("desktop"));
+  resetRpcForTests(client);
+  reviewState.reset();
+
+  try {
+    const res = await client.call<{ session: SessionBundle }>("session.get", {
+      session_id: "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0",
+    });
+    const uiItems = mapSessionBundleToUiItems(res.session);
+
+    const changes = extractReviewChangesFromMessages(uiItems);
+    assert.ok(changes.length >= 2);
+
+    const atomicChange = changes.find((c) => c.fileName === "atomic.rs");
+    assert.ok(atomicChange);
+    assert.equal(atomicChange.badge, "M");
+    assert.equal(atomicChange.language, "rust");
+    assert.ok(atomicChange.deletions >= 1);
+    assert.ok(atomicChange.insertions >= 1);
+    assert.ok(atomicChange.lines.some((l) => l.type === "del"));
+    assert.ok(atomicChange.lines.some((l) => l.type === "add"));
+
+    const model = reviewState.buildDisplayModel(uiItems);
+    assert.equal(model.scope, "uncommitted");
+    assert.equal(model.sidebarOpen, true);
+    assert.ok(model.totalInsertions >= atomicChange.insertions);
+    assert.ok(model.totalDeletions >= atomicChange.deletions);
+
+    reviewState.setScope("agent_edits");
+    reviewState.selectFile("crates/operon-rs/src/config/atomic.rs");
+    let scoped = reviewState.buildDisplayModel(uiItems);
+    assert.equal(scoped.scope, "agent_edits");
+    assert.equal(scoped.selectedFile?.fileName, "atomic.rs");
+
+    reviewState.toggleSearch();
+    reviewState.setSearchQuery("atomic");
+    scoped = reviewState.buildDisplayModel(uiItems);
+    assert.equal(scoped.searchOpen, true);
+    assert.equal(scoped.files.length, 1);
+
+    reviewState.toggleSidebar();
+    assert.equal(reviewState.isSidebarOpen(), false);
+
+    reviewState.openCommitModal("main");
+    reviewState.setCommitIncludeUnstaged(false);
+    reviewState.setCommitMessage("Implement review diff explorer");
+    let modalState = reviewState.buildDisplayModel(uiItems);
+    assert.equal(modalState.commitModalOpen, true);
+    assert.equal(modalState.commitBranch, "main");
+    assert.equal(modalState.commitIncludeUnstaged, false);
+
+    reviewState.submitCommit(scoped.allScopeFilesCount);
+    modalState = reviewState.buildDisplayModel(uiItems);
+    assert.equal(modalState.commitModalOpen, false);
+    assert.ok(modalState.lastCommitStatus?.includes("Implement review diff explorer"));
+  } finally {
+    reviewState.reset();
+    resetRpcForTests(null);
   }
 });

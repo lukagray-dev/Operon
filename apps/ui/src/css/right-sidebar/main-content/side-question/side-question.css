@@ -1,0 +1,246 @@
+/* ============================================================================
+ * Right Sidebar Side Question Panel Styles
+ * (`apps/ui/src/css/right-sidebar/main-content/side-question/side-question.css`)
+ * - Strict OLED Monochrome + Apple Liquid Glass Composer Pill.
+ * ============================================================================ */
+
+.side-question-shell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.side-question-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Empty State (Centered subtle prompt matching reference screenshot) */
+.side-question-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 24px 16px;
+}
+
+.side-question-empty .ui-icon {
+  width: 22px;
+  height: 22px;
+  background-color: var(--text-muted);
+  opacity: 0.72;
+}
+
+.side-question-empty-text {
+  margin: 0;
+  max-width: 340px;
+  font-family: var(--ui-font);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* Active Side Question Turn List */
+.side-question-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.side-question-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.side-question-user-group {
+  align-self: flex-end;
+  max-width: 88%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.side-question-user-bubble {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background-color: #101012;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 13.5px;
+  line-height: 1.5;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.side-question-origin-chip {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+
+.side-question-user-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.side-question-user-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.side-question-time {
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.side-question-meta-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.side-question-meta-btn:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.side-question-meta-btn .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: currentColor;
+}
+
+.side-question-assistant {
+  align-self: stretch;
+  font-family: var(--assistant-font);
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--text-primary);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.side-question-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.side-question-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+/* Bottom Input Region Dock (Reuses `main-content/input` classes identically) */
+.side-question-composer-dock {
+  flex-shrink: 0;
+  padding: 6px 14px 12px;
+  background-color: var(--bg-canvas);
+}
+
+.side-question-composer-dock .input-shell {
+  max-width: none;
+}
+
+.side-question-composer-dock .input-disclaimer {
+  opacity: 0.68;
+}
+
+/* Floating Model Picker Popover */
+.side-question-model-popover {
+  position: fixed;
+  z-index: 9999;
+  width: 248px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--radius-card);
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.side-question-popover-group {
+  padding: 6px 8px 3px;
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.side-question-popover-empty {
+  padding: 10px 8px;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.side-question-popover-item {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.side-question-popover-item:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.side-question-popover-item.is-selected {
+  background-color: var(--bg-surface-2);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.side-question-popover-item .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  flex-shrink: 0;
+}

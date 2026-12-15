@@ -266,6 +266,61 @@ html[data-host="mobile"] .right-sidebar[data-layout="overlay"] {
   mask-image: url("../../assets/icons/right-sidebar/copy.svg");
 }
 
+.icon-right-sidebar-code {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/code.svg");
+  mask-image: url("../../assets/icons/right-sidebar/code.svg");
+}
+
+.icon-right-sidebar-panel-right {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/panel-right.svg");
+  mask-image: url("../../assets/icons/right-sidebar/panel-right.svg");
+}
+
+.icon-right-sidebar-message-square-plus {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/message-square-plus.svg");
+  mask-image: url("../../assets/icons/right-sidebar/message-square-plus.svg");
+}
+
+.icon-right-sidebar-trash {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/trash.svg");
+  mask-image: url("../../assets/icons/right-sidebar/trash.svg");
+}
+
+.icon-right-sidebar-mic {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/mic.svg");
+  mask-image: url("../../assets/icons/right-sidebar/mic.svg");
+}
+
+.icon-right-sidebar-arrow-up {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/arrow-up.svg");
+  mask-image: url("../../assets/icons/right-sidebar/arrow-up.svg");
+}
+
+.icon-right-sidebar-redo {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/undo-2.svg");
+  mask-image: url("../../assets/icons/right-sidebar/undo-2.svg");
+}
+
+.icon-right-sidebar-chevron-down {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/chevron-down.svg");
+  mask-image: url("../../assets/icons/right-sidebar/chevron-down.svg");
+}
+
+.icon-right-sidebar-check {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/check.svg");
+  mask-image: url("../../assets/icons/right-sidebar/check.svg");
+}
+
+.icon-right-sidebar-git-branch {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/git-branch.svg");
+  mask-image: url("../../assets/icons/right-sidebar/git-branch.svg");
+}
+
+.icon-right-sidebar-corner-down-left {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/corner-down-left.svg");
+  mask-image: url("../../assets/icons/right-sidebar/corner-down-left.svg");
+}
+
 @keyframes rightSidebarSlideIn {
   from {
     opacity: 0;

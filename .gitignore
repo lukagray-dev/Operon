@@ -99,7 +99,7 @@ coverage/
 tarpaulin-report.html
 cobertura.xml
 test-results/
-artifacts/
+
 
 # ------------------------------------------------------------------------------
 # Temporary, Scratch & Local Workspace Files

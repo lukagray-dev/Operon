@@ -1,0 +1,120 @@
+/* ============================================================================
+ * Right Sidebar Artifacts Document Viewer Styles
+ * (`apps/ui/src/css/right-sidebar/main-content/artifacts/artifacts.css`)
+ * - Strict OLED Monochrome typography for Walkthrough / Implementation Plan.
+ * ============================================================================ */
+
+.artifacts-shell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.artifacts-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 32px;
+}
+
+.artifacts-document {
+  max-width: 780px;
+  font-family: var(--assistant-font);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.artifacts-document > *:first-child {
+  margin-top: 0;
+}
+
+.artifacts-document h1 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  margin: 0 0 14px;
+}
+
+.artifacts-document h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+  margin: 22px 0 10px;
+}
+
+.artifacts-document h3 {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 16px 0 8px;
+}
+
+.artifacts-document ul,
+.artifacts-document ol {
+  padding-left: 20px;
+  margin: 8px 0 12px;
+}
+
+.artifacts-document li {
+  margin: 4px 0;
+}
+
+.artifacts-empty-state {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 28px;
+  color: var(--text-muted);
+}
+
+.artifacts-empty-state .ui-icon {
+  width: 22px;
+  height: 22px;
+  background-color: var(--text-muted);
+}
+
+.artifacts-empty-title {
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.artifacts-empty-subtitle {
+  max-width: 340px;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.artifacts-empty-action {
+  margin-top: 4px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.artifacts-empty-action:hover {
+  background: rgba(255, 255, 255, 0.12);
+}

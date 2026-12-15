@@ -21,6 +21,16 @@ import {
   renderExplorerWorkspace,
   setExplorerCacheUpdateListener,
 } from "./main-content/explorer/explorer.js";
+import { renderArtifactsView } from "./main-content/artifacts/artifacts.js";
+import { renderReviewView } from "./main-content/review/review.js";
+import { reviewState } from "./main-content/review/state.js";
+import {
+  dismissSideQuestionPopovers,
+  renderSideQuestionView,
+} from "./main-content/side-question/sideQuestion.js";
+import { sideQuestionState } from "./main-content/side-question/state.js";
+import { terminalState } from "./main-content/terminal/state.js";
+import { renderTerminalView } from "./main-content/terminal/terminal.js";
 import {
   dismissSecondTopbarMenu,
   renderRightSidebarSecondTopbar,
@@ -89,6 +99,7 @@ export function renderRightSidebar(): void {
   if (!model.isOpen) {
     dismissRightSidebarEmptyMenu();
     dismissSecondTopbarMenu();
+    dismissSideQuestionPopovers();
     sidebar.hidden = true;
     sidebar.removeAttribute("data-layout");
     if (backdrop) {
@@ -111,6 +122,7 @@ export function renderRightSidebar(): void {
 
   if (model.isEmptyState || !model.activeTab) {
     dismissSecondTopbarMenu();
+    dismissSideQuestionPopovers();
     mainEl.classList.remove("is-tab-active");
     renderRightSidebarEmptyState(mainEl, model);
     return;
@@ -120,10 +132,35 @@ export function renderRightSidebar(): void {
   mainEl.classList.add("is-tab-active");
 
   if (model.activeTab.kind === "explorer") {
+    dismissSideQuestionPopovers();
     renderExplorerWorkspace(mainEl, model);
     return;
   }
 
+  if (model.activeTab.kind === "terminal") {
+    dismissSideQuestionPopovers();
+    renderTerminalView(mainEl);
+    return;
+  }
+
+  if (model.activeTab.kind === "side-chat") {
+    renderSideQuestionView(mainEl, model.activeTab.id);
+    return;
+  }
+
+  if (model.activeTab.kind === "artifacts") {
+    dismissSideQuestionPopovers();
+    renderArtifactsView(mainEl, model.activeTab);
+    return;
+  }
+
+  if (model.activeTab.kind === "review") {
+    dismissSideQuestionPopovers();
+    renderReviewView(mainEl);
+    return;
+  }
+
+  dismissSideQuestionPopovers();
   renderPendingTabPlaceholder(mainEl, model.activeTab);
 }
 
@@ -191,17 +228,20 @@ export function initRightSidebar(host: HostKind): void {
   backdrop?.addEventListener("click", () => {
     dismissRightSidebarEmptyMenu();
     dismissSecondTopbarMenu();
+    dismissSideQuestionPopovers();
     appState.setRightSidebarOpen(false);
   });
 
   window.addEventListener("click", () => {
     dismissRightSidebarEmptyMenu();
     dismissSecondTopbarMenu();
+    dismissSideQuestionPopovers();
   });
 
   window.addEventListener("resize", () => {
     dismissRightSidebarEmptyMenu();
     dismissSecondTopbarMenu();
+    dismissSideQuestionPopovers();
     if (appState.getRightSidebarOpen()) {
       renderRightSidebar();
     }
@@ -213,6 +253,7 @@ export function initRightSidebar(host: HostKind): void {
     }
     dismissRightSidebarEmptyMenu();
     dismissSecondTopbarMenu();
+    dismissSideQuestionPopovers();
     const snapshot = appState.getSnapshot();
     if (snapshot.rightSidebarOpen && (host !== "desktop" || isCompactDesktop())) {
       appState.setRightSidebarOpen(false);
@@ -229,8 +270,34 @@ export function initRightSidebar(host: HostKind): void {
     }
   });
 
+  terminalState.subscribe(() => {
+    const activeTab = rightSidebarState.getActiveTab();
+    const activeTerm = terminalState.getActiveTerminal();
+    if (activeTab && activeTab.kind === "terminal" && activeTerm) {
+      rightSidebarState.updateTabTitle(activeTab.id, activeTerm.title);
+    }
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
+  sideQuestionState.subscribe(() => {
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
+  reviewState.subscribe(() => {
+    if (appState.getRightSidebarOpen()) {
+      renderRightSidebar();
+    }
+  });
+
   messagesState.onFullReset(() => {
     rightSidebarState.reset();
+    sideQuestionState.reset();
+    terminalState.reset();
+    reviewState.reset();
     if (appState.getRightSidebarOpen()) {
       renderRightSidebar();
     }

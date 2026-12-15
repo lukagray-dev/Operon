@@ -1,0 +1,403 @@
+/* ============================================================================
+ * Right Sidebar Review Shell, Second Topbar Controls, Scope Menu & Commit Modal
+ * (`apps/ui/src/css/right-sidebar/main-content/review/review.css`)
+ * ============================================================================ */
+
+.review-workspace-shell {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+}
+
+.review-split-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.review-status-banner {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.review-status-dismiss {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.review-status-dismiss:hover {
+  color: var(--text-primary);
+}
+
+.review-status-dismiss .ui-icon {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+}
+
+/* Second Topbar Review Scope Trigger (`Uncommitted v  +3111 -5`) */
+.review-topbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.review-scope-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.review-scope-btn:hover,
+.review-scope-btn.active {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.review-scope-btn .ui-icon {
+  width: 12px;
+  height: 12px;
+  background-color: var(--text-muted);
+}
+
+.review-topbar-totals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Second Topbar Split Commit Pill */
+.review-commit-split {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  margin-right: 4px;
+}
+
+.review-commit-primary-btn {
+  height: 26px;
+  padding: 0 11px;
+  border: none;
+  background: transparent;
+  color: var(--accent-mono-fg);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+.review-commit-primary-btn:hover {
+  opacity: 0.86;
+}
+
+.review-commit-caret-btn {
+  width: 24px;
+  height: 26px;
+  border: none;
+  border-left: 1px solid rgba(0, 0, 0, 0.16);
+  background: transparent;
+  color: var(--accent-mono-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.review-commit-caret-btn:hover {
+  background-color: rgba(0, 0, 0, 0.08);
+}
+
+.review-commit-caret-btn .ui-icon {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+}
+
+/* Scope & Commit Dropdown Popover */
+.review-scope-popover {
+  position: fixed;
+  z-index: 9999;
+  width: 276px;
+  padding: 5px;
+  border-radius: var(--radius-card);
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-specular-top), var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-scope-option {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.review-scope-option:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.review-scope-option.is-selected {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.review-scope-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.review-scope-option-title {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.review-scope-option-desc {
+  font-family: var(--ui-font);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.review-scope-check {
+  width: 14px;
+  height: 14px;
+  background-color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+/* Centered Commit Modal (`media_1797333355220_f181f055`) */
+.review-commit-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  background-color: rgba(0, 0, 0, 0.64);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.review-commit-modal {
+  width: min(410px, 100%);
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--glass-bg-elevated);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow:
+    var(--glass-specular-top),
+    0 20px 48px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-commit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.review-commit-title {
+  margin: 0;
+  font-family: var(--ui-font);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.review-commit-close {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.review-commit-close:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.review-commit-close .ui-icon {
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+}
+
+.review-commit-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.review-commit-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.review-commit-branch .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: currentColor;
+}
+
+.review-commit-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.review-commit-checkbox {
+  width: 14px;
+  height: 14px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.review-commit-textarea {
+  width: 100%;
+  min-height: 78px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(0, 0, 0, 0.45);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.review-commit-textarea:focus {
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+.review-commit-textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.review-commit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.review-commit-cancel-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.review-commit-cancel-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.review-commit-submit-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: none;
+  background-color: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.review-commit-submit-btn:hover {
+  opacity: 0.9;
+}
+
+.review-commit-submit-btn .ui-icon {
+  width: 13px;
+  height: 13px;
+  background-color: currentColor;
+}

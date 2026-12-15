@@ -1,0 +1,139 @@
+/* ============================================================================
+ * Right Sidebar Terminal Main Content Viewport
+ * (`apps/ui/src/css/right-sidebar/main-content/terminal/main-content.css`)
+ * - Strict OLED Monochrome (`#000000` canvas) for xterm and fallback prompt.
+ * ============================================================================ */
+
+.terminal-workspace-shell {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+}
+
+.terminal-main-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 12px 14px;
+  background-color: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.terminal-xterm-mount {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Override xterm default padding/scrollbar contrast to stay Strict OLED */
+.terminal-xterm-mount .xterm {
+  height: 100%;
+  background-color: var(--bg-canvas);
+}
+
+.terminal-xterm-mount .xterm-viewport {
+  background-color: var(--bg-canvas) !important;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+/* Headless / Fallback DOM Terminal Surface */
+.terminal-fallback-surface {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  font-family: var(--mono-font);
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text-primary);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.terminal-fallback-entry {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-secondary);
+}
+
+.terminal-fallback-entry.is-command {
+  margin-top: 8px;
+  color: var(--text-primary);
+}
+
+.terminal-fallback-entry.is-error {
+  color: var(--color-destructive);
+}
+
+.terminal-fallback-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-top: 8px;
+}
+
+.terminal-fallback-prompt {
+  flex-shrink: 0;
+  color: var(--text-primary);
+  font-family: var(--mono-font);
+  white-space: pre;
+}
+
+.terminal-fallback-input {
+  flex: 1 1 auto;
+  min-width: 40px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--mono-font);
+  font-size: 13px;
+  line-height: 1.48;
+  caret-color: #ffffff;
+}
+
+/* Empty Terminal State */
+.terminal-empty-state {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--text-muted);
+}
+
+.terminal-empty-text {
+  margin: 0;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.terminal-empty-cta {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.terminal-empty-cta:hover {
+  background: rgba(255, 255, 255, 0.12);
+}

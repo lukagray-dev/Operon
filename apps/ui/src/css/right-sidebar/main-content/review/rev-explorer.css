@@ -1,0 +1,56 @@
+/* ============================================================================
+ * Review Changed-Files Explorer (`apps/ui/src/css/right-sidebar/main-content/review/rev-explorer.css`)
+ * - Extends `explorer/exp-sidebar.css` styles cleanly for the `Changes` tree.
+ * ============================================================================ */
+
+.rev-explorer-filter-wrap {
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.rev-explorer-filter-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-badge);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: var(--bg-surface-2);
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  transition: border-color 150ms ease;
+}
+
+.rev-explorer-filter-input:focus {
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.rev-explorer-filter-input::placeholder {
+  color: var(--text-muted);
+}
+
+.rev-explorer-file-row {
+  padding-right: 8px;
+}
+
+.rev-explorer-badge {
+  flex-shrink: 0;
+  font-family: var(--mono-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+.rev-explorer-badge.is-m {
+  color: #e4b363;
+}
+
+.rev-explorer-badge.is-u,
+.rev-explorer-badge.is-a {
+  color: #4ade80;
+}
+
+.rev-explorer-badge.is-d {
+  color: #f87171;
+}

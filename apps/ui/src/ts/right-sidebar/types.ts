@@ -8,7 +8,8 @@ import type { HostKind } from "../shared/types.js";
 import type { SummaryArtifactItem } from "../main-content/summary-panel/types.js";
 
 /** Tab / quick-action kinds hosted inside `#right-sidebar`. */
-export type RightSidebarTabKind = "explorer" | "review" | "terminal" | "browser" | "side-chat";
+export type RightSidebarTabKind =
+  "explorer" | "review" | "terminal" | "browser" | "side-chat" | "artifacts";
 
 /** Quick-action identifiers shown in the Right Sidebar Empty State. */
 export type RightSidebarQuickActionId = RightSidebarTabId;

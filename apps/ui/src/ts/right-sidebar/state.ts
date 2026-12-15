@@ -51,6 +51,8 @@ function defaultMetaForTabKind(kind: RightSidebarTabKind): { title: string; icon
       return { title: "Browser", iconClass: "icon-right-sidebar-browser" };
     case "side-chat":
       return { title: "New Side Question", iconClass: "icon-right-sidebar-side-question" };
+    case "artifacts":
+      return { title: "Artifact", iconClass: "icon-right-sidebar-plan" };
   }
 }
 
@@ -229,6 +231,50 @@ class RightSidebarStateManager {
       return { ...created };
     }
 
+    if (opts.kind === "artifacts") {
+      if (normalizedFile) {
+        const existingArtifactTab = this.tabs.find(
+          (t) =>
+            t.kind === "artifacts" &&
+            t.filePath &&
+            normalizePath(t.filePath).toLowerCase() === normalizedFile.toLowerCase(),
+        );
+        if (existingArtifactTab && !opts.forceNew) {
+          this.activeTabId = existingArtifactTab.id;
+          this.notify();
+          return { ...existingArtifactTab };
+        }
+      } else if (!opts.forceNew && opts.title) {
+        const existingByTitle = this.tabs.find(
+          (t) => t.kind === "artifacts" && t.title.toLowerCase() === opts.title!.toLowerCase(),
+        );
+        if (existingByTitle) {
+          this.activeTabId = existingByTitle.id;
+          this.notify();
+          return { ...existingByTitle };
+        }
+      }
+
+      const lowerPath = (normalizedFile ?? opts.title ?? "").toLowerCase();
+      const iconClass =
+        lowerPath.includes("walkthrough") || lowerPath.includes("summary.md")
+          ? "icon-right-sidebar-walkthrough"
+          : "icon-right-sidebar-plan";
+      const defaults = defaultMetaForTabKind("artifacts");
+      const created: RightSidebarTab = {
+        id: `rs_tab_${this.tabSeq++}`,
+        kind: "artifacts",
+        title: opts.title ?? defaults.title,
+        iconClass,
+        filePath: normalizedFile,
+        closable: true,
+      };
+      this.tabs.push(created);
+      this.activeTabId = created.id;
+      this.notify();
+      return { ...created };
+    }
+
     if (!opts.forceNew) {
       const existing = this.tabs.find((t) => t.kind === opts.kind);
       if (existing) {
@@ -290,6 +336,20 @@ class RightSidebarStateManager {
       return;
     }
     this.activeTabId = tabId;
+    this.notify();
+  }
+
+  /** Updates the visible tab title in the First Topbar without recreating the tab. */
+  public updateTabTitle(tabId: string, title: string): void {
+    const clean = title.trim();
+    if (!clean) {
+      return;
+    }
+    const tab = this.tabs.find((t) => t.id === tabId);
+    if (!tab || tab.title === clean) {
+      return;
+    }
+    tab.title = clean;
     this.notify();
   }
 

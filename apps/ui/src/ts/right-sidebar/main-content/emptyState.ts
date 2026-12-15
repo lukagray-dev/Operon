@@ -182,7 +182,7 @@ function buildDynamicSections(model: RightSidebarDisplayModel): DocumentFragment
 
       row.addEventListener("click", () => {
         rightSidebarState.openTab({
-          kind: "explorer",
+          kind: "artifacts",
           title: artifact.title,
           filePath: artifact.path,
         });
