@@ -95,8 +95,11 @@ test("mockTransport supports auth.signin, remote.{devices,connect,status,disconn
   assert.equal(typeof synced.uploaded, "number");
 
   const devices = await client.call<RemoteDevicesResult>("remote.devices", {});
-  assert.equal(devices.devices.length, 1);
+  assert.equal(devices.devices.length, 2);
   assert.equal(devices.devices[0].device_id, "dev_desktop_01");
+  assert.equal(devices.devices[0].online, true);
+  assert.equal(devices.devices[1].host, "vscode");
+  assert.equal(devices.devices[1].online, false);
 
   const connected = await client.call<RemoteConnectResult>("remote.connect", {
     device_id: "dev_desktop_01",
@@ -107,6 +110,8 @@ test("mockTransport supports auth.signin, remote.{devices,connect,status,disconn
   const status = await client.call<RemoteStatusResult>("remote.status", {});
   assert.equal(status.connected, true);
   assert.equal(status.device_id, "dev_desktop_01");
+  assert.equal(status.transport, "webrtc");
+  assert.equal(status.p2p_configured, true);
 
   const disconnected = await client.call<RemoteStatusResult>("remote.disconnect", {});
   assert.equal(disconnected.connected, false);

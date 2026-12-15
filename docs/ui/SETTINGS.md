@@ -100,6 +100,7 @@ Stores changes across `config.json` (`settings.save_app`) and `profile.json` (`s
      - `Sync Chat Sessions` (`sync_sessions`)
      - `Sync Memory Files` (`sync_memory`)
      - `Sync Media Attachments` (`sync_media`) + segmented `Max Media File Size` (`max_media_file_size_bytes`: `5 MB`, `10 MB`, `25 MB`, `50 MB`).
+     - `Remote Control Host` (`remote_enabled`, shown on `desktop` and `vscode` — lets signed-in Mobile devices discover and connect P2P over WebRTC with zero configuration).
 2. **Default Workspace (`config.workspace`)**
    - `Default Workspace` (`default_dir`) — path input + OS-native folder browse button (`Browse Default Workspace`).
 3. **Browser & Form Autofill (`profile.autofill`)**

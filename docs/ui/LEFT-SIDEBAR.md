@@ -11,16 +11,14 @@ All four surfaces load the exact same [index.html](../../apps/ui/src/index.html)
 | Surface (`data-host`) | Default Open? | Default Mode | Drawer Presentation | Toggle Trigger Location | Mode Switching |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`desktop`** | `true` | `research` | Docked, edge-resizable (`200px`–`450px`, capped at `75%` of viewport, default `288px`) | Titlebar `#brand-container` & `View -> Left Sidebar` (`#btn-main-sidebar-toggle` hidden) | Switches freely between `Research` and `Work` |
-| **`mobile`** | `false` | `research` | **Push Navigation Drawer** (`min(75vw, 340px)`): pushes `#content-pane` right via `--drawer-progress`, swipeable anywhere on `#main-viewport` | Top-left Liquid Glass capsule button `#btn-main-sidebar-toggle` + horizontal swipe | **Research-only locally** (see §1.1 below) |
+| **`mobile`** | `false` | `research` | **Push Navigation Drawer** (`min(75vw, 340px)`): pushes `#content-pane` right via `--drawer-progress`, swipeable anywhere on `#main-viewport` | Top-left Liquid Glass capsule button `#btn-main-sidebar-toggle` + horizontal swipe | Switches freely between `Research` and `Work` (see §1.1 below) |
 | **`vscode`** | `false` | `work` | **Overlay Drawer (up to 75%)** (`width: min(75%, 340px); min-width: min(180px, 75%); max-width: 75%;`) with dimmed backdrop | Top-left `#btn-main-sidebar-toggle` inside `#content-pane` | Switches freely between `Work` and `Research` |
 | **`chrome`** | `false` | `work` | **Overlay Drawer (up to 75%)** (`width: min(75%, 340px); min-width: min(180px, 75%); max-width: 75%;`) with dimmed backdrop | Top-left `#btn-main-sidebar-toggle` inside `#content-pane` | Switches freely between `Work` and `Research` |
 
-### 1.1 Mobile Research-Only & Future Remote Cockpit Rule
+### 1.1 Mobile Research, Synced Work History & P2P Remote Cockpit
 
-* Mobile (`data-host="mobile"`) has **no local Work agent** (`tools::shell`, local workspace filesystem, and MCP connectors are omitted on mobile builds).
-* Locally, Mobile operates strictly in **`Research`** mode (`mode === "research"`).
-* **Planned Future Behavior:** Switching to `Work` on Mobile will navigate to an empty-state **Remote Cockpit** screen prompting the user to connect to a paired Desktop / VS Code host over WebSocket (`remote.*`).
-* **Current Dummy UI Behavior (`canSwitchModeOnHost` in [state.ts](../../apps/ui/src/ts/shared/state.ts)):** Selecting `Work` in the Mobile `Operon Research >` dropdown intentionally **does nothing** (closes the dropdown and keeps `activeMode === "research"`) until the Remote Cockpit empty-state UI is built.
+* Mobile (`data-host="mobile"`) has **no local shell/workspace execution** (`tools::shell`, local OS filesystem tools, and MCP connectors are omitted on mobile builds).
+* Locally, Mobile executes **`Research`** threads (`mode === "research"`), displays synced Google Drive Work projects/chats/connectors in the exact same sidebar structure as Desktop, and uses **`Work`** mode as the **Remote Cockpit** connecting peer-to-peer over encrypted WebRTC (`str0m`) DataChannels (`remote.*`) to your online Desktop / VS Code instances.
 
 ---
 
@@ -65,7 +63,7 @@ All four surfaces load the exact same [index.html](../../apps/ui/src/index.html)
 All top action rows share the same flat `.sidebar-top-action-btn` styling, and all text labels inside `#left-sidebar` enforce single-line rendering (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`) so narrow widths never wrap labels onto two lines.
 
 1. **Expandable Search Bar (`#sidebar-search-container`):** Hidden (`hidden`) until the header `#btn-sidebar-search` button is clicked; focuses `#sidebar-search-input` for case-insensitive filtering across titles, workspaces, and connector IDs, and collapses back on `#btn-search-clear`, `Escape`, toggle re-click, or empty blur.
-2. **`Schedule` (`#btn-sidebar-schedule`):** Opens the scheduled tasks / cron panel (`appState.toggleAutomation()`). Hidden when `activeMode === "research"` as well as on `mobile` and `vscode` hosts (see [UI-ARCHITECTURE-AND-MOCKING.md](../UI-ARCHITECTURE-AND-MOCKING.md) §5).
+2. **`Schedule` (`#btn-sidebar-schedule`):** Opens the scheduled tasks / cron panel (`appState.toggleAutomation()`). Hidden when `activeMode === "research"` or on `vscode`.
 3. **`Library` (`#btn-sidebar-library`):** Opens/toggles the artifact & file library view (`appState.toggleLibrary()`), using Lucide `library.svg`.
 4. **`Connectors` (`#btn-sidebar-connectors`):** Opens Settings directly to the unified MCP Connectors view (`appState.openSettings("connectors")`), using Lucide `connectors.svg` (`plug.svg`).
 
@@ -74,9 +72,9 @@ Each collapsible section header (`.section-header`) places its collapse chevron 
 
 * **In `Research` mode:** Displays `Research` threads (`res_*`) inside `#section-chats` (Projects, Connector sessions, and `Schedule` remain hidden).
 * **In `Work` mode:**
-  * **`Projects` (`#section-projects`):** Groups Work sessions with a non-null `workspace_dir` (`connector_id === null`) by leaf folder name (`extractWorkspaceFolderName`), with per-project `New Conversation` and `+` Add Project modal (`showPromptDialog`). Hidden on `mobile`.
+  * **`Projects` (`#section-projects`):** Groups Work sessions with a non-null `workspace_dir` (`connector_id === null`) by leaf folder name (`extractWorkspaceFolderName`), with per-project `New Conversation` and `+` Add Project modal (`pickDirectoryWithFallback`). Rendered identically on `desktop` and `mobile`.
   * **`Chats` (`#section-chats`):** Standalone Work sessions (`connector_id === null && workspace_dir === null`).
-  * **`Connectors` (`#section-connectors`):** Shown on `desktop` when allowlisted inbound MCP connector sessions (`connector_id !== null`) exist; hidden on `mobile`, `vscode`, and `chrome`.
+  * **`Connectors` (`#section-connectors`):** Shown on `desktop` and `mobile` when allowlisted inbound MCP connector sessions (`connector_id !== null`) exist; hidden on `vscode` and `chrome`.
 
 ### 4.3 Session `...` Context Menu & Liquid Glass Modals
 Hovering or activating a conversation row (always visible on touch `mobile`) reveals `more-vertical.svg`, opening `.session-context-menu` with all prototype actions adapted to Operon's JSON-RPC 2.0 contract:

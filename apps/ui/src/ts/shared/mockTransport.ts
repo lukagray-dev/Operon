@@ -615,6 +615,15 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
                     host: "desktop",
                     workspace_dir: "D:\\Operon",
                     online: true,
+                    last_seen_ms: Date.now(),
+                  },
+                  {
+                    device_id: "dev_vscode_02",
+                    name: "Laptop VS Code",
+                    host: "vscode",
+                    workspace_dir: "D:\\Projects\\api",
+                    online: false,
+                    last_seen_ms: Date.now() - 360_000,
                   },
                 ]
               : [],
@@ -634,7 +643,8 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
                   online: true,
                 }
               : null,
-          relay_configured: true,
+          transport: "webrtc",
+          p2p_configured: true,
         });
 
       case "remote.connect": {

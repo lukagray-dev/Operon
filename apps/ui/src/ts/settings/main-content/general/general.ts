@@ -334,7 +334,7 @@ export function renderGeneralPanel(
       createSettingsRow({
         title: "Remote Control Host",
         description:
-          "Allow paired Operon Mobile devices sharing your Google account to control Work sessions over the relay",
+          "Allow paired Operon Mobile devices sharing your Google account to control Work sessions over encrypted P2P WebRTC",
         control: createToggleSwitch({
           id: "toggle-gen-remote-host",
           checked: app.sync.remote_enabled ?? true,
@@ -347,29 +347,6 @@ export function renderGeneralPanel(
       }),
     );
   }
-
-  appendSyncDiv();
-  const relayUrlField = createTextField({
-    id: "input-gen-relay-url",
-    value: app.sync.remote_relay_url ?? "",
-    placeholder: "wss://relay.operon.dev",
-    mono: true,
-    ariaLabel: "Remote Control Relay URL",
-    onInput: (val) => {
-      app.sync.remote_relay_url = val.trim();
-    },
-    onBlur: (val) => {
-      app.sync.remote_relay_url = val.trim();
-      void persistApp();
-    },
-  });
-  syncCard.appendChild(
-    createSettingsRow({
-      title: "Remote Relay URL",
-      description: "WebSocket URL (wss:// or ws://) of your stateless operon-relay server",
-      control: relayUrlField.wrapper,
-    }),
-  );
   container.appendChild(syncCard);
 
   // ── Section 2: Default Workspace ───────────────────────────────────────────

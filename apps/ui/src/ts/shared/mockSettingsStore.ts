@@ -252,7 +252,7 @@ function createInitialAppConfig(): AppConfig {
       google_client_id: "",
       google_client_secret: "",
       remote_enabled: true,
-      remote_relay_url: "wss://relay.operon.dev",
+      firebase_database_url: "",
     },
     behavior: {
       autostart_enabled: false,

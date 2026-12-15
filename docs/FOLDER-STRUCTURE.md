@@ -161,9 +161,10 @@ crates/operon-rs/
     │       ├── bootstrap.rs                # First-boot `~/.operon/` directory, JSON & `SOUL.md`/`MEMORY.md` creation
     │       └── persistence.rs              # Atomic load/save + cross-OS `allowed_directories` preservation
     │
-    ├── sync/                               # Zero-server Google auth & Drive sync
+    ├── sync/                               # Google OAuth 2.0 PKCE + Firebase IdP exchange & Drive `appDataFolder` sync
     │   ├── mod.rs
-    │   ├── oauth.rs                        # Google OAuth 2.0 PKCE + OS Keychain / Android Keystore / iOS Keychain
+    │   ├── device.rs                       # Persistent `dev_<ULID>` + OS hostname in `device.local.json`
+    │   ├── oauth.rs                        # Google OAuth 2.0 PKCE + OS Keychain / Android Keystore + Firebase `signInWithIdp`
     │   └── drive.rs                        # `appDataFolder` SHA-256/timestamp diffing & `.conflict-<ts>` backups
     │
     ├── policy/                             # `PermissionEvaluator` 5-step gate & approval routing
@@ -467,9 +468,9 @@ crates/operon-bridge/
 └── src/
     ├── lib.rs                              # `RpcRouter` + `BridgeState` (active session `cmd_tx` map, `pending_reverse_calls`, engine handle)
     ├── bin/
-    │   └── operon.rs                       # Headless daemon binary (`--stdio` JSON lines & Chrome `--native-messaging` 4-byte LE)
-    ├── protocol.rs                         # Strict JSON-RPC 2.0 Request / Response / Notification / Error codes (`-32700`..`-32603`)
-    ├── transport.rs                        # `RpcSink` async trait (stdio, Chrome Native Messaging, Tauri Mobile events, WebSocket)
+    │   └── operon.rs                       # Headless daemon binary (`--stdio`, `--host desktop|vscode`, & Chrome `--native-messaging`)
+    ├── protocol.rs                         # Strict JSON-RPC 2.0 Request / Response / Notification / Error codes (`-32700`..`-32004`)
+    ├── transport.rs                        # `RpcSink` async trait (stdio, Chrome Native Messaging, Tauri Mobile events, WebRTC DataChannel)
     │
     ├── handlers/                           # Thin JSON <-> `operon-rs` adapters (dot-namespaced methods)
     │   ├── mod.rs                          # Method router (`system.*`, `session.*`, `approval.*`, `settings.*`, `provider.*`, `sync.*`, `remote.*`)
@@ -477,17 +478,24 @@ crates/operon-bridge/
     │   ├── approval.rs                     # `approval.respond` & `ask.respond` -> forwards `SessionCommand` to target `session_id`
     │   ├── settings.rs                     # `config`, `profile`, `permissions`, `mcp`, `cron`, `memory` CRUD -> `operon-rs`
     │   ├── provider.rs                     # `provider.list` & `provider.discover`
-    │   └── sync.rs                         # `auth.status`, `auth.signin`, `auth.signout` & `sync.now`
+    │   ├── sync.rs                         # `auth.status`, `auth.signin`, `auth.signout` & `sync.now`
+    │   └── remote.rs                       # `remote.devices`, `remote.connect`, `remote.disconnect`, `remote.status`
     │
     ├── host/                               # Host-provided capability bridges & streaming event pump
     │   ├── mod.rs
     │   ├── browser_bridge.rs               # Implements `operon_rs::tools::browser::BrowserHost` via reverse-RPC (`browser.call` / `browser.result`)
-    │   └── event_pump.rs                   # Forwards `operon-rs` `SessionEvent` & `storage.changed` streams over `RpcSink`
+    │   ├── desktop_cdp.rs                  # Chromium CDP host for Desktop/VS Code browser automation
+    │   ├── voice.rs                        # Native desktop voice dictation bridge
+    │   └── event_pump.rs                   # Forwards `SessionEvent` & `storage.changed` over `RpcSink` + wakes real-time Drive sync
     │
-    └── remote/                             # Cross-device WebSocket Remote Control (authenticated via `operon-rs` Google ID token)
-        ├── mod.rs                          # Relay config, device identity & Google ID token auth handshake
-        ├── client.rs                       # Mobile Remote Cockpit client (proxies JSON-RPC to online Desktop/VS Code)
-        └── host.rs                         # Desktop / VS Code listener (executes remote JSON-RPC locally & streams events back)
+    └── remote/                             # Zero-Server P2P WebRTC Remote Control (`str0m` DataChannel + Firebase RTDB signaling)
+        ├── mod.rs                          # Firebase config resolution, remote transport metadata & E2E tests
+        ├── protocol.rs                     # Shared `RemoteDeviceInfo` & DataChannel wire frames
+        ├── ice.rs                          # Non-Trickle (`GATHER_ONCE`) LAN + multi-STUN + Desktop UPnP (`igd-next`) gatherer
+        ├── webrtc.rs                       # Pure-Rust `str0m` DTLS/SCTP DataChannel session loop
+        ├── signaling.rs                    # Firebase RTDB presence & transient SDP signaling with `DataChannelOpen` SSE teardown
+        ├── client.rs                       # Mobile Remote Cockpit client (discovers hosts + proxies Work JSON-RPC over P2P)
+        └── host.rs                         # Desktop / VS Code host (adaptive REST poll, answers P2P offers & streams events back)
 ```
 
 ### 2. Shared Frontend (`apps/ui/`) vs. Repo Assets (`assets/`)

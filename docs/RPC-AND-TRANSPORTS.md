@@ -1,6 +1,6 @@
 # Operon JSON-RPC 2.0 & Transports Specification
 
-This document defines the canonical wire protocol, framing transports across all four host shells (`Desktop`, `Mobile`, `VS Code`, `Chrome`), bidirectional streaming notifications, reverse-RPC host capability calls (`BrowserHost`), dot-namespaced RPC methods, and WebSocket Remote Control architecture implemented in **`crates/operon-bridge`**.
+This document defines the canonical wire protocol, framing transports across all four host shells (`Desktop`, `Mobile`, `VS Code`, `Chrome`), bidirectional streaming notifications, reverse-RPC host capability calls (`BrowserHost`), dot-namespaced RPC methods, and P2P WebRTC Remote Control architecture implemented in **`crates/operon-bridge`**.
 
 ---
 
@@ -21,7 +21,7 @@ This document defines the canonical wire protocol, framing transports across all
                       ├── transport.rs  (`RpcSink` async frame writer)
                       ├── handlers/     (Thin adapters -> `operon-rs`)
                       ├── host/         (`event_pump` + `browser_bridge`)
-                      └── remote/       (WebSocket Remote Control only)
+                      └── remote/       (P2P `str0m` WebRTC + Firebase signaling)
                                       │
                                       ▼
                         crates/operon-rs (Zero transport awareness)
@@ -244,36 +244,42 @@ Handled directly by the host shell (`apps/tauri/src-tauri`, `apps/vscode`, `apps
 * `shell.open_settings` — Opens Settings in a dedicated VS Code editor tab or Chrome tab (`{ opened_in_tab: boolean }`).
 * `shell.pick_directory` — Launches the native OS folder picker (`{ supported: boolean, path: string | null }`).
 
-### 5.9 Remote Control (`remote/client.rs` & `handlers/`)
+### 5.9 Remote Control (`remote/client.rs` & `handlers/remote.rs`)
 
-* `remote.devices` — Queries the stateless relay for online Desktop / VS Code instances belonging to the same Google `sub`.
-* `remote.connect` / `remote.disconnect` / `remote.status` — Manages Mobile Remote Cockpit connection to a target `device_id`.
+* `remote.devices` — Reads `/users/{uid}/devices.json` via stateless Firebase RTDB REST `GET` to return all known Desktop and VS Code instances (both `Online` and `Offline`) belonging to the same Google account.
+* `remote.connect` / `remote.disconnect` / `remote.status` — Runs the Non-Trickle ICE (`str0m`) SDP Offer/Answer handshake over Firebase RTDB, closes temporary RTDB signaling listeners immediately once `DataChannelOpen` fires, and manages the active P2P session (`transport: "webrtc"`).
 
 ---
 
-## 6. Cross-Device Remote Control over WebSocket (`remote/`)
+## 6. Zero-Server P2P WebRTC Remote Control (`remote/`)
 
-Per [IDEA.md](file:///d:/Operon/docs/IDEA.md#L34-L40), **WebSocket is used exclusively for cross-device Remote Control** (never for local IPC):
+Per [IDEA.md](file:///d:/Operon/docs/IDEA.md#L34-L42), **encrypted P2P WebRTC DataChannels (`str0m`)** connect **Mobile** directly to **Desktop** and **VS Code** with zero relay servers and zero open local ports:
 
 ```text
-Operon Mobile (`remote/client.rs`)          Stateless Relay          Desktop / VS Code (`remote/host.rs`)
-        │                                          │                              │
-        │◄── 1. Both devices hold Google ID Token ─┼─────────────────────────────►│
-        │                                          │                              │
-        │                                          │◄── 2. Outbound WSS connect ──┤ (advertises device_id,
-        │                                          │     + Google ID token        │  host="desktop"|"vscode",
-        │                                          │                              │  workspace_dir)
-        ├── 3. WSS connect + `remote.devices` ────►│                              │
-        │◄─ 4. Online hosts for same Google `sub` ─┤                              │
-        │                                          │                              │
-        ├── 5. Forward JSON-RPC (`session.send`) ─►├── 6. Route to target host ──►│
-        │                                          │                              ├── 7. Local `RpcRouter`
-        │◄─ 9. Stream `session.event` / approvals ─┼── 8. Push notifications ─────┤    runs `operon-rs`
+Operon Mobile (`remote/client.rs`)     Firebase Auth/RTDB (/users/{uid})     Desktop / VS Code (`remote/host.rs`)
+        │                                          │                                       │
+        │◄── 1. Exchange Google id_token (signInWithIdp) ─────────────────────────────────►│
+        │                                          │                                       │
+        │                                          │◄── 2. REST PATCH /devices/{dev_id} ───┤ (online=true, host="desktop"|"vscode")
+        │                                          │◄──    Adaptive REST poll offers ──────┤ (0 persistent Spark connections)
+        ├── 3. `remote.devices` (REST GET) ───────►│                                       │
+        │◄─ 4. Known Desktop & VS Code hosts ──────┤                                       │
+        │                                          │                                       │
+        ├── 5. UDP + STUN gather (~600ms)          │                                       │
+        ├── 6. Temporary answer SSE + PUT offer ──►├───► Host detects Offer & gathers     ─┤
+        │                                          │◄─── STUN/UPnP Answer SDP ─────────────┤
+        │◄─ 7. Answer SDP via SSE ─────────────────┤                                       │
+        ├── 8. Close SSE & clean signaling node ──►│                                       │
+        │                                          │                                       │
+        │◄════════════ 9. Direct DTLS/SCTP P2P DataChannel (`str0m`) ════════════════════►│
+        │   • JSON-RPC requests (`session.*`, `approval.respond`, `workspace.*`)           │
+        │   • Streamed notifications (`session.event`, `storage.changed`) + P2P keepalives │
 ```
 
-* **Zero Separate Relay Auth DB:** Both ends authenticate to the relay using the Google ID token from `operon-rs::sync::oauth`; the relay only routes frames between devices sharing the same verified Google `sub`.
-* **Remote Routing in `RpcRouter`:** When Mobile sends a `session.*` or `approval.*` request tagged with a remote `device_id` (or while connected to a remote cockpit target), `RpcRouter` forwards the exact JSON-RPC payload through `remote::client` instead of local `operon-rs`. Local AI Research (`res_<ULID>`) always runs locally on the phone.
-* **Resilience:** `remote/host.rs` and `remote/client.rs` use periodic ping/pong heartbeats with exponential backoff reconnect (`1s` $\rightarrow$ `30s` cap) and surface `-32004` (`Remote host offline`) cleanly if the target desktop sleeps.
+* **Zero Extra Login & Strict `$uid` Isolation:** Both devices exchange their existing Google `id_token` via `accounts:signInWithIdp`. RTDB rules enforce `auth.uid === $uid`, so every signed-in device sees only its own Desktop/VS Code instances—no manual pairing codes or accept/reject popups.
+* **Spark 100-Connection Protection:** Desktop/VS Code hosts use lightweight adaptive REST polling when idle (`0` open Spark sockets) and Mobile opens only a short-lived SSE stream during the `remote.connect` handshake, closing it immediately once `DataChannelOpen` fires.
+* **Non-Trickle ICE + UPnP (`remote/ice.rs`, `remote/webrtc.rs`):** Both peers embed local LAN IPv4/IPv6 host candidates, multi-STUN reflexive (`srflx`) candidates (`stun.l.google.com:19302`, `stun1.l.google.com:19302`, `stun.cloudflare.com:3478`), and Desktop UPnP (`igd-next`) UDP mappings inside a single self-contained SDP Offer/Answer—avoiding trickle races and surviving mobile 4G/5G Symmetric CGNAT without TURN servers.
+* **Remote Routing in `RpcRouter`:** Work-mode operations (`session.*`, `workspace.*`, `approval.respond`, `ask.respond`) route transparently over the active `str0m` DataChannel (`RemoteClientManager`), while AI Research (`res_<ULID>`), settings, auth, and Drive sync stay local on Mobile. P2P keepalives (`15s`) cleanly surface `-32004` (`Remote host offline`) if connectivity drops.
 
 ---
 
@@ -320,4 +326,4 @@ Avoid building all `operon-bridge/handlers/*` before `operon-rs` types exist, an
 * **Changes that DO require updating `operon-bridge`:**
   * Adding, removing, or renaming a top-level JSON-RPC 2.0 method (`handlers/*`).
   * Introducing a new host-provided reverse-RPC capability (e.g., `BrowserHost` or a future VS Code `IdeHost`).
-  * Changing transport framing (`transport.rs`, `bin/operon.rs`) or WebSocket Remote Control routing (`remote/*`).
+  * Changing transport framing (`transport.rs`, `bin/operon.rs`) or P2P WebRTC / signaling routing (`remote/*`).

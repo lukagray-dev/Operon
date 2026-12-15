@@ -228,13 +228,14 @@ function renderPickerPanel(panel: HTMLElement): void {
       const empty = document.createElement("div");
       empty.className = "remote-device-empty";
       empty.textContent = isLoadingDevices
-        ? "Looking for online workstations on relay..."
-        : "No online Desktop or VS Code hosts found. Sign in on Desktop with Remote Control enabled and a configured Relay URL.";
+        ? "Checking Desktop & VS Code availability..."
+        : "No paired Desktop or VS Code hosts found yet. Sign in on Desktop or VS Code with Remote Control Host enabled.";
       list.appendChild(empty);
     } else {
-      for (const dev of model.devices) {
+      const orderedDevices = [...model.devices].sort((a, b) => Number(b.online) - Number(a.online));
+      for (const dev of orderedDevices) {
         const row = document.createElement("div");
-        row.className = "remote-device-row";
+        row.className = dev.online ? "remote-device-row" : "remote-device-row is-offline";
 
         const meta = document.createElement("div");
         meta.className = "remote-device-meta";
@@ -248,9 +249,24 @@ function renderPickerPanel(panel: HTMLElement): void {
         const textWrap = document.createElement("div");
         textWrap.className = "remote-device-text";
 
+        const nameLine = document.createElement("div");
+        nameLine.className = "remote-device-name-line";
+
         const nameEl = document.createElement("div");
         nameEl.className = "remote-device-name";
         nameEl.textContent = dev.name;
+
+        const statusBadge = document.createElement("span");
+        statusBadge.className = dev.online
+          ? "remote-device-status is-online"
+          : "remote-device-status is-offline";
+        const statusDot = document.createElement("span");
+        statusDot.className = "remote-status-dot";
+        const statusText = document.createElement("span");
+        statusText.textContent = dev.online ? "Online" : "Offline";
+        statusBadge.append(statusDot, statusText);
+
+        nameLine.append(nameEl, statusBadge);
 
         const subEl = document.createElement("div");
         subEl.className = "remote-device-sub";
@@ -258,7 +274,7 @@ function renderPickerPanel(panel: HTMLElement): void {
           dev.workspace_dir ? ` · ${dev.workspace_dir}` : ""
         }`;
 
-        textWrap.appendChild(nameEl);
+        textWrap.appendChild(nameLine);
         textWrap.appendChild(subEl);
         meta.appendChild(icon);
         meta.appendChild(textWrap);

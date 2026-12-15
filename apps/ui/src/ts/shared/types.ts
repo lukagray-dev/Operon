@@ -570,7 +570,7 @@ export interface AppConfig {
     google_client_id?: string;
     google_client_secret?: string;
     remote_enabled?: boolean;
-    remote_relay_url?: string;
+    firebase_database_url?: string;
   };
   behavior: AppBehaviorConfig;
 }
@@ -715,6 +715,7 @@ export interface RemoteDeviceInfo {
   host: HostKind;
   workspace_dir?: string | null;
   online: boolean;
+  last_seen_ms?: number | null;
 }
 
 /** Result returned by `remote.devices`. */
@@ -727,7 +728,8 @@ export interface RemoteStatusResult {
   connected: boolean;
   device_id: string | null;
   device?: RemoteDeviceInfo | null;
-  relay_configured?: boolean;
+  transport?: "webrtc";
+  p2p_configured?: boolean;
 }
 
 /** Result returned by `remote.connect`. */

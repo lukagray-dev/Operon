@@ -115,7 +115,7 @@ Every UI component adapts strictly via `data-host` CSS rules and capability flag
 | Surface (`data-host`) | Sidebar Layout | Local Modes | Host-Specific UI Elements |
 | :--- | :--- | :--- | :--- |
 | **`desktop`** | Docked collapsible sidebar | `AI Research` + `Work` | Workspace folder picker, MCP Connectors, Cron, Desktop approvals |
-| **`mobile`** | Overlay drawer | `AI Research` (local) | **Remote Cockpit** (paired Desktop/VS Code switcher + remote approval cards); hides local shell/workspace/Connectors |
+| **`mobile`** | Overlay drawer | `AI Research` (local) + Synced `Work` sidebar | **Remote Cockpit** (zero-config Online/Offline Desktop & VS Code switcher + P2P approval cards); Work sidebar mirrors Desktop |
 | **`vscode`** | Overlay drawer | `AI Research` + `Work` | Active IDE workspace badge; marks Desktop-only inbound MCP Connectors & consumer automations |
 | **`chrome`** | Overlay drawer (narrow side panel) | `AI Research` + `Work` | Active browser tab / co-pilot context; `profile.json` autofill controls |
 

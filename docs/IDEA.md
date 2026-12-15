@@ -8,7 +8,7 @@ All products live under the **Operon** umbrella and share a single core engine, 
 
 | Product Name | Form Factor | Core Capabilities & Role |
 | :--- | :--- | :--- |
-| **Operon** | **Mobile App** (Android & iOS) | **AI Research Companion + Remote Cockpit.**<br>• **AI Research Mode:** Always-grounded live `web_search` + `web_fetch` pipeline that synthesizes curated Markdown responses with inline clickable citations and source previews. *Think of Perplexity capabilities for free with your own API.*<br>• **Remote Control:** Connects to your desktop instances (`Operon Work` & `VS Code`) over WebSocket to dispatch tasks, monitor progress, and approve actions remotely. |
+| **Operon** | **Mobile App** (Android & iOS) | **AI Research Companion + Remote Cockpit.**<br>• **AI Research Mode:** Always-grounded live `web_search` + `web_fetch` pipeline that synthesizes curated Markdown responses with inline clickable citations and source previews. *Think of Perplexity capabilities for free with your own API.*<br>• **Remote Control & Synced Work Sidebar:** Mirrors Desktop's Work sidebar from Google Drive `appDataFolder` sync and connects peer-to-peer to your online Desktop & VS Code instances (`Operon Work` & `VS Code`) over encrypted WebRTC DataChannels (`str0m` + Non-Trickle ICE) to dispatch tasks, monitor progress, and approve actions remotely. |
 | **Operon for Desktop** *(Title: `Operon`)* | **Desktop App** (Windows, macOS, Linux) | **Autonomous Agent Workstation + AI Research.**<br>• **AI Research Mode:** Always-grounded live `web_search` + `web_fetch` pipeline with curated Markdown responses, inline clickable citations, and source previews (kept isolated from local OS/shell tools).<br>• **Work Mode (`Operon Work`):** Full autonomous agent runtime (Antigravity/Claude Code/OpenClaw-style) with shell/filesystem execution, persistent Markdown memory (`SOUL.md`, `MEMORY.md`), scheduled heartbeats/cron jobs, and a unified MCP Connectors client supporting any prebuilt external MCP servers and allowlisted inbound connector notifications.<br>• Clean two-mode switcher between `AI Research` and `Work`. |
 | **Operon for VS Code** *(Title: `Operon`)* | **VS Code Extension** | **Developer-Focused IDE Agent.**<br>• Powered by the exact same shared Rust agent core as `Operon Work`—synchronized automatically with zero duplicate setup.<br>• Consumer automations and inbound connector listeners stay scoped to Desktop to focus purely on codebase context, inline diffs, and terminal workflows. |
 | **Operon for Chrome** *(Title: `Operon`)* | **Chrome / Edge Sidebar Extension** | **Autonomous Browser Co-Pilot.**<br>• Side-panel UI for live page summaries, DOM/accessibility-tree navigation, multi-tab research, and autonomous form-filling (e.g., job applications) using your unified Operon profile. |
@@ -31,13 +31,13 @@ All products live under the **Operon** umbrella and share a single core engine, 
 Everything communicates through **one JSON-RPC 2.0 router** in Rust:
 * **`Desktop`, `VS Code`, & `Chrome`:** Each spawns the lightweight Rust daemon binary as a child process and communicates over **`stdin` / `stdout` JSON-RPC 2.0** (standard LSP / Chrome Native Messaging pattern — zero open local ports).
 * **Mobile (`Android` & `iOS`):** Because mobile OS sandboxes restrict spawning child binaries, Tauri mobile compiles the Rust core crate directly inside the app binary and passes the exact same JSON-RPC 2.0 strings over **a single Tauri IPC bridge**.
-* **Remote Control Only:** **WebSocket** is used *strictly* for cross-device remote control (allowing **Mobile** to connect to and control **Desktop** and **VS Code** remotely).
+* **Remote Control Only (P2P WebRTC):** **WebRTC DTLS/SCTP DataChannels** (`str0m` + Non-Trickle ICE) are used *strictly* for encrypted peer-to-peer cross-device remote control (allowing **Mobile** to connect to and control **Desktop** and **VS Code** directly with zero relay-server billing or open local ports).
 
-## **Unified Profile, Storage & Zero-Server Sync**
+## **Unified Profile, Storage & Zero-User-DB Sync**
 
-Operon requires **zero user databases or auth backends** (no Firebase/Supabase needed):
+Operon stores **zero user profiles, sessions, or BYOK keys on any backend database**:
 
-1. **Direct Google OAuth 2.0 (PKCE):** Users sign in directly with Google using the non-sensitive `drive.appdata` scope (`https://www.googleapis.com/auth/drive.appdata`). OAuth tokens are stored securely in the OS Keychain / Android Keystore / iOS Keychain, and the same Google ID token authenticates devices on the stateless remote-control WebSocket relay.
+1. **Direct Google OAuth 2.0 (PKCE) & Ephemeral Firebase Signaling:** Users sign in directly with Google using the non-sensitive `drive.appdata` scope (`https://www.googleapis.com/auth/drive.appdata`). OAuth tokens are stored securely in the OS Keychain / Android Keystore / iOS Keychain, and the same Google ID token silently exchanges via Firebase Auth (`signInWithIdp`) solely to scope **transient RTDB WebRTC presence & Non-Trickle SDP signaling** under `/users/$uid` (RTDB listeners close immediately once the P2P DataChannel opens).
 2. **Plain JSON Storage (No SQL):** All configurations, sessions, indexes, and BYOK keys are stored as atomic, human-readable **JSON files** (plus Markdown memory files) inside `~/.operon/` (see [STORAGE-WORKSPACE-AND-MEMORY.md](STORAGE-WORKSPACE-AND-MEMORY.md)):
 
 ```text
@@ -58,5 +58,5 @@ Operon requires **zero user databases or auth backends** (no Firebase/Supabase n
                                    # Allowlisted inbound MCP connector bundles (<id>.json, subagents, .media)
 ```
 
-3. **Desktop Synchronization:** `Operon Work`, `Operon for VS Code`, and `Operon for Chrome` all read and write to the same local `~/.operon/` directory using atomic file writes and filesystem watchers (`notify`), keeping all desktop apps synchronized in real time.
+3. **Desktop Synchronization:** `Operon Work`, `Operon for VS Code`, and `Operon for Chrome` all read and write to the same local `~/.operon/` directory using atomic file writes and filesystem watchers (`notify`), keeping sibling apps synchronized locally while triggering debounced real-time Google Drive sync.
 4. **Cross-Device Sync via User's Google Drive (`appDataFolder`):** `index.json`, `config/`, `memory/`, and `sessions/` (excluding local-only `workspace/`) mirror automatically to the user's hidden **Google Drive `appDataFolder`**. Signing into Google on any new device pulls their plain-JSON BYOK keys, preferences, and session history immediately with **$0 storage or auth server cost** on our end.
