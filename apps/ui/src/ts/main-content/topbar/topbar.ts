@@ -209,6 +209,14 @@ async function handleShareSessionJson(sessionId: string): Promise<void> {
   }
 }
 
+function focusPromptComposerIfDesktopLike(): void {
+  if (appState.getHostKind() === "mobile") {
+    return;
+  }
+  const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+  textarea?.focus();
+}
+
 function triggerTopbarNewChat(): void {
   dismissTopbarMenus();
   const target = resolveTopbarNewChatTarget(appState.getSnapshot(), sidebarState.getSessions());
@@ -217,6 +225,7 @@ function triggerTopbarNewChat(): void {
       appState.setActiveMode(created.mode);
       appState.selectSession(created.id, created.workspace_dir);
       await refreshSidebarContent();
+      focusPromptComposerIfDesktopLike();
     })
     .catch((err) => {
       console.warn("[Topbar] New conversation failed:", err);
@@ -317,8 +326,11 @@ export function initTopbar(_host: HostKind): void {
   });
 
   window.addEventListener("message", (event: MessageEvent) => {
-    const payload = event.data as { type?: string } | null;
+    const payload = event.data as { type?: string; workspaceDir?: string | null } | null;
     if (payload?.type === "operon.host.new_conversation") {
+      if (appState.getHostKind() === "vscode" && "workspaceDir" in payload) {
+        appState.setHostWorkspaceDir(payload.workspaceDir ?? null);
+      }
       triggerTopbarNewChat();
     }
   });

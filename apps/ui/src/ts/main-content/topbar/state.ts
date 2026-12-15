@@ -84,33 +84,25 @@ export function buildTopbarDisplayModel(
 }
 
 /**
- * Resolves mode & project workspace for the main content Topbar "New Chat" button
- * (VS Code, Chrome, Mobile): mirrors the currently opened session so a project
- * session spawns another chat under that exact project, while a non-project or
- * research session spawns a non-project chat.
+ * Resolves mode & project workspace for top-level "New Conversation" triggers
+ * (VS Code titlebar `+`, Chrome/Mobile topbar New Chat, and Sidebar top New Chat):
+ * - Research mode: always starts a non-project Research thread (`workspaceDir: null`).
+ * - VS Code Work mode: starts under the currently open VS Code folder (`hostWorkspaceDir`),
+ *   or a non-project chat (`null`) when no folder is open in VS Code.
+ * - Desktop / Chrome / Mobile Work mode: always starts a non-project chat (`null`);
+ *   only a Project card's `+` button or `Open Project` starts a project-specific session.
  */
 export function resolveTopbarNewChatTarget(
   snapshot: AppStateSnapshot,
-  sessions: SessionSummary[],
+  _sessions: SessionSummary[],
 ): { mode: SessionMode; workspaceDir: string | null } {
-  const activeSession =
-    snapshot.activeSessionId !== null
-      ? (sessions.find((item) => item.id === snapshot.activeSessionId) ?? null)
-      : null;
-
-  if (activeSession) {
-    if (activeSession.mode === "research") {
-      return { mode: "research", workspaceDir: null };
-    }
-    return {
-      mode: "work",
-      workspaceDir: activeSession.workspace_dir || null,
-    };
+  if (snapshot.activeMode === "research") {
+    return { mode: "research", workspaceDir: null };
   }
 
   return {
-    mode: snapshot.activeMode,
-    workspaceDir: snapshot.activeMode === "research" ? null : snapshot.activeWorkspaceDir,
+    mode: "work",
+    workspaceDir: snapshot.hostKind === "vscode" ? (snapshot.hostWorkspaceDir ?? null) : null,
   };
 }
 

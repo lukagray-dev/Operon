@@ -59,6 +59,7 @@ export interface AppStateSnapshot {
   activeMenu: TitlebarMenuId | null;
   activeSessionId: string | null;
   activeWorkspaceDir: string | null;
+  hostWorkspaceDir: string | null;
   activeBranchName: string | null;
   activeStreamingSessionId: string | null;
   autoApprove: boolean;
@@ -192,6 +193,7 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   activeMenu: null,
   activeSessionId: null,
   activeWorkspaceDir: null,
+  hostWorkspaceDir: null,
   activeBranchName: null,
   activeStreamingSessionId: null,
   autoApprove: false,
@@ -245,19 +247,32 @@ export class AppStateManager {
   };
   private readonly listeners = new Set<StateChangeListener>();
 
-  /** Applies surface-specific startup defaults (sidebar drawer state & default mode). */
+  /** Applies surface-specific startup defaults (sidebar drawer state, mode & host workspace). */
   public initHostDefaults(
     host: HostKind,
     viewKind: AppViewKind = "workspace",
     initialSettingsTab?: SettingsTabId | null,
+    hostWorkspaceDir?: string | null,
   ): void {
     const defaults = resolveHostDefaults(host);
-    this.update({
+    const normalizedHostWs = host === "vscode" ? (hostWorkspaceDir?.trim() || null) : null;
+    const patch: Partial<AppStateSnapshot> = {
       ...defaults,
       viewKind,
+      hostWorkspaceDir: normalizedHostWs,
       settingsOpen: viewKind === "settings",
       activeSettingsTab: initialSettingsTab ?? this.state.activeSettingsTab,
-    });
+    };
+    // When VS Code launches with a folder open and no active session yet, pre-bind the
+    // draft composer to that project so direct prompts and top new-chat triggers target it.
+    if (this.state.activeSessionId === null) {
+      patch.activeWorkspaceDir =
+        host === "vscode" && defaults.activeMode === "work" ? normalizedHostWs : null;
+      if (!patch.activeWorkspaceDir) {
+        patch.activeBranchName = null;
+      }
+    }
+    this.update(patch);
   }
 
   public getViewKind(): AppViewKind {
@@ -471,7 +486,17 @@ export class AppStateManager {
     if (!canSwitchModeOnHost(this.state.hostKind, mode)) {
       return false;
     }
-    this.update({ activeMode: mode });
+    const patch: Partial<AppStateSnapshot> = { activeMode: mode };
+    if (
+      mode === "work" &&
+      this.state.hostKind === "vscode" &&
+      this.state.activeSessionId === null &&
+      this.state.activeWorkspaceDir === null &&
+      this.state.hostWorkspaceDir !== null
+    ) {
+      patch.activeWorkspaceDir = this.state.hostWorkspaceDir;
+    }
+    this.update(patch);
     return true;
   }
 
@@ -508,6 +533,28 @@ export class AppStateManager {
       activeWorkspaceDir: workspaceDir,
       activeBranchName: workspaceDir ? this.state.activeBranchName : null,
     });
+  }
+
+  public getHostWorkspaceDir(): string | null {
+    return this.state.hostWorkspaceDir;
+  }
+
+  /** Updates the IDE-provided workspace folder (e.g., when VS Code opens/closes a folder). */
+  public setHostWorkspaceDir(workspaceDir: string | null): void {
+    const normalized =
+      this.state.hostKind === "vscode" ? (workspaceDir?.trim() || null) : null;
+    const patch: Partial<AppStateSnapshot> = { hostWorkspaceDir: normalized };
+    if (
+      this.state.hostKind === "vscode" &&
+      this.state.activeSessionId === null &&
+      this.state.activeMode === "work"
+    ) {
+      patch.activeWorkspaceDir = normalized;
+      if (!normalized) {
+        patch.activeBranchName = null;
+      }
+    }
+    this.update(patch);
   }
 
   public getActiveBranchName(): string | null {

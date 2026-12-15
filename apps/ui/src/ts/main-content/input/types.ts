@@ -104,6 +104,7 @@ export interface InputDisplayModel {
   resolvedWorkspaceDir: string | null;
   showProjectBranchBar: boolean;
   projectName: string;
+  hasGitRepo: boolean;
   branchName: string;
   placeholderText: string;
   autoApproveEnabled: boolean;

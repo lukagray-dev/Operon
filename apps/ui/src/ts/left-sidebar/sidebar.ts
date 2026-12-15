@@ -19,6 +19,7 @@ import { resolveSafeAvatarUrl } from "../shared/avatar.js";
 import { resolveAssetUrl } from "../shared/host.js";
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from "../shared/dialog.js";
 import { pickDirectoryWithFallback } from "../shared/directoryPicker.js";
+import { resolveTopbarNewChatTarget } from "../main-content/topbar/state.js";
 import { getRpc } from "../shared/rpc.js";
 import { appState, type AppStateSnapshot } from "../shared/state.js";
 import type { HostKind, SessionMode, SessionSummary } from "../shared/types.js";
@@ -289,29 +290,40 @@ function setupModeDropdown(): void {
 }
 
 function setupTopActions(): void {
-  // Top-level "New Conversation" ALWAYS creates a non-project chat (`workspace = null`).
-  // Users create project-scoped chats from the project card's `+` button below.
-  const handleNewConversation = async (forcedMode?: "work" | "research") => {
-    const mode = forcedMode ?? appState.getActiveMode();
-    appState.setActiveMode(mode);
-    const created = await createSessionIpc(mode, null);
+  const focusComposerIfNonMobile = () => {
+    if (appState.getHostKind() !== "mobile") {
+      (document.getElementById("prompt-textarea") as HTMLTextAreaElement | null)?.focus();
+    }
+  };
+
+  // Top-level `#btn-new-chat` delegates to `resolveTopbarNewChatTarget`:
+  // - On VS Code (Work mode) with an open folder, starts under `hostWorkspaceDir`.
+  // - On Desktop / Chrome / Mobile (or VS Code with no folder open), starts a non-project chat (`null`).
+  // - `#btn-add-general-chat` (Chats section `+`) ALWAYS starts a non-project Work chat (`null`).
+  const handleNewConversation = async (forceStandaloneWork: boolean = false) => {
+    const target = forceStandaloneWork
+      ? { mode: "work" as const, workspaceDir: null }
+      : resolveTopbarNewChatTarget(appState.getSnapshot(), sidebarState.getSessions());
+    appState.setActiveMode(target.mode);
+    const created = await createSessionIpc(target.mode, target.workspaceDir);
     appState.selectSession(created.id, created.workspace_dir);
     if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
       closeHoverOverlayImmediately();
     }
     await refreshSidebarContent();
+    focusComposerIfNonMobile();
   };
 
   document.getElementById("btn-new-chat")?.addEventListener("click", () => {
-    void handleNewConversation().catch((err) => {
+    void handleNewConversation(false).catch((err) => {
       console.warn("[LeftSidebar] New conversation failed:", err);
     });
   });
 
   document.getElementById("btn-add-general-chat")?.addEventListener("click", (event) => {
     event.stopPropagation();
-    void handleNewConversation("work").catch((err) => {
+    void handleNewConversation(true).catch((err) => {
       console.warn("[LeftSidebar] Quick new conversation failed:", err);
     });
   });

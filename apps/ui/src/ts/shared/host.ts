@@ -16,6 +16,7 @@ export interface HostEnvironment {
   hasChromeRuntime?: boolean;
   dataView?: string;
   dataSettingsTab?: string;
+  dataWorkspaceDir?: string;
 }
 
 const VALID_HOSTS: ReadonlySet<string> = new Set(["mobile", "desktop", "vscode", "chrome"]);
@@ -96,6 +97,21 @@ export function detectInitialSettingsTab(env: HostEnvironment): SettingsTabId | 
   return normalizeTab(env.dataSettingsTab);
 }
 
+/**
+ * Resolves the host-supplied project workspace folder (injected by VS Code on `<html>`
+ * via `data-workspace-dir`, or via `?workspace_dir=` for browser `?mock=1` previews).
+ */
+export function detectHostWorkspaceDir(env: HostEnvironment): string | null {
+  if (env.search) {
+    const queryWs = new URLSearchParams(env.search).get("workspace_dir");
+    if (queryWs && queryWs.trim()) {
+      return queryWs.trim();
+    }
+  }
+  const attrWs = env.dataWorkspaceDir?.trim();
+  return attrWs ? attrWs : null;
+}
+
 /** Reads the live browser globals into a plain `HostEnvironment` descriptor. */
 export function readBrowserEnvironment(): HostEnvironment {
   const win = globalThis as Record<string, unknown>;
@@ -110,6 +126,7 @@ export function readBrowserEnvironment(): HostEnvironment {
     hasChromeRuntime: Boolean(chromeObj?.runtime?.id),
     dataView: docEl?.dataset.view,
     dataSettingsTab: docEl?.dataset.settingsTab,
+    dataWorkspaceDir: docEl?.dataset.workspaceDir,
   };
 }
 

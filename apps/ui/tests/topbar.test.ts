@@ -333,31 +333,49 @@ test("Topbar IPC wrappers integrate cleanly with RpcClient and mockTransport", a
   }
 });
 
-test("resolveTopbarNewChatTarget mirrors currently active project or non-project session", () => {
+test("resolveTopbarNewChatTarget enforces VS Code project-first vs Desktop/Chrome/Mobile non-project rules", () => {
+  // 1. VS Code with an open folder starts new conversations under that project even if viewing a standalone chat.
   appState.resetForTests();
-  appState.initHostDefaults("vscode");
-
-  // Active project Work session -> creates next chat under that exact project.
-  appState.selectSession("wrk_01", "D:\\Operon");
+  appState.initHostDefaults("vscode", "workspace", null, "D:\\VsProject");
+  appState.selectSession("chn_01", null);
   assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
     mode: "work",
-    workspaceDir: "D:\\Operon",
+    workspaceDir: "D:\\VsProject",
   });
 
-  // Active non-project Connector / general Work session -> creates non-project Work chat even if workspace state lagged.
-  appState.setActiveSessionId("chn_01");
-  appState.setActiveWorkspaceDir("D:\\Operon");
+  // VS Code with NO folder open starts a non-project chat even if an older project session was opened.
+  appState.setHostWorkspaceDir(null);
+  appState.selectSession("wrk_01", "D:\\Operon");
   assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
     mode: "work",
     workspaceDir: null,
   });
 
-  // Active Research session -> creates non-project Research chat.
-  appState.selectSession("res_01", null);
+  // VS Code in Research mode starts a non-project Research thread.
+  appState.setHostWorkspaceDir("D:\\VsProject");
+  appState.setActiveMode("research");
   assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
     mode: "research",
     workspaceDir: null,
   });
+
+  // 2. Desktop & Chrome & Mobile top-level new chat ALWAYS start non-project chats even when a project session is open.
+  for (const host of ["desktop", "chrome", "mobile"] as const) {
+    appState.resetForTests();
+    appState.initHostDefaults(host);
+    appState.setActiveMode("work");
+    appState.selectSession("wrk_01", "D:\\Operon");
+    assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
+      mode: "work",
+      workspaceDir: null,
+    });
+
+    appState.setActiveMode("research");
+    assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
+      mode: "research",
+      workspaceDir: null,
+    });
+  }
 
   appState.resetForTests();
 });

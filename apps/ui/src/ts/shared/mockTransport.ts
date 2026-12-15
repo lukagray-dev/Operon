@@ -674,25 +674,45 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           defaults: { ...providerDefaults },
         });
 
+      case "workspace.allow_directory": {
+        const workspaceDir =
+          typeof params.workspace_dir === "string" ? params.workspace_dir.trim() : "";
+        if (!workspaceDir) {
+          return errReply(id, -32602, "workspace.allow_directory requires a non-empty workspace_dir");
+        }
+        settingsStore.addOwnerAllowedDirectory(workspaceDir);
+        return okReply(id, {
+          ok: true,
+          allowed_directories: settingsStore.getAllowedDirectories(),
+        });
+      }
+
       case "workspace.branches":
       case "workspace.checkout": {
         const workspaceDir =
           typeof params.workspace_dir === "string" ? params.workspace_dir.trim() : "";
         if (!workspaceDir) return errReply(id, -32602, "Invalid workspace_dir");
-        let entry = workspaceBranches.get(workspaceDir);
-        if (!entry) {
-          entry = { current: "main", branches: ["main", "develop"] };
-          workspaceBranches.set(workspaceDir, entry);
-        }
+        const entry = workspaceBranches.get(workspaceDir);
         if (method === "workspace.checkout") {
           const branch = typeof params.branch === "string" ? params.branch.trim() : "";
           if (!branch) return errReply(id, -32602, "Invalid params for workspace.checkout");
-          if (!entry.branches.includes(branch)) entry.branches.push(branch);
-          entry.current = branch;
-          return okReply(id, { workspace_dir: workspaceDir, current_branch: entry.current });
+          const target = entry ?? { current: branch, branches: [branch] };
+          if (!entry) workspaceBranches.set(workspaceDir, target);
+          if (!target.branches.includes(branch)) target.branches.push(branch);
+          target.current = branch;
+          return okReply(id, { workspace_dir: workspaceDir, current_branch: target.current });
+        }
+        if (!entry) {
+          return okReply(id, {
+            workspace_dir: workspaceDir,
+            is_git_repo: false,
+            current_branch: null,
+            branches: [],
+          });
         }
         return okReply(id, {
           workspace_dir: workspaceDir,
+          is_git_repo: true,
           current_branch: entry.current,
           branches: [...entry.branches],
         });
@@ -721,14 +741,20 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "session.create": {
         const typed = params as SessionCreateParams;
         const mode: SessionMode = typed.mode === "research" ? "research" : "work";
+        const effectiveHost = typed.host ?? host;
+        const workspaceDir =
+          mode === "research" ? null : (typed.workspace_dir?.trim() || null);
+        if (effectiveHost === "vscode" && mode === "work" && workspaceDir) {
+          settingsStore.addOwnerAllowedDirectory(workspaceDir);
+        }
         const now = new Date().toISOString();
         const session: SessionSummary = {
           id: nextId(mode === "research" ? "res" : "wrk"),
           mode,
           connector_id: null,
           title: typed.title?.trim() || (mode === "research" ? "New Research" : "New Conversation"),
-          host,
-          workspace_dir: mode === "research" ? null : (typed.workspace_dir ?? null),
+          host: effectiveHost,
+          workspace_dir: workspaceDir,
           created_at: now,
           updated_at: now,
           message_count: 0,

@@ -161,9 +161,30 @@ impl SessionStore {
             SessionMode::Research => None,
             SessionMode::Work => req
                 .workspace_dir
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty()),
+                .map(|s| crate::policy::strip_verbatim_str(s.trim()))
+                .filter(|s| !s.is_empty())
+                .map(|raw| {
+                    // Canonicalize real local directories (excluding `~` shorthand) so Windows
+                    // drive-letter casing from VS Code (`d:\repo`) matches Desktop (`D:\repo`).
+                    if !raw.starts_with('~')
+                        && let Ok(expanded) = self.paths().expand_tilde(&raw)
+                        && expanded.exists()
+                        && let Ok(canon) = crate::policy::canonicalize_with_ancestor(&expanded)
+                    {
+                        return canon.to_string_lossy().into_owned();
+                    }
+                    raw
+                }),
         };
+
+        // In VS Code, any newly started project session automatically adds its workspace folder
+        // to `permissions.json -> allowed_directories` before capturing `initial_snapshot`.
+        if req.host == Some(HostKind::VsCode)
+            && req.mode == SessionMode::Work
+            && let Some(ws) = workspace_dir.as_deref()
+        {
+            self.config.add_allowed_directory(ws).await?;
+        }
 
         let title = req
             .title
@@ -632,5 +653,66 @@ mod tests {
         env.store.delete_session(&forked.id).await.unwrap();
         let remaining = env.store.list_sessions(None, None).await.unwrap();
         assert_eq!(remaining.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn vscode_project_session_auto_adds_workspace_to_allowed_directories() {
+        let env = TempSessionEnv::new("vscode-allow");
+        let vs_proj = env.dir.join("vscode-repo");
+        let desktop_proj = env.dir.join("desktop-repo");
+        fs::create_dir_all(&vs_proj).unwrap();
+        fs::create_dir_all(&desktop_proj).unwrap();
+
+        let vs_summary = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Work,
+                host: Some(HostKind::VsCode),
+                workspace_dir: Some(vs_proj.to_string_lossy().into_owned()),
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+
+        let canon_vs = crate::policy::canonicalize_with_ancestor(&vs_proj).unwrap();
+        let perms = env.store.config().load_permissions().await.unwrap();
+        assert!(
+            perms
+                .allowed_directories
+                .iter()
+                .any(|d| d == &canon_vs.to_string_lossy()),
+            "VS Code project directory should be auto-added to permissions.allowed_directories"
+        );
+        let vs_bundle = env.store.load_bundle(&vs_summary.id).await.unwrap();
+        assert!(
+            vs_bundle
+                .initial_snapshot
+                .unwrap()
+                .allowed_directories
+                .iter()
+                .any(|d| d == &canon_vs.to_string_lossy())
+        );
+
+        // Desktop project sessions must NOT auto-mutate `allowed_directories`.
+        let _desktop_summary = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Work,
+                host: Some(HostKind::Desktop),
+                workspace_dir: Some(desktop_proj.to_string_lossy().into_owned()),
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+        let canon_desktop = crate::policy::canonicalize_with_ancestor(&desktop_proj).unwrap();
+        let perms_after = env.store.config().load_permissions().await.unwrap();
+        assert!(
+            !perms_after
+                .allowed_directories
+                .iter()
+                .any(|d| d == &canon_desktop.to_string_lossy())
+        );
     }
 }

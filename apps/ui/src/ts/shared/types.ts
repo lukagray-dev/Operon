@@ -371,7 +371,8 @@ export interface ProviderModelMetadataResult {
 /** Result returned by `workspace.branches`. */
 export interface WorkspaceBranchesResult {
   workspace_dir: string;
-  current_branch: string;
+  is_git_repo?: boolean;
+  current_branch: string | null;
   branches: string[];
 }
 

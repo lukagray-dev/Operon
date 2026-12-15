@@ -52,6 +52,7 @@ import {
   computeTextareaAutoHeight,
   detectInputTrigger,
   formatFileSize,
+  isConnectorSession,
 } from "./state.js";
 import type {
   InputAttachmentDraft,
@@ -74,7 +75,7 @@ const localState: InputLocalState = {
   // provides a real token limit.
   contextWindowLimit: 0,
   compactionThresholdRatio: 0.95,
-  availableBranches: ["main"],
+  availableBranches: [],
   providers: [],
 };
 
@@ -83,6 +84,8 @@ let lastLoadedBranchWorkspace: string | null = null;
 let attachmentSeq = 1;
 let currentModel: InputDisplayModel | null = null;
 let voiceErrorTooltip: string | null = null;
+let providerCatalogPromise: Promise<void> | null = null;
+let isSubmittingPrompt = false;
 
 function getDisplayModel(): InputDisplayModel {
   currentModel = buildInputDisplayModel(
@@ -181,7 +184,9 @@ function renderInputPanel(): void {
   const shell = document.getElementById("input-shell");
   const contextBar = document.getElementById("input-context-bar");
   const projectLabel = document.getElementById("input-project-label");
+  const branchBtn = document.getElementById("btn-input-branch") as HTMLButtonElement | null;
   const branchLabel = document.getElementById("input-branch-label");
+  const branchChevron = branchBtn?.querySelector<HTMLElement>(".input-context-chip-chevron");
   if (shell && contextBar) {
     shell.classList.toggle("has-context-bar", model.showProjectBranchBar);
     contextBar.hidden = !model.showProjectBranchBar;
@@ -190,6 +195,22 @@ function renderInputPanel(): void {
     }
     if (branchLabel) {
       branchLabel.textContent = model.branchName;
+    }
+    if (branchBtn) {
+      branchBtn.disabled = !model.hasGitRepo;
+      branchBtn.classList.toggle("is-no-repo", !model.hasGitRepo);
+      branchBtn.setAttribute(
+        "data-tooltip",
+        model.hasGitRepo ? "Switch Git branch" : "Not a Git repository",
+      );
+      if (!model.hasGitRepo) {
+        branchBtn.removeAttribute("title");
+      } else {
+        branchBtn.setAttribute("title", "Switch Git branch");
+      }
+    }
+    if (branchChevron) {
+      branchChevron.hidden = !model.hasGitRepo;
     }
   }
 
@@ -325,52 +346,84 @@ async function syncSessionContext(sessionId: string | null): Promise<void> {
 async function syncWorkspaceBranches(workspaceDir: string | null): Promise<void> {
   if (!workspaceDir || appState.getActiveMode() !== "work") {
     lastLoadedBranchWorkspace = null;
-    localState.availableBranches = ["main"];
+    localState.availableBranches = [];
+    appState.setActiveBranchName(null);
     return;
   }
   if (lastLoadedBranchWorkspace === workspaceDir) {
     return;
   }
   lastLoadedBranchWorkspace = workspaceDir;
+  localState.availableBranches = [];
+  appState.setActiveBranchName(null);
 
   try {
     const res = await listWorkspaceBranchesIpc(workspaceDir);
     if (getDisplayModel().resolvedWorkspaceDir !== workspaceDir) {
       return;
     }
-    localState.availableBranches = res.branches;
-    appState.setActiveBranchName(res.current_branch);
+    const isGitRepo = res.is_git_repo ?? (res.branches.length > 0 || Boolean(res.current_branch));
+    if (!isGitRepo || !res.current_branch) {
+      localState.availableBranches = [];
+      appState.setActiveBranchName(null);
+    } else {
+      localState.availableBranches = res.branches;
+      appState.setActiveBranchName(res.current_branch);
+    }
+    renderInputPanel();
   } catch (err) {
     console.warn("[InputPanel] Failed to load workspace branches:", err);
   }
 }
 
-async function loadProviderCatalog(): Promise<void> {
-  try {
-    const result = await listProvidersIpc();
-    localState.providers = result.providers;
+function loadProviderCatalog(): Promise<void> {
+  const run = async (): Promise<void> => {
+    try {
+      const result = await listProvidersIpc();
+      localState.providers = result.providers;
 
-    const applyModeDefault = (mode: SessionMode, providerId: string, modelId: string): void => {
-      const current = appState.getSelectedModel(mode);
-      const defaultProvider = result.providers.find((p) => p.id === providerId && p.configured);
-      const defaultEntry = defaultProvider?.models.find((m) => m.id === modelId);
-      if (defaultEntry) {
-        appState.setSelectedModel(mode, {
-          provider: providerId,
-          model: defaultEntry.id,
-          modelLabel: defaultEntry.label,
-          reasoning: current.reasoning,
-          contextWindowLimit: defaultEntry.context_window,
-        });
-        return;
-      }
+      const applyModeDefault = (mode: SessionMode, providerId: string, modelId: string): void => {
+        const current = appState.getSelectedModel(mode);
+        const defaultProvider = result.providers.find((p) => p.id === providerId && p.configured);
+        const defaultEntry =
+          defaultProvider?.models.find((m) => m.id === modelId) ?? defaultProvider?.models[0];
+        if (defaultEntry && defaultProvider) {
+          appState.setSelectedModel(mode, {
+            provider: defaultProvider.id,
+            model: defaultEntry.id,
+            modelLabel: defaultEntry.label,
+            reasoning: current.reasoning,
+            contextWindowLimit: defaultEntry.context_window,
+          });
+          return;
+        }
 
-      // Preserve an existing selection only if its provider is still configured with that model.
-      const existingProvider = result.providers.find(
-        (p) => p.id === current.provider && p.configured,
-      );
-      const existingEntry = existingProvider?.models.find((m) => m.id === current.model);
-      if (!existingEntry) {
+        // Preserve an existing selection only if its provider is still configured with that model.
+        const existingProvider = result.providers.find(
+          (p) => p.id === current.provider && p.configured,
+        );
+        const existingEntry = existingProvider?.models.find((m) => m.id === current.model);
+        if (existingEntry) {
+          return;
+        }
+
+        // Fall back to the first configured provider's first model so direct prompt sending works
+        // out-of-the-box even if mode defaults point to an unconfigured provider.
+        const fallbackProvider = result.providers.find(
+          (p) => p.configured && p.models.length > 0,
+        );
+        const fallbackModel = fallbackProvider?.models[0];
+        if (fallbackProvider && fallbackModel) {
+          appState.setSelectedModel(mode, {
+            provider: fallbackProvider.id,
+            model: fallbackModel.id,
+            modelLabel: fallbackModel.label,
+            reasoning: current.reasoning,
+            contextWindowLimit: fallbackModel.context_window,
+          });
+          return;
+        }
+
         appState.setSelectedModel(mode, {
           provider: "",
           model: "",
@@ -378,15 +431,23 @@ async function loadProviderCatalog(): Promise<void> {
           reasoning: current.reasoning,
           contextWindowLimit: 0,
         });
-      }
-    };
+      };
 
-    applyModeDefault("research", result.defaults.research_provider, result.defaults.research_model);
-    applyModeDefault("work", result.defaults.work_provider, result.defaults.work_model);
-    renderInputPanel();
-  } catch (err) {
-    console.warn("[InputPanel] Failed to load provider catalog:", err);
-  }
+      applyModeDefault("research", result.defaults.research_provider, result.defaults.research_model);
+      applyModeDefault("work", result.defaults.work_provider, result.defaults.work_model);
+      renderInputPanel();
+    } catch (err) {
+      console.warn("[InputPanel] Failed to load provider catalog:", err);
+    }
+  };
+
+  const task = run().finally(() => {
+    if (providerCatalogPromise === task) {
+      providerCatalogPromise = null;
+    }
+  });
+  providerCatalogPromise = task;
+  return task;
 }
 
 function readFileAsBase64(file: File): Promise<string | undefined> {
@@ -425,7 +486,11 @@ async function addFilesToDraft(files: FileList | File[]): Promise<void> {
 }
 
 async function submitPrompt(): Promise<void> {
-  const model = getDisplayModel();
+  if (isSubmittingPrompt) {
+    return;
+  }
+
+  let model = getDisplayModel();
   if (model.isStreaming && appState.getActiveSessionId()) {
     try {
       await cancelSessionTurnIpc(appState.getActiveSessionId()!);
@@ -448,64 +513,91 @@ async function submitPrompt(): Promise<void> {
     return;
   }
 
-  if (!model.hasSelectedModel) {
-    // Guide the user to pick a configured model rather than sending an empty provider/model ID.
-    const modelBtn = document.getElementById("btn-input-model");
-    if (modelBtn && localState.providers.some((p) => p.configured && p.models.length > 0)) {
-      toggleInputPopover(
-        "model",
-        modelBtn,
-        model,
-        localState.availableBranches,
-        localState.providers,
-        getPopoverCallbacks(),
-      );
-    }
-    return;
-  }
-
-  if (model.activeSession?.connector_id !== null && model.activeSession !== undefined) {
-    return;
-  }
-
-  dismissInputPopovers();
-
-  let sessionId = appState.getActiveSessionId();
-  if (!sessionId) {
-    const mode = appState.getActiveMode();
-    const workspace = mode === "research" ? null : appState.getActiveWorkspaceDir();
-    const created = await createSessionIpc(mode, workspace);
-    sessionId = created.id;
-    lastLoadedContextSessionId = sessionId;
-    appState.selectSession(created.id, created.workspace_dir);
-  }
-
-  voiceController.stop();
-  localState.draftText = "";
-  localState.attachments = [];
-  localState.draftHasUserMessage = true;
-  localState.isVoiceListening = false;
-  renderAttachments();
-
-  notifyUserPromptSubmitted(sessionId, text, attachments);
-  appState.setActiveStreamingSessionId(sessionId);
-  renderInputPanel();
-
+  isSubmittingPrompt = true;
   try {
-    await sendSessionMessageIpc({
-      session_id: sessionId,
-      text,
-      attachments: attachments.length > 0 ? attachments : undefined,
-      provider: model.providerId,
-      model: model.modelId,
-      reasoning_effort: model.reasoningEffort,
-      auto_approve: model.autoApproveEnabled,
-    });
-    await refreshSidebarContent();
-  } catch (err) {
-    console.warn("[InputPanel] Send message failed:", err);
-    appState.setActiveStreamingSessionId(null);
+    // If the user submits immediately on startup before `provider.list` finishes, wait for it
+    // instead of bouncing with "Select a model before sending".
+    if (!model.hasSelectedModel && providerCatalogPromise) {
+      await providerCatalogPromise;
+      model = getDisplayModel();
+    }
+
+    if (!model.hasSelectedModel) {
+      // Guide the user to pick a configured model rather than sending an empty provider/model ID.
+      const modelBtn = document.getElementById("btn-input-model");
+      if (modelBtn && localState.providers.some((p) => p.configured && p.models.length > 0)) {
+        toggleInputPopover(
+          "model",
+          modelBtn,
+          model,
+          localState.availableBranches,
+          localState.providers,
+          getPopoverCallbacks(),
+        );
+      }
+      return;
+    }
+
+    // Only read-only MCP connector sessions block user composer input; `null` (direct startup
+    // prompt before any session exists) must proceed to lazy session creation below.
+    if (isConnectorSession(model.activeSession)) {
+      return;
+    }
+
+    dismissInputPopovers();
+
+    let sessionId = appState.getActiveSessionId();
+    if (!sessionId) {
+      const mode = appState.getActiveMode();
+      const workspace = mode === "research" ? null : appState.getActiveWorkspaceDir();
+      const created = await createSessionIpc(mode, workspace);
+      sessionId = created.id;
+      lastLoadedContextSessionId = sessionId;
+
+      voiceController.stop();
+      localState.draftText = "";
+      localState.attachments = [];
+      localState.draftHasUserMessage = true;
+      localState.isVoiceListening = false;
+      renderAttachments();
+
+      // Seed the optimistic turn and streaming flag BEFORE `selectSession` fires `appState`
+      // subscribers so `messages.ts` does not race an empty `session.get` over the live turn.
+      notifyUserPromptSubmitted(sessionId, text, attachments);
+      appState.setActiveStreamingSessionId(sessionId);
+      appState.selectSession(created.id, created.workspace_dir);
+    } else {
+      voiceController.stop();
+      localState.draftText = "";
+      localState.attachments = [];
+      localState.draftHasUserMessage = true;
+      localState.isVoiceListening = false;
+      renderAttachments();
+
+      notifyUserPromptSubmitted(sessionId, text, attachments);
+      appState.setActiveStreamingSessionId(sessionId);
+    }
+
     renderInputPanel();
+
+    try {
+      await sendSessionMessageIpc({
+        session_id: sessionId,
+        text,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        provider: model.providerId,
+        model: model.modelId,
+        reasoning_effort: model.reasoningEffort,
+        auto_approve: model.autoApproveEnabled,
+      });
+      await refreshSidebarContent();
+    } catch (err) {
+      console.warn("[InputPanel] Send message failed:", err);
+      appState.setActiveStreamingSessionId(null);
+      renderInputPanel();
+    }
+  } finally {
+    isSubmittingPrompt = false;
   }
 }
 
@@ -774,6 +866,9 @@ function setupInputControls(host: HostKind): void {
   branchBtn?.addEventListener("click", (event) => {
     event.stopPropagation();
     const model = getDisplayModel();
+    if (!model.hasGitRepo || localState.availableBranches.length === 0) {
+      return;
+    }
     toggleInputPopover(
       "branch",
       branchBtn,
@@ -945,4 +1040,11 @@ export function initInputPanel(host: HostKind): void {
   window.addEventListener("keydown", (event: KeyboardEvent) => {
     handleInputPopoverKeydown(event);
   });
+
+  // Focus the prompt composer on launch for Desktop, VS Code, and Chrome so users can type
+  // and submit prompts immediately without clicking New Conversation first.
+  if (host !== "mobile" && !appState.getSettingsOpen()) {
+    const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+    textarea?.focus();
+  }
 }

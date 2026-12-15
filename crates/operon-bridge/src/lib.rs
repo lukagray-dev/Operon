@@ -1560,4 +1560,82 @@ mod tests {
             "expected storage.changed notification frame on sink"
         );
     }
+
+    #[tokio::test]
+    async fn router_allows_workspace_directory_and_auto_allows_vscode_sessions() {
+        let tmp = TempRoot::new("ws-allow");
+        let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).expect("router");
+        let proj_a = tmp.0.join("proj-a");
+        let proj_b = tmp.0.join("proj-b");
+        std::fs::create_dir_all(&proj_a).unwrap();
+        std::fs::create_dir_all(&proj_b).unwrap();
+
+        let allow_resp: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "workspace.allow_directory",
+                        "params": { "workspace_dir": proj_a.to_string_lossy() }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(allow_resp["result"]["ok"], true);
+        let canon_a = operon_rs::policy::canonicalize_with_ancestor(&proj_a)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            allow_resp["result"]["allowed_directories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v.as_str() == Some(canon_a.as_str()))
+        );
+
+        let vs_create: Value = serde_json::from_str(
+            &router
+                .handle_json_str(
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "session.create",
+                        "params": {
+                            "mode": "work",
+                            "host": "vscode",
+                            "workspace_dir": proj_b.to_string_lossy()
+                        }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(vs_create["result"]["session"]["id"].as_str().is_some());
+
+        let settings: Value = serde_json::from_str(
+            &router
+                .handle_json_str(r#"{"jsonrpc":"2.0","id":3,"method":"settings.get","params":{}}"#)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let canon_b = operon_rs::policy::canonicalize_with_ancestor(&proj_b)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            settings["result"]["permissions"]["allowed_directories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v.as_str() == Some(canon_b.as_str()))
+        );
+    }
 }

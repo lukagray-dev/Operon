@@ -97,6 +97,14 @@ export function computeTextareaAutoHeight(
 }
 
 /**
+ * Returns `true` only when `activeSession` is a read-only external MCP connector session.
+ * Draft launches (`activeSession === null`) must return `false` so users can send prompts directly.
+ */
+export function isConnectorSession(activeSession: SessionSummary | null): boolean {
+  return activeSession !== null && activeSession.connector_id !== null;
+}
+
+/**
  * Determines whether the Project + Git Branch header strip should wrap the input pill.
  *
  * Rules:
@@ -229,6 +237,9 @@ export function buildInputDisplayModel(
   const hasDraftContent = local.draftText.trim().length > 0 || local.attachments.length > 0;
   const showReasoningLabel = hasSelectedModel && selectedModel.reasoning !== "off";
 
+  const activeBranch = snapshot.activeBranchName?.trim() || "";
+  const hasGitRepo = activeBranch.length > 0 || local.availableBranches.length > 0;
+
   return {
     hostKind: snapshot.hostKind,
     activeMode: snapshot.activeMode,
@@ -236,7 +247,8 @@ export function buildInputDisplayModel(
     resolvedWorkspaceDir,
     showProjectBranchBar,
     projectName: resolvedWorkspaceDir ? extractWorkspaceFolderName(resolvedWorkspaceDir) : "",
-    branchName: snapshot.activeBranchName?.trim() || "main",
+    hasGitRepo,
+    branchName: hasGitRepo ? activeBranch || local.availableBranches[0] || "" : "No repo",
     placeholderText: remoteBlocked
       ? "Connect to a Desktop or VS Code host above..."
       : snapshot.activeMode === "research"

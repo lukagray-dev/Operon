@@ -18,9 +18,11 @@ use crate::error::{OperonError, Result};
 pub struct WorkspaceBranchesResult {
     /// Canonical or normalized workspace directory queried.
     pub workspace_dir: String,
-    /// Currently checked-out Git branch (or `"HEAD"` when detached / fallback `"main"`).
-    pub current_branch: String,
-    /// Local branches sorted with `current_branch` preserved.
+    /// Whether `workspace_dir` is inside a Git repository work tree.
+    pub is_git_repo: bool,
+    /// Currently checked-out Git branch (`None` when not a Git repository; `"HEAD"` when detached).
+    pub current_branch: Option<String>,
+    /// Local branches sorted with `current_branch` preserved (empty when not a Git repository).
     pub branches: Vec<String>,
 }
 
@@ -35,8 +37,9 @@ pub struct WorkspaceCheckoutResult {
 
 /// Lists local Git branches for `workspace_dir`.
 ///
-/// If `workspace_dir` is not a Git repository (or `git` is unavailable), returns a safe
-/// single-item fallback `["main"]` so non-Git project folders still render cleanly in the UI.
+/// If `workspace_dir` is not a Git repository (or `git` is unavailable), returns
+/// `is_git_repo: false`, `current_branch: None`, and `branches: []` so the UI displays
+/// `"No repo"` instead of fabricating a `"main"` branch.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub async fn list_branches(paths: &OperonPaths, workspace_dir: &str) -> Result<WorkspaceBranchesResult> {
     let trimmed = workspace_dir.trim();
@@ -54,6 +57,29 @@ pub async fn list_branches(paths: &OperonPaths, workspace_dir: &str) -> Result<W
         )));
     }
 
+    let work_tree_out = tokio::process::Command::new("git")
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .current_dir(&resolved)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .await;
+
+    let is_inside_repo = match work_tree_out {
+        Ok(out) if out.status.success() => {
+            String::from_utf8_lossy(&out.stdout).trim().eq_ignore_ascii_case("true")
+        }
+        _ => false,
+    };
+
+    if !is_inside_repo {
+        return Ok(WorkspaceBranchesResult {
+            workspace_dir: trimmed.to_string(),
+            is_git_repo: false,
+            current_branch: None,
+            branches: Vec::new(),
+        });
+    }
+
     let head_out = tokio::process::Command::new("git")
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
         .current_dir(&resolved)
@@ -61,28 +87,25 @@ pub async fn list_branches(paths: &OperonPaths, workspace_dir: &str) -> Result<W
         .output()
         .await;
 
-    let Ok(head_res) = head_out else {
-        return Ok(WorkspaceBranchesResult {
-            workspace_dir: trimmed.to_string(),
-            current_branch: "main".to_string(),
-            branches: vec!["main".to_string()],
-        });
+    let mut current_raw = match head_out {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        _ => String::new(),
     };
 
-    if !head_res.status.success() {
-        return Ok(WorkspaceBranchesResult {
-            workspace_dir: trimmed.to_string(),
-            current_branch: "main".to_string(),
-            branches: vec!["main".to_string()],
-        });
+    // Unborn HEAD (fresh `git init` with 0 commits) fails `rev-parse HEAD` but has a symbolic ref.
+    if current_raw.is_empty()
+        && let Ok(sym_out) = tokio::process::Command::new("git")
+            .args(["symbolic-ref", "--short", "HEAD"])
+            .current_dir(&resolved)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .await
+        && sym_out.status.success()
+    {
+        current_raw = String::from_utf8_lossy(&sym_out.stdout).trim().to_string();
     }
 
-    let current_raw = String::from_utf8_lossy(&head_res.stdout).trim().to_string();
-    let current_branch = if current_raw.is_empty() {
-        "main".to_string()
-    } else {
-        current_raw
-    };
+    let current_branch = (!current_raw.is_empty()).then_some(current_raw);
 
     let refs_out = tokio::process::Command::new("git")
         .args(["for-each-ref", "--format=%(refname:short)", "refs/heads/"])
@@ -101,16 +124,16 @@ pub async fn list_branches(paths: &OperonPaths, workspace_dir: &str) -> Result<W
         _ => Vec::new(),
     };
 
-    if branches.is_empty() || !branches.iter().any(|b| b == &current_branch) {
-        if !current_branch.is_empty() && current_branch != "HEAD" {
-            branches.insert(0, current_branch.clone());
-        } else if branches.is_empty() {
-            branches.push("main".to_string());
-        }
+    if let Some(ref cur) = current_branch
+        && cur != "HEAD"
+        && (branches.is_empty() || !branches.iter().any(|b| b == cur))
+    {
+        branches.insert(0, cur.clone());
     }
 
     Ok(WorkspaceBranchesResult {
         workspace_dir: trimmed.to_string(),
+        is_git_repo: true,
         current_branch,
         branches,
     })
@@ -188,4 +211,58 @@ pub async fn checkout_branch(
     Err(OperonError::PermissionDenied(
         "local Git workspace operations are unavailable on mobile".to_string(),
     ))
+}
+
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use uuid::Uuid;
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("operon-ws-{label}-{}", Uuid::new_v4()));
+            fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn list_branches_reports_no_repo_for_plain_folder_and_detects_git_repo() {
+        let dir = TempDir::new("git");
+        let plain = dir.0.join("plain-folder");
+        fs::create_dir_all(&plain).unwrap();
+        let paths = OperonPaths::from_root(&dir.0);
+
+        let non_repo = list_branches(&paths, &plain.to_string_lossy())
+            .await
+            .expect("plain folder should succeed");
+        assert!(!non_repo.is_git_repo);
+        assert_eq!(non_repo.current_branch, None);
+        assert!(non_repo.branches.is_empty());
+
+        let repo = dir.0.join("git-repo");
+        fs::create_dir_all(&repo).unwrap();
+        let init_status = std::process::Command::new("git")
+            .args(["init", "-b", "main"])
+            .current_dir(&repo)
+            .output();
+        if let Ok(out) = init_status
+            && out.status.success()
+        {
+            let repo_res = list_branches(&paths, &repo.to_string_lossy())
+                .await
+                .expect("git repo should succeed");
+            assert!(repo_res.is_git_repo);
+            assert_eq!(repo_res.current_branch.as_deref(), Some("main"));
+            assert_eq!(repo_res.branches, vec!["main".to_string()]);
+        }
+    }
 }

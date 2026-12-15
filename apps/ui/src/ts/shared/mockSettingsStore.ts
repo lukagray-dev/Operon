@@ -549,6 +549,10 @@ export class MockSettingsStore {
     }
   }
 
+  public getAllowedDirectories(): string[] {
+    return [...this.permissionsConfig.allowed_directories];
+  }
+
   public getBundle(): SettingsBundle {
     const profileSnapshot = structuredClone(this.profileConfig);
     profileSnapshot.google_account = this.ctx.getSignedInAccount();

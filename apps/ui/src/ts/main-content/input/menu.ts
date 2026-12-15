@@ -326,6 +326,15 @@ function buildBranchPopover(
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Select Git branch");
 
+  if (!model.hasGitRepo || branches.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "input-popover-empty";
+    empty.textContent = "No Git repository found in this folder.";
+    menu.appendChild(empty);
+    menu.addEventListener("click", (event) => event.stopPropagation());
+    return menu;
+  }
+
   const allBranches = branches.includes(model.branchName)
     ? branches
     : [model.branchName, ...branches];

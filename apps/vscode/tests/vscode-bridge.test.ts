@@ -30,16 +30,27 @@ test("renderWebviewHtml rewrites relative assets and injects strict CSP", () => 
   assert.match(rendered, /src="https:\/\/webview\.vscode-cdn\.net\/ui\/js\/app\.js"/);
 });
 
-test("renderWebviewHtml injects vscode host and standalone settings view attributes", () => {
+test("renderWebviewHtml injects vscode host, escaped workspaceDir, and standalone settings view attributes", () => {
   const sampleHtml = '<html lang="en" data-host="desktop"><head></head><body></body></html>';
   const rendered = renderWebviewHtml(
     sampleHtml,
     "https://webview.vscode-cdn.net",
     (rel) => `https://webview.vscode-cdn.net/ui/${rel}`,
-    { view: "settings", initialTab: "models" },
+    { view: "settings", initialTab: "models", workspaceDir: 'D:\\Projects\\my-"app"' },
   );
 
-  assert.match(rendered, /data-host="vscode" data-view="settings" data-settings-tab="models" data-asset-base="https:\/\/webview\.vscode-cdn\.net\/ui\/assets"/);
+  assert.match(
+    rendered,
+    /data-host="vscode" data-view="settings" data-settings-tab="models" data-workspace-dir="D:\\Projects\\my-&quot;app&quot;" data-asset-base="https:\/\/webview\.vscode-cdn\.net\/ui\/assets"/,
+  );
+
+  const noWorkspace = renderWebviewHtml(
+    sampleHtml,
+    "https://webview.vscode-cdn.net",
+    (rel) => `https://webview.vscode-cdn.net/ui/${rel}`,
+    { workspaceDir: null },
+  );
+  assert.equal(noWorkspace.includes("data-workspace-dir="), false);
 });
 
 test("DaemonClient completes live JSON-RPC 2.0 roundtrip against operon binary", async (t) => {

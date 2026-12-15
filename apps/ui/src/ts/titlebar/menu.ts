@@ -148,6 +148,8 @@ function setupFileMenuActions(): void {
     // Top-level File -> New Conversation always creates a non-project chat (`workspaceDir: null`).
     const session = await createNewSessionIpc(appState.getActiveMode(), null);
     appState.selectSession(session.id, session.workspace_dir);
+    await refreshSidebarContent();
+    (document.getElementById("prompt-textarea") as HTMLTextAreaElement | null)?.focus();
   });
 
   bindMenuAction("menu-item-open-project", async () => {

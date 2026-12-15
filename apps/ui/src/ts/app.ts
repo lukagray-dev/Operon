@@ -19,6 +19,7 @@ import {
   applyHostAttribute,
   applyViewAttribute,
   detectHost,
+  detectHostWorkspaceDir,
   detectInitialSettingsTab,
   detectViewKind,
   readBrowserEnvironment,
@@ -33,11 +34,21 @@ function bootstrap(): void {
   const host = detectHost(env);
   const viewKind = detectViewKind(env);
   const initialSettingsTab = detectInitialSettingsTab(env);
+  const hostWorkspaceDir = detectHostWorkspaceDir(env);
 
   applyHostAttribute(host);
   applyViewAttribute(viewKind);
-  appState.initHostDefaults(host, viewKind, initialSettingsTab);
+  appState.initHostDefaults(host, viewKind, initialSettingsTab, hostWorkspaceDir);
   initRpc(host);
+
+  if (host === "vscode" && typeof window !== "undefined") {
+    window.addEventListener("message", (event: MessageEvent) => {
+      const payload = event.data as { type?: string; workspaceDir?: string | null } | null;
+      if (payload?.type === "operon.host.workspace_context") {
+        appState.setHostWorkspaceDir(payload.workspaceDir ?? null);
+      }
+    });
+  }
 
   if (viewKind === "settings") {
     document.title = "Operon Settings";

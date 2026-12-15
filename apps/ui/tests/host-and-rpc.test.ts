@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detectHost, resolveAssetUrl } from "../src/ts/shared/host.js";
+import { detectHost, detectHostWorkspaceDir, resolveAssetUrl } from "../src/ts/shared/host.js";
 import { resolveMobileBackAction } from "../src/ts/shared/mobileNav.js";
 import { getRpc, initRpc, RpcClient, type RawRpcTransport } from "../src/ts/shared/rpc.js";
 import { appState } from "../src/ts/shared/state.js";
@@ -156,5 +156,33 @@ test("resolveMobileBackAction prioritizes dialogs, popovers, settings, panels, a
     "exit",
   );
 
+  appState.resetForTests();
+});
+
+test("detectHostWorkspaceDir and initHostDefaults bind VS Code open folder only on vscode host", () => {
+  assert.equal(detectHostWorkspaceDir({ dataWorkspaceDir: "D:\\Operon" }), "D:\\Operon");
+  assert.equal(detectHostWorkspaceDir({ search: "?host=vscode&workspace_dir=D%3A%5CRepo" }), "D:\\Repo");
+  assert.equal(detectHostWorkspaceDir({ dataWorkspaceDir: "   " }), null);
+
+  appState.resetForTests();
+  appState.initHostDefaults("vscode", "workspace", null, "D:\\Operon");
+  assert.equal(appState.getHostWorkspaceDir(), "D:\\Operon");
+  assert.equal(appState.getActiveWorkspaceDir(), "D:\\Operon");
+
+  // Switching folder updates activeWorkspaceDir while no session is open yet.
+  appState.setHostWorkspaceDir("D:\\SecondRepo");
+  assert.equal(appState.getActiveWorkspaceDir(), "D:\\SecondRepo");
+
+  // Once a standalone session is active, host folder change preserves the open session's workspace.
+  appState.selectSession("wrk_standalone", null);
+  appState.setHostWorkspaceDir("D:\\ThirdRepo");
+  assert.equal(appState.getHostWorkspaceDir(), "D:\\ThirdRepo");
+  assert.equal(appState.getActiveWorkspaceDir(), null);
+
+  // Desktop ignores hostWorkspaceDir so top-level drafts remain non-project.
+  appState.resetForTests();
+  appState.initHostDefaults("desktop", "workspace", null, "D:\\Operon");
+  assert.equal(appState.getHostWorkspaceDir(), null);
+  assert.equal(appState.getActiveWorkspaceDir(), null);
   appState.resetForTests();
 });

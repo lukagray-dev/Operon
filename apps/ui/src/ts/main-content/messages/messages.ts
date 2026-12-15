@@ -354,6 +354,13 @@ export async function refreshSessionMessages(sessionId: string): Promise<void> {
     if (appState.getActiveSessionId() !== sessionId) {
       return;
     }
+    // Never overwrite an active optimistic/streaming turn with a stale snapshot from disk/RPC.
+    if (
+      appState.getActiveStreamingSessionId() === sessionId &&
+      messagesState.getStreamingTurnId() !== null
+    ) {
+      return;
+    }
     messagesState.loadBundle(bundle);
     renderPendingApprovalForSession(sessionId);
   } catch (err) {

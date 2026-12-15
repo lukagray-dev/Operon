@@ -150,19 +150,47 @@ impl ConfigStore {
 
     /// Appends `dir_path` to `allowed_directories` in `config/permissions.json` if absent,
     /// preserving all existing local and foreign-OS entries verbatim (while stripping Windows `\\?\`).
+    ///
+    /// For locally existing paths (excluding `~` shorthand), canonicalizes the path so
+    /// trailing slashes or Windows drive-letter casing (`d:\repo` vs `D:\repo`) resolve to
+    /// one consistent entry without duplicates.
     pub async fn add_allowed_directory(&self, dir_path: &str) -> Result<PermissionsConfig> {
-        let trimmed = crate::policy::strip_verbatim_str(dir_path.trim());
-        let trimmed = trimmed.trim();
+        let cleaned = crate::policy::strip_verbatim_str(dir_path.trim());
+        let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return Err(OperonError::Validation(
                 "allowed directory path must not be empty".to_string(),
             ));
         }
 
-        let mut perms = self.load_permissions().await?;
-        if !perms.allowed_directories.iter().any(|d| d == trimmed) {
-            perms.allowed_directories.push(trimmed.to_string());
+        // Normalize existing local filesystem paths (except explicit `~` shorthands) so
+        // equivalent spellings like `d:\Operon\` and `D:\Operon` collapse cleanly.
+        let mut candidate = trimmed.to_string();
+        let mut canonical_candidate: Option<std::path::PathBuf> = None;
+        if !crate::config::paths::is_foreign_os_path(trimmed)
+            && let Ok(expanded) = self.paths.expand_tilde(trimmed)
+            && expanded.exists()
+            && let Ok(canon) = crate::policy::canonicalize_with_ancestor(&expanded)
+        {
+            if !trimmed.starts_with('~') {
+                candidate = canon.to_string_lossy().into_owned();
+            }
+            canonical_candidate = Some(canon);
         }
+
+        let mut perms = self.load_permissions().await?;
+        let exact_match = perms.allowed_directories.iter().any(|d| d == &candidate);
+        let canonical_match = canonical_candidate.as_ref().is_some_and(|canon| {
+            crate::policy::canonicalize_allowed_directories(&self.paths, &perms.allowed_directories)
+                .iter()
+                .any(|existing| existing == canon)
+        });
+
+        if exact_match || canonical_match {
+            return Ok(perms);
+        }
+
+        perms.allowed_directories.push(candidate);
         self.save_permissions(perms).await
     }
 
@@ -461,5 +489,36 @@ mod tests {
         assert_eq!(bundle.permissions.version, 1);
         assert_eq!(bundle.mcp.version, 1);
         assert_eq!(bundle.cron.version, 1);
+    }
+
+    #[tokio::test]
+    async fn add_allowed_directory_deduplicates_equivalent_local_paths_and_keeps_foreign_entries() {
+        let ctx = TempStore::new("allow-dedup");
+        let project_dir = ctx.dir.join("workspace-proj");
+        fs::create_dir_all(&project_dir).expect("create project dir");
+
+        let mut perms = ctx.store.load_permissions().await.expect("load perms");
+        perms.allowed_directories.push("/Users/alex/mac-proj".into());
+        ctx.store.save_permissions(perms).await.expect("save perms");
+
+        // Add once with trailing separator; subsequent equivalent call should not duplicate.
+        let with_slash = format!("{}{}", project_dir.display(), std::path::MAIN_SEPARATOR);
+        let first = ctx
+            .store
+            .add_allowed_directory(&with_slash)
+            .await
+            .expect("first add");
+        let count_after_first = first.allowed_directories.len();
+
+        let second = ctx
+            .store
+            .add_allowed_directory(&project_dir.to_string_lossy())
+            .await
+            .expect("second add");
+        assert_eq!(second.allowed_directories.len(), count_after_first);
+        assert!(second
+            .allowed_directories
+            .iter()
+            .any(|d| d == "/Users/alex/mac-proj"));
     }
 }

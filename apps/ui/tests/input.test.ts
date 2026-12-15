@@ -32,6 +32,7 @@ import {
   formatReasoningLabel,
   getMentionCategoriesForMode,
   getSlashCommandsForMode,
+  isConnectorSession,
   resolveProviderIconClass,
   shouldShowProjectBranchBar,
 } from "../src/ts/main-content/input/state.js";
@@ -148,7 +149,19 @@ test("shouldShowProjectBranchBar & buildInputDisplayModel enforce pre-first-mess
   );
   assert.equal(unconfiguredDraftModel.showProjectBranchBar, true);
   assert.equal(unconfiguredDraftModel.projectName, "Operon");
+  assert.equal(unconfiguredDraftModel.hasGitRepo, true);
   assert.equal(unconfiguredDraftModel.branchName, "feat/input-panel");
+
+  // Non-Git workspace folder shows "No repo" instead of fabricating "main".
+  appState.setActiveBranchName(null);
+  const nonRepoModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState({ availableBranches: [], draftText: "Inspect folder" }),
+  );
+  assert.equal(nonRepoModel.hasGitRepo, false);
+  assert.equal(nonRepoModel.branchName, "No repo");
+  appState.setActiveBranchName("feat/input-panel");
   assert.equal(unconfiguredDraftModel.hasSelectedModel, false);
   assert.equal(unconfiguredDraftModel.modelLabel, "Select model");
   assert.equal(unconfiguredDraftModel.providerIconClass, "");
@@ -419,8 +432,14 @@ test("Input IPC wrappers integrate with mockTransport for providers, branches, s
     assert.ok(catalog.providers.length >= 3);
     assert.equal(catalog.defaults.work_provider, "gemini");
 
-    // 2. Git branch listing & checkout
+    // 2. Git branch listing & checkout (including non-repo folder)
+    const nonRepo = await listWorkspaceBranchesIpc("D:\\PlainFolder");
+    assert.equal(nonRepo.is_git_repo, false);
+    assert.equal(nonRepo.current_branch, null);
+    assert.deepEqual(nonRepo.branches, []);
+
     const branches = await listWorkspaceBranchesIpc("D:\\Operon");
+    assert.equal(branches.is_git_repo, true);
     assert.equal(branches.current_branch, "main");
     assert.ok(branches.branches.includes("feat/input-panel"));
     const checkedOut = await checkoutWorkspaceBranchIpc("D:\\Operon", "feat/input-panel");
@@ -800,5 +819,78 @@ test("WebViewVoiceController on vscode succeeds with native voice even when WebV
     } else {
       delete g.navigator;
     }
+  }
+});
+
+test("isConnectorSession allows direct startup prompts when activeSession is null and VS Code auto-allows project folder", async () => {
+  assert.equal(isConnectorSession(null), false);
+  assert.equal(isConnectorSession(SAMPLE_SESSIONS[0]), false);
+  assert.equal(isConnectorSession(SAMPLE_SESSIONS[3]), true);
+
+  // Opening VS Code with a workspace folder immediately exposes the Project/Branch draft bar
+  // so users can send prompts directly without clicking New Conversation first.
+  appState.resetForTests();
+  appState.initHostDefaults("vscode", "workspace", null, "D:\\Operon");
+  appState.setSelectedModel("work", {
+    provider: "gemini",
+    model: "gemini-4-hydrogen",
+    modelLabel: "Gemini 4 Hydrogen",
+    reasoning: "high",
+    contextWindowLimit: 200000,
+  });
+  const vsLaunchModel = buildInputDisplayModel(
+    appState.getSnapshot(),
+    SAMPLE_SESSIONS,
+    makeLocalState({ draftText: "Explain this repository" }),
+  );
+  assert.equal(vsLaunchModel.activeSession, null);
+  assert.equal(vsLaunchModel.showProjectBranchBar, true);
+  assert.equal(vsLaunchModel.projectName, "Operon");
+  assert.equal(vsLaunchModel.canSubmit, true);
+
+  // Desktop/Chrome/Mobile launch with activeSessionId === null and canSubmit === true once model is ready.
+  for (const host of ["desktop", "chrome", "mobile"] as const) {
+    appState.resetForTests();
+    appState.initHostDefaults(host);
+    const mode = appState.getActiveMode();
+    appState.setSelectedModel(mode, {
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+      modelLabel: "Gemini 4 Hydrogen",
+      reasoning: "medium",
+      contextWindowLimit: 200000,
+    });
+    const launchModel = buildInputDisplayModel(
+      appState.getSnapshot(),
+      SAMPLE_SESSIONS,
+      makeLocalState({ draftText: "Hello Operon" }),
+    );
+    assert.equal(launchModel.activeSession, null);
+    assert.equal(launchModel.showProjectBranchBar, false);
+    assert.equal(launchModel.canSubmit, true);
+  }
+
+  // Verify `workspace.allow_directory` and `session.create` with host="vscode" auto-populate allowed_directories.
+  const client = new RpcClient(createMockTransport("vscode"));
+  resetRpcForTests(client);
+  appState.resetForTests();
+  appState.initHostDefaults("vscode", "workspace", null, "D:\\VsAutoAllow");
+  try {
+    const allowRes = await client.call<{ ok: boolean; allowed_directories: string[] }>(
+      "workspace.allow_directory",
+      { workspace_dir: "D:\\VsOnOpen" },
+    );
+    assert.equal(allowRes.ok, true);
+    assert.ok(allowRes.allowed_directories.includes("D:\\VsOnOpen"));
+
+    const created = await createSessionIpc("work", "D:\\VsAutoAllow");
+    assert.equal(created.workspace_dir, "D:\\VsAutoAllow");
+    const settings = await client.call<{ permissions: { allowed_directories: string[] } }>(
+      "settings.get",
+    );
+    assert.ok(settings.permissions.allowed_directories.includes("D:\\VsAutoAllow"));
+  } finally {
+    appState.resetForTests();
+    resetRpcForTests(null);
   }
 });

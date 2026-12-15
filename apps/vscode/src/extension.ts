@@ -115,6 +115,66 @@ async function handleShellOpenIn(target: string, rawPath: string): Promise<void>
 }
 
 let activeSettingsPanel: vscode.WebviewPanel | undefined;
+let hostRpcSeq = 1;
+
+/** Normalizes Windows drive letters (`d:\repo` -> `D:\repo`) to match Rust canonical paths. */
+function normalizeWorkspaceFsPath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (process.platform === "win32" && /^[a-z]:/.test(trimmed)) {
+    return `${trimmed[0].toUpperCase()}${trimmed.slice(1)}`;
+  }
+  return trimmed;
+}
+
+/**
+ * Resolves the currently open VS Code project folder, or `null` if no folder is open.
+ * In multi-root workspaces, prefers the active editor's folder and falls back to the first folder.
+ */
+function resolveActiveVsCodeWorkspaceDir(): string | null {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) {
+    return null;
+  }
+  if (folders.length > 1) {
+    const activeUri = vscode.window.activeTextEditor?.document.uri;
+    if (activeUri) {
+      const ownerFolder = vscode.workspace.getWorkspaceFolder(activeUri);
+      if (ownerFolder) {
+        return normalizeWorkspaceFsPath(ownerFolder.uri.fsPath);
+      }
+    }
+  }
+  return normalizeWorkspaceFsPath(folders[0].uri.fsPath);
+}
+
+/**
+ * Automatically registers all currently open VS Code workspace folders in
+ * `~/.operon/config/permissions.json -> allowed_directories` so Work tools work out-of-the-box.
+ */
+async function syncVsCodeAllowedDirectories(daemon: DaemonClient): Promise<void> {
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) {
+    return;
+  }
+  for (const folder of folders) {
+    const workspaceDir = normalizeWorkspaceFsPath(folder.uri.fsPath);
+    if (!workspaceDir) {
+      continue;
+    }
+    try {
+      await daemon.sendRaw(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: `host-allow-${hostRpcSeq++}`,
+          method: "workspace.allow_directory",
+          params: { workspace_dir: workspaceDir },
+        }),
+      );
+    } catch (err) {
+      console.warn("[Operon VS Code] Failed to auto-allow workspace directory:", err);
+    }
+  }
+}
 
 function openOrRevealSettingsPanel(
   extensionPath: string,
@@ -301,10 +361,14 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly extensionPath: string,
     private readonly daemon: DaemonClient,
+    private readonly onRegisterWorkspaceWebview: (webview: vscode.Webview) => vscode.Disposable,
   ) {}
 
   public postNewConversation(): void {
-    void this.activeView?.webview.postMessage({ type: "operon.host.new_conversation" });
+    void this.activeView?.webview.postMessage({
+      type: "operon.host.new_conversation",
+      workspaceDir: resolveActiveVsCodeWorkspaceDir(),
+    });
   }
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -315,12 +379,16 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
       localResourceRoots: [vscode.Uri.file(uiRoot)],
     };
 
-    webviewView.webview.html = buildHtmlForWebview(webviewView.webview, this.extensionPath);
+    webviewView.webview.html = buildHtmlForWebview(webviewView.webview, this.extensionPath, {
+      workspaceDir: resolveActiveVsCodeWorkspaceDir(),
+    });
     const bridgeSub = attachRpcBridge(webviewView.webview, this.daemon, this.extensionPath);
+    const wsRegSub = this.onRegisterWorkspaceWebview(webviewView.webview);
     webviewView.onDidDispose(() => {
       if (this.activeView === webviewView) {
         this.activeView = undefined;
       }
+      wsRegSub.dispose();
       bridgeSub.dispose();
     });
   }
@@ -331,7 +399,45 @@ export function activate(context: vscode.ExtensionContext): void {
   const daemon = new DaemonClient(daemonBin);
   context.subscriptions.push(daemon);
 
-  const sidebarProvider = new OperonSidebarProvider(context.extensionPath, daemon);
+  const activeWorkspaceWebviews = new Set<vscode.Webview>();
+  const registerWorkspaceWebview = (webview: vscode.Webview): vscode.Disposable => {
+    activeWorkspaceWebviews.add(webview);
+    return new vscode.Disposable(() => {
+      activeWorkspaceWebviews.delete(webview);
+    });
+  };
+  const broadcastWorkspaceContext = (): void => {
+    const workspaceDir = resolveActiveVsCodeWorkspaceDir();
+    for (const webview of activeWorkspaceWebviews) {
+      void webview.postMessage({
+        type: "operon.host.workspace_context",
+        workspaceDir,
+      });
+    }
+  };
+
+  void syncVsCodeAllowedDirectories(daemon);
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      void syncVsCodeAllowedDirectories(daemon);
+      broadcastWorkspaceContext();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      if ((vscode.workspace.workspaceFolders?.length ?? 0) > 1) {
+        broadcastWorkspaceContext();
+      }
+    }),
+  );
+
+  const sidebarProvider = new OperonSidebarProvider(
+    context.extensionPath,
+    daemon,
+    registerWorkspaceWebview,
+  );
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider("operon.sidebar", sidebarProvider, {
@@ -366,9 +472,15 @@ export function activate(context: vscode.ExtensionContext): void {
         },
       );
 
-      panel.webview.html = buildHtmlForWebview(panel.webview, context.extensionPath);
+      panel.webview.html = buildHtmlForWebview(panel.webview, context.extensionPath, {
+        workspaceDir: resolveActiveVsCodeWorkspaceDir(),
+      });
       const bridgeSub = attachRpcBridge(panel.webview, daemon, context.extensionPath);
-      panel.onDidDispose(() => bridgeSub.dispose());
+      const wsRegSub = registerWorkspaceWebview(panel.webview);
+      panel.onDidDispose(() => {
+        wsRegSub.dispose();
+        bridgeSub.dispose();
+      });
     }),
   );
 }

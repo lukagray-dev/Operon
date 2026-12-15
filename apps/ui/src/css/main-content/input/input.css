@@ -129,6 +129,22 @@
   background-color: var(--text-primary);
 }
 
+.input-context-chip.is-no-repo,
+.input-context-chip.is-no-repo:hover {
+  cursor: default;
+  background-color: transparent;
+  color: var(--text-muted);
+}
+
+.input-context-chip.is-no-repo .ui-icon,
+.input-context-chip.is-no-repo:hover .ui-icon {
+  background-color: var(--text-muted);
+}
+
+.input-context-chip.is-no-repo .input-context-chip-chevron {
+  display: none;
+}
+
 .input-context-chip-label {
   min-width: 0;
   overflow: hidden;

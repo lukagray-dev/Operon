@@ -4,7 +4,8 @@
 //! - Handles `session.list`, `session.get`, `session.create`, `session.send`,
 //!   `session.cancel`, `session.rollback`, `session.fork`, `session.feedback`,
 //!   `session.move`, `session.rename`, `session.pin`,
-//!   `session.delete`, `workspace.branches`, `workspace.checkout`, and `workspace.list_entries`.
+//!   `session.delete`, `workspace.branches`, `workspace.checkout`, `workspace.list_entries`,
+//!   and `workspace.allow_directory`.
 //! - Stores each active session's `mpsc::Sender<SessionCommand>` in `BridgeState.active_sessions`
 //!   (keyed by `session_id`, zero global statics) so multiple concurrent sessions never collide.
 //!
@@ -135,6 +136,11 @@ struct WorkspaceListEntriesParams {
     limit: Option<usize>,
 }
 
+#[derive(Debug, Deserialize)]
+struct WorkspaceAllowDirectoryParams {
+    workspace_dir: String,
+}
+
 /// Dispatches `session.*` and `workspace.*` JSON-RPC methods against `operon-rs`.
 pub async fn handle(
     state: &BridgeState,
@@ -157,6 +163,7 @@ pub async fn handle(
         "workspace.branches" => handle_workspace_branches(state, params).await,
         "workspace.checkout" => handle_workspace_checkout(state, params).await,
         "workspace.list_entries" => handle_workspace_list_entries(state, params).await,
+        "workspace.allow_directory" => handle_workspace_allow_directory(state, params).await,
         _ => Err(RpcError::new(
             ERR_METHOD_NOT_FOUND,
             format!("method not found: {method}"),
@@ -423,6 +430,33 @@ async fn handle_workspace_list_entries(
     .map_err(|e| RpcError::new(-32603, format!("workspace list task failed: {e}")))?
     .map_err(|e| RpcError::from_operon(&e))?;
     Ok(json!({ "entries": entries }))
+}
+
+/// Ensures an IDE-opened project folder is persisted in `permissions.json -> allowed_directories`.
+async fn handle_workspace_allow_directory(
+    state: &BridgeState,
+    params: Value,
+) -> Result<Value, RpcError> {
+    let req: WorkspaceAllowDirectoryParams = parse_params("workspace.allow_directory", params)?;
+    let trimmed = req.workspace_dir.trim();
+    if trimmed.is_empty() {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "workspace.allow_directory requires a non-empty workspace_dir",
+        ));
+    }
+
+    let perms = state
+        .session_store
+        .config()
+        .add_allowed_directory(trimmed)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+
+    Ok(json!({
+        "ok": true,
+        "allowed_directories": perms.allowed_directories,
+    }))
 }
 
 fn parse_params<T: for<'de> Deserialize<'de>>(method: &str, params: Value) -> Result<T, RpcError> {
