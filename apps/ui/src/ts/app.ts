@@ -65,7 +65,7 @@ function bootstrap(): void {
   initEmptyState(host);
   initMessages(host);
   initInputPanel(host);
-  initSummaryPanel(host);
+  initSummaryPanel();
   initRightSidebar(host);
   initRemoteCockpit(host);
   initSettings(host, viewKind);

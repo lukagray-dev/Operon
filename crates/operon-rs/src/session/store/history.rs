@@ -14,7 +14,7 @@ use ulid::Ulid;
 
 use crate::config::schema::{SessionMode, SessionSummary, compute_content_hash};
 use crate::context::types::{
-    ForkedFromMetadata, MessageFeedbackValue, MessageKind, MessageRole, SessionBundle,
+    ContentBlock, ForkedFromMetadata, MessageFeedbackValue, MessageKind, MessageRole, SessionBundle,
 };
 use crate::error::{OperonError, Result};
 
@@ -46,6 +46,47 @@ pub async fn rollback_session(
     let mut bundle = store.load_bundle(session_id).await?;
     let session_dir = store.session_dir_for_bundle(&bundle);
 
+    truncate_bundle(&mut bundle, message_id, inclusive)?;
+    bundle.updated_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    store.save_bundle_and_sync_index(&bundle).await?;
+    prune_rollback_sidecars(&session_dir, &bundle).await?;
+    Ok(bundle)
+}
+
+/// Validate that each retained attachment belongs to the user prompt being edited.
+pub(crate) fn retained_prompt_media(
+    bundle: &SessionBundle,
+    message_id: &str,
+    retained_ids: &[String],
+) -> Result<Vec<ContentBlock>> {
+    let prompt = bundle
+        .messages
+        .iter()
+        .find(|message| {
+            message.id == message_id
+                && message.role == MessageRole::User
+                && message.kind == MessageKind::Message
+        })
+        .ok_or_else(|| OperonError::NotFound("Prompt to edit no longer exists".into()))?;
+    let ids: std::collections::HashSet<_> = retained_ids.iter().collect();
+    let refs: Vec<_> = prompt.content.iter().filter(|block| {
+        matches!(block, ContentBlock::MediaRef { media_id, .. } if ids.contains(media_id))
+    }).cloned().collect();
+    if refs.len() != ids.len() {
+        return Err(OperonError::Validation(
+            "A retained attachment is no longer on this prompt".into(),
+        ));
+    }
+    Ok(refs)
+}
+
+/// Update history bookkeeping before the caller commits the replacement turn.
+pub(crate) fn truncate_bundle(
+    bundle: &mut SessionBundle,
+    message_id: &str,
+    inclusive: bool,
+) -> Result<()> {
+    let session_id = &bundle.id;
     let target_idx = bundle
         .messages
         .iter()
@@ -93,8 +134,16 @@ pub async fn rollback_session(
         prune_sources_for_messages(sources, &bundle.messages);
     }
 
+    Ok(())
+}
+
+/// Clean up sidecars after the new transcript is saved. Retained media remains live.
+pub(crate) async fn prune_rollback_sidecars(
+    session_dir: &std::path::Path,
+    bundle: &SessionBundle,
+) -> Result<()> {
     // Clean up orphaned `.media`, `sub_*.json`, and unreferenced `PLAN.md` / `SUMMARY.md`.
-    let dir_clone = session_dir.clone();
+    let dir_clone = session_dir.to_path_buf();
     let surviving_clone = bundle.messages.clone();
     let is_work = bundle.mode == SessionMode::Work;
     tokio::task::spawn_blocking(move || -> Result<()> {
@@ -107,11 +156,7 @@ pub async fn rollback_session(
         Ok(())
     })
     .await
-    .map_err(|e| OperonError::Session(format!("rollback cleanup task failed: {e}")))??;
-
-    bundle.updated_at = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    store.save_bundle_and_sync_index(&bundle).await?;
-    Ok(bundle)
+    .map_err(|e| OperonError::Session(format!("rollback cleanup task failed: {e}")))?
 }
 
 /// Forks `session_id` into an independent sibling session bundle up to `message_id`

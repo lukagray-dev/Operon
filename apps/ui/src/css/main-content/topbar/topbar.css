@@ -429,11 +429,6 @@ html[data-host="mobile"] .topbar-btn {
   mask-image: url("../../../assets/icons/main-content/topbar/summary.svg");
 }
 
-.icon-topbar-right-sidebar {
-  -webkit-mask-image: url("../../../assets/icons/main-content/topbar/panel-right.svg");
-  mask-image: url("../../../assets/icons/main-content/topbar/panel-right.svg");
-}
-
 .icon-topbar-pencil {
   -webkit-mask-image: url("../../../assets/icons/left-sidebar/pencil.svg");
   mask-image: url("../../../assets/icons/left-sidebar/pencil.svg");

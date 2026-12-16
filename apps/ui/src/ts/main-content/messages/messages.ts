@@ -8,7 +8,7 @@
  * - Routes live `session.event` notifications to `messagesState` and updates
  *   `WorkGroup`, Markdown `Text`, `AskQuestion`, `Compaction`, and `Approval` DOM
  *   elements in-place with 60fps `requestAnimationFrame` batching.
- * - Handles `Copy`, inline prompt `Edit` (`session.rollback` + `session.send`),
+ * - Handles `Copy`, inline prompt edits through `session.send`,
  *   `Like`/`Dislike` (`session.feedback`), and `Fork` (`session.fork`).
  */
 
@@ -43,15 +43,15 @@ import {
   loadSessionBundleIpc,
   resendPromptIpc,
   respondToAskIpc,
-  rollbackSessionIpc,
   setMessageFeedbackIpc,
 } from "./shared/ipc.js";
 import { messagesState } from "./shared/state.js";
-import type { UiAssistantTurn, UiConversationItem } from "./shared/types.js";
+import type { UiAssistantTurn, UiConversationItem, UiUserTurn } from "./shared/types.js";
 import { createUserMessageElement } from "./user/user.js";
 
 let activeOrbRenderer: ThinkingOrbRenderer | null = null;
 let userIsScrolledUp = false;
+let sessionLoadGeneration = 0;
 let currentLoadedSessionId: string | null = null;
 let lastPromptDispatchTime = 0;
 
@@ -241,28 +241,62 @@ function buildAssistantCallbacks(isStreaming: boolean): AssistantRenderCallbacks
   };
 }
 
+// The first stream event follows the committed replacement; keep the
+// existing transcript visible if validation in the runner fails before then.
+const pendingPromptEdits = new Map<
+  string,
+  {
+    messageId: string;
+    text: string;
+    attachments: UiUserTurn["attachments"];
+  }
+>();
+
 function renderItemElement(item: UiConversationItem): HTMLElement {
   if (item.kind === "user") {
     return createUserMessageElement(item, {
-      isReadOnly: messagesState.getIsReadOnly(),
-      onEditSubmit: async (messageId, updatedText) => {
-        const sessionId = appState.getActiveSessionId();
-        if (!sessionId) return;
-        const bundle = await rollbackSessionIpc(sessionId, messageId, false);
-        messagesState.loadBundle(bundle);
-        const model = appState.getSelectedModel(bundle.mode);
+      isReadOnly: messagesState.getIsReadOnly() || item.id.startsWith("user_opt_"),
+      sessionId: messagesState.getSessionId(),
+      onEditSubmit: async (messageId, updatedText, retainedIds, added) => {
+        const sessionId = messagesState.getSessionId();
+        if (!sessionId || appState.getActiveSessionId() !== sessionId) {
+          throw new Error("The active session has changed.");
+        }
+        if (
+          appState.getActiveStreamingSessionId() === sessionId ||
+          pendingPromptEdits.has(sessionId)
+        ) {
+          throw new Error("Finish the active turn before editing.");
+        }
+        const model = appState.getSelectedModel(appState.getActiveMode());
         lastPromptDispatchTime = Date.now();
-        messagesState.startOptimisticTurn(sessionId, updatedText);
-        appState.setActiveStreamingSessionId(sessionId);
-        await resendPromptIpc({
-          session_id: sessionId,
+        pendingPromptEdits.set(sessionId, {
+          messageId,
           text: updatedText,
-          provider: model.provider,
-          model: model.model,
-          reasoning_effort: model.reasoning,
-          auto_approve: appState.getAutoApprove(),
+          attachments: [
+            ...item.attachments.filter((attachment) => retainedIds.includes(attachment.media_id)),
+            ...added.map((attachment, i) => ({ ...attachment, media_id: `med_opt_${i}` })),
+          ],
         });
-        await refreshSidebarContent();
+        appState.setActiveStreamingSessionId(sessionId);
+        try {
+          await resendPromptIpc({
+            session_id: sessionId,
+            text: updatedText,
+            attachments: added,
+            edit: { message_id: messageId, retained_media_ids: retainedIds },
+            provider: model.provider,
+            model: model.model,
+            reasoning_effort: model.reasoning,
+            auto_approve: appState.getAutoApprove(),
+          });
+        } catch (error) {
+          pendingPromptEdits.delete(sessionId);
+          if (appState.getActiveStreamingSessionId() === sessionId) {
+            appState.setActiveStreamingSessionId(null);
+          }
+          throw error;
+        }
       },
     });
   }
@@ -349,11 +383,12 @@ function syncIncrementalMessages(): void {
 
 /** Loads and hydrates `sessionId` from `session.get`. */
 export async function refreshSessionMessages(sessionId: string): Promise<void> {
+  const generation = ++sessionLoadGeneration;
   messagesState.setIsLoading(true);
   cleanupActiveOrb();
   try {
     const bundle = await loadSessionBundleIpc(sessionId);
-    if (appState.getActiveSessionId() !== sessionId) {
+    if (generation !== sessionLoadGeneration || appState.getActiveSessionId() !== sessionId) {
       return;
     }
     // Never overwrite an active optimistic/streaming turn with a stale snapshot from disk/RPC.
@@ -368,7 +403,7 @@ export async function refreshSessionMessages(sessionId: string): Promise<void> {
   } catch (err) {
     console.warn("[Messages] Failed to load session bundle:", err);
   } finally {
-    messagesState.setIsLoading(false);
+    if (generation === sessionLoadGeneration) messagesState.setIsLoading(false);
   }
 }
 
@@ -516,9 +551,14 @@ export function initMessages(_host: HostKind): void {
       notifyResponseComplete();
     }
 
+    const edit = pendingPromptEdits.get(session_id);
+    if (edit) pendingPromptEdits.delete(session_id);
     if (appState.getActiveSessionId() === session_id) {
+      if (edit && !["Error", "Done", "Cancelled"].includes(event.type)) {
+        messagesState.startOptimisticEdit(session_id, edit.messageId, edit.text, edit.attachments);
+      }
       messagesState.applySessionEvent(session_id, event);
-      if (event.type === "Done") {
+      if (event.type === "Done" || event.type === "Cancelled") {
         // Hydrate persisted `sources`, `cited_source_indices`, and real `msg_<ULID>` IDs
         // immediately on completion (even on Mobile or if watcher fired mid-stream).
         void refreshSessionMessages(session_id);

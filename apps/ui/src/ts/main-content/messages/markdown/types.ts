@@ -15,7 +15,7 @@ export interface RenderMarkdownOptions {
   showLineNumbers?: boolean;
   /** Render `.math.math-inline` and `.math.math-display` spans via bundled KaTeX. */
   renderMath?: boolean;
-  /** Intercept external hyperlinks to open via `shell.open_external`. */
+  /** Intercept external hyperlinks to open in the host browser. */
   interceptLinks?: boolean;
   /** Optional Research mode source lookup map for `[[n]]` citation pills. */
   sourcesByIndex?: ReadonlyMap<number, SourceEntry>;

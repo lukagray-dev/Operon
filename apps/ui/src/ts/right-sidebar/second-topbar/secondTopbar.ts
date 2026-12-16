@@ -542,7 +542,7 @@ export function renderRightSidebarSecondTopbar(
     toggleExplorerBtn.title = model.explorerSidebarOpen ? "Hide Explorer" : "Show Explorer";
     toggleExplorerBtn.setAttribute("aria-label", toggleExplorerBtn.title);
     toggleExplorerBtn.setAttribute("aria-pressed", String(model.explorerSidebarOpen));
-    toggleExplorerBtn.appendChild(createIcon("icon-right-sidebar-panel-left"));
+    toggleExplorerBtn.appendChild(createIcon("icon-sidebar-state"));
     toggleExplorerBtn.addEventListener("click", () => {
       rightSidebarState.toggleExplorerSidebar();
     });
@@ -655,7 +655,7 @@ export function renderRightSidebarSecondTopbar(
       : "Show Changes Explorer";
     toggleRevExplorerBtn.setAttribute("aria-label", toggleRevExplorerBtn.title);
     toggleRevExplorerBtn.setAttribute("aria-pressed", String(revModel.sidebarOpen));
-    toggleRevExplorerBtn.appendChild(createIcon("icon-right-sidebar-panel-left"));
+    toggleRevExplorerBtn.appendChild(createIcon("icon-sidebar-state"));
     toggleRevExplorerBtn.addEventListener("click", () => {
       reviewState.toggleSidebar();
     });
@@ -704,7 +704,7 @@ export function renderRightSidebarSecondTopbar(
     toggleDrawerBtn.title = isDrawerOpen ? "Hide Terminals List" : "Show Terminals List";
     toggleDrawerBtn.setAttribute("aria-label", toggleDrawerBtn.title);
     toggleDrawerBtn.setAttribute("aria-pressed", String(isDrawerOpen));
-    toggleDrawerBtn.appendChild(createIcon("icon-right-sidebar-panel-right"));
+    toggleDrawerBtn.appendChild(createIcon("icon-sidebar-state icon-sidebar-state-right"));
     toggleDrawerBtn.addEventListener("click", () => {
       terminalState.toggleSidebar();
     });

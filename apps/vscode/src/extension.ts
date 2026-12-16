@@ -87,11 +87,9 @@ async function handleShellOpenIn(target: string, rawPath: string): Promise<void>
 
   switch (target) {
     case "vscode": {
-      await vscode.commands.executeCommand(
-        "vscode.openFolder",
-        vscode.Uri.file(resolvedPath),
-        { forceNewWindow: true },
-      );
+      await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(resolvedPath), {
+        forceNewWindow: true,
+      });
       return;
     }
     case "explorer": {
@@ -315,6 +313,22 @@ function attachRpcBridge(
       return;
     }
 
+    if (parsedRequest.method === "shell.open_browser") {
+      try {
+        const href = parsedRequest.params?.url;
+        if (typeof href !== "string") throw new Error("Expected a URL");
+        const url = new URL(href);
+        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+          throw new Error("Expected an HTTP or HTTPS URL without credentials");
+        }
+        await vscode.commands.executeCommand("simpleBrowser.show", url.href);
+        await replyOk({ ok: true });
+      } catch (error) {
+        await replyErr(-32603, error instanceof Error ? error.message : String(error));
+      }
+      return;
+    }
+
     if (parsedRequest.method === "shell.open_external") {
       try {
         const url = validateHttpsExternalUrl(
@@ -359,10 +373,7 @@ function attachRpcBridge(
       const reply = await daemon.sendRaw(msg.payload);
       await webview.postMessage({ type: "operon.rpc.reply", payload: reply });
     } catch (err) {
-      await replyErr(
-        -32603,
-        err instanceof Error ? err.message : "Daemon communication failed",
-      );
+      await replyErr(-32603, err instanceof Error ? err.message : "Daemon communication failed");
     }
   });
 

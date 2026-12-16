@@ -795,6 +795,10 @@ mod tests {
             "params": {
                 "session_id": session_id,
                 "text": "Hello bridge",
+                "attachments": [
+                    {"filename":"keep.txt","mime_type":"text/plain","size_bytes":4,"data_base64":"a2VlcA=="},
+                    {"filename":"discard.txt","mime_type":"text/plain","size_bytes":4,"data_base64":"ZHJvcA=="}
+                ],
                 "provider": "openai",
                 "model": "gpt-4o"
             }
@@ -893,6 +897,93 @@ mod tests {
                 .ends_with("(Fork)")
         );
 
+        // Exercise the actual bridge and disk sidecars. An invalid retention
+        // request must leave the old prompt and both original files available.
+        let call = async |method: &str, params: Value| -> Value {
+            let request =
+                serde_json::json!({"jsonrpc":"2.0","id":10,"method":method,"params":params});
+            serde_json::from_str(&router.handle_json_str(&request.to_string()).await.unwrap())
+                .unwrap()
+        };
+        let wait_idle = async || {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                while router
+                    .state()
+                    .active_sessions
+                    .read()
+                    .await
+                    .contains_key(&session_id)
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("turn did not finish");
+        };
+        let prompt_id = msgs[1]["id"].as_str().unwrap();
+        let kept = msgs[1]["content"][1]["media_id"].as_str().unwrap();
+        let discarded = msgs[1]["content"][2]["media_id"].as_str().unwrap();
+        let media_params =
+            |media_id: &str| serde_json::json!({"session_id":session_id,"media_id":media_id});
+        let edit = |retained: &str| {
+            serde_json::json!({
+                "session_id":session_id,
+                "text":"Edited prompt",
+                "edit":{"message_id":prompt_id,"retained_media_ids":[retained]},
+                "attachments":[{"filename":"new.txt","mime_type":"text/plain","size_bytes":3,"data_base64":"bmV3"}]
+            })
+        };
+
+        wait_idle().await;
+        assert_eq!(
+            call("session.send", edit("med_unknown")).await["result"]["accepted"],
+            true
+        );
+        wait_idle().await;
+        let before_edit = call("session.get", serde_json::json!({"session_id":session_id})).await;
+        assert_eq!(
+            before_edit["result"]["session"]["messages"][1]["id"],
+            prompt_id
+        );
+        assert_eq!(
+            call("session.media_read", media_params(discarded)).await["result"]["data_base64"],
+            "ZHJvcA=="
+        );
+
+        assert_eq!(
+            call("session.send", edit(kept)).await["result"]["accepted"],
+            true
+        );
+        wait_idle().await;
+        let edited = call("session.get", serde_json::json!({"session_id":session_id})).await;
+        let prompt = &edited["result"]["session"]["messages"][1];
+        let replacement_id = prompt["id"].as_str().unwrap();
+        assert_ne!(replacement_id, prompt_id);
+        assert_eq!(prompt["content"][1]["media_id"], kept);
+        assert_eq!(prompt["content"][2]["filename"], "new.txt");
+        assert_eq!(
+            call("session.media_read", media_params(kept)).await["result"]["data_base64"],
+            "a2VlcA=="
+        );
+        assert!(call("session.media_read", media_params(discarded)).await["error"].is_object());
+        assert_eq!(
+            call("session.media_delete", media_params(kept)).await["result"]["ok"],
+            true
+        );
+        assert_eq!(
+            call("session.media_delete", media_params(kept)).await["result"]["ok"],
+            true
+        );
+        assert!(call("session.media_read", media_params(kept)).await["error"].is_object());
+        assert_eq!(
+            call(
+                "session.media_read",
+                serde_json::json!({"session_id":forked_id,"media_id":kept})
+            )
+            .await["result"]["data_base64"],
+            "a2VlcA=="
+        );
+
         let rb_resp: Value = serde_json::from_str(
             &router
                 .handle_json_str(
@@ -900,7 +991,7 @@ mod tests {
                         "jsonrpc": "2.0",
                         "id": 8,
                         "method": "session.rollback",
-                        "params": { "session_id": session_id, "message_id": msgs[1]["id"].as_str().unwrap(), "inclusive": false }
+                        "params": { "session_id": session_id, "message_id": replacement_id, "inclusive": false }
                     })
                     .to_string(),
                 )

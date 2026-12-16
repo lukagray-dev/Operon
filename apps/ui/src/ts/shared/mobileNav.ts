@@ -101,6 +101,12 @@ export function handleMobileSystemBack(): boolean {
     return false;
   }
 
+  const preview = document.querySelector<HTMLDialogElement>(".attachment-preview-dialog[open]");
+  if (preview) {
+    preview.close();
+    return true;
+  }
+
   const hasDialog = Boolean(document.querySelector(".dialog-overlay"));
   const action = resolveMobileBackAction({
     hasDialog,

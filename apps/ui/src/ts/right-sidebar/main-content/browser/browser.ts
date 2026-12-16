@@ -189,6 +189,7 @@ function init(): void {
 export function openBrowser(input?: string): void {
   init();
   const tab = rightSidebarState.openTab({ kind: "browser", forceNew: true });
+  appState.setRightSidebarOpen(true);
   void navigateBrowser(tab.id, input?.trim() || "https://www.google.com/");
 }
 

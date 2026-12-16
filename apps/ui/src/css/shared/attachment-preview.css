@@ -1,0 +1,134 @@
+/* The same thumbnail fits the composer, inline editor and session lists. */
+.attachment-tile {
+  position: relative;
+  width: 60px;
+  flex: 0 0 auto;
+}
+
+.attachment-thumbnail {
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+  padding: 0;
+  cursor: pointer;
+}
+
+.attachment-thumbnail img,
+.attachment-thumbnail video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.attachment-thumbnail video:not(.has-frame) {
+  visibility: hidden;
+}
+
+.attachment-tile-remove,
+.attachment-preview-close {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--text-primary);
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.attachment-tile-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+
+.attachment-tile-remove .ui-icon,
+.attachment-preview-close .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.session-media-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.session-media-error {
+  grid-column: 1 / -1;
+}
+
+.attachment-status,
+.session-media-error {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.attachment-status:empty,
+.session-media-error:empty {
+  display: none;
+}
+
+.icon-summary-media-delete {
+  -webkit-mask-image: url("../../assets/icons/right-sidebar/trash.svg");
+  mask-image: url("../../assets/icons/right-sidebar/trash.svg");
+}
+
+.attachment-preview-dialog {
+  box-sizing: border-box;
+  width: 85vw;
+  height: 85vh;
+  max-width: unset;
+  max-height: unset;
+  padding: 36px 12px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-surface-1);
+  color: var(--text-primary);
+}
+
+.attachment-preview-dialog::backdrop {
+  background: rgb(0 0 0 / 72%);
+}
+
+.attachment-preview-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.attachment-preview-body {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  overflow: auto;
+}
+
+.attachment-preview-body img,
+.attachment-preview-body video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.attachment-preview-body pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  width: 100%;
+  align-self: start;
+}

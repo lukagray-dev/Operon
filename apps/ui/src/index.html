@@ -57,6 +57,7 @@
     <link rel="stylesheet" href="./css/settings/main-content/connectors.css" />
     <link rel="stylesheet" href="./css/settings/main-content/memory.css" />
     <link rel="stylesheet" href="./css/settings/main-content/about.css" />
+    <link rel="stylesheet" href="./css/shared/attachment-preview.css" />
     <link rel="stylesheet" href="./css/app.css" />
   </head>
   <body>
@@ -715,7 +716,10 @@
                 aria-pressed="false"
                 hidden
               >
-                <span class="ui-icon icon-topbar-right-sidebar" aria-hidden="true"></span>
+                <span
+                  class="ui-icon icon-sidebar-state icon-sidebar-state-right"
+                  aria-hidden="true"
+                ></span>
               </button>
             </div>
           </header>
@@ -784,6 +788,7 @@
                   <!-- Rounded Liquid Glass Prompt Pill -->
                   <div id="input-pill" class="input-pill">
                     <div id="input-attachments" class="input-attachments" hidden></div>
+                    <div id="input-attachment-status" class="attachment-status" role="status"></div>
 
                     <div class="input-main-row">
                       <button

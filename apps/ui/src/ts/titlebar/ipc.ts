@@ -11,6 +11,7 @@
  * In browser previews with `?mock=1`, `mockTransport.ts` handles all of them.
  */
 
+import { openHostLink } from "../shared/links.js";
 import { getRpc } from "../shared/rpc.js";
 import { appState } from "../shared/state.js";
 import type {
@@ -55,7 +56,7 @@ export async function exitApplicationIpc(): Promise<void> {
 
 /** Opens a validated external HTTPS URL in the user's default browser. */
 export async function openExternalUrlIpc(url: string): Promise<void> {
-  await getRpc().call<RpcOkResult>("shell.open_external", { url });
+  await openHostLink(url);
 }
 
 /** Creates a new Work or AI Research session via the canonical `session.create` RPC. */

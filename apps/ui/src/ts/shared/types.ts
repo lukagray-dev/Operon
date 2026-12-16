@@ -391,6 +391,7 @@ export interface SessionSendParams {
   session_id: string;
   text: string;
   attachments?: SessionSendAttachment[];
+  edit?: { message_id: string; retained_media_ids: string[] };
   provider?: string;
   model?: string;
   reasoning_effort?: ReasoningEffort;

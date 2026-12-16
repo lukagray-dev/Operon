@@ -26,12 +26,12 @@ pub const MAX_MEDIA_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
 /// Resolves the path `<session_dir>/<media_id>.media` safely after validating `media_id`.
 pub fn resolve_media_path(session_dir: &Path, media_id: &str) -> Result<PathBuf> {
     let trimmed = media_id.trim();
-    if trimmed.is_empty()
-        || !trimmed.starts_with("med_")
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains("..")
-    {
+    if !trimmed.strip_prefix("med_").is_some_and(|suffix| {
+        !suffix.is_empty()
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    }) {
         return Err(OperonError::Validation(format!(
             "invalid media_id: '{media_id}'"
         )));
@@ -172,4 +172,64 @@ pub fn prune_unreferenced_media_sync(
         }
     }
     Ok(())
+}
+
+/// Read an attachment only when the session transcript references it. Use
+/// symlink metadata so a sidecar cannot be used to read arbitrary local files.
+pub async fn read_session_media(
+    store: &super::SessionStore,
+    bundle: &crate::context::types::SessionBundle,
+    media_id: &str,
+) -> Result<(String, String)> {
+    let mime = bundle
+        .messages
+        .iter()
+        .flat_map(|message| &message.content)
+        .find_map(|block| match block {
+            ContentBlock::MediaRef {
+                media_id: id,
+                mime_type,
+                ..
+            } if id == media_id => Some(mime_type.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| OperonError::NotFound("Attachment not present in this session".into()))?;
+    let path = resolve_media_path(&store.session_dir_for_bundle(bundle), media_id)?;
+    let info = tokio::fs::symlink_metadata(&path)
+        .await
+        .map_err(|e| OperonError::io(&path, e))?;
+    if !info.is_file() || info.len() > MAX_MEDIA_ATTACHMENT_BYTES as u64 {
+        return Err(OperonError::Validation("Invalid attachment or size".into()));
+    }
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| OperonError::io(&path, e))?;
+    Ok((mime, STANDARD.encode(bytes)))
+}
+
+/// Commit removal of the references first so a failed save leaves the attachment
+/// usable. A retry can still remove an orphaned sidecar after a failed unlink.
+pub async fn delete_session_media(
+    store: &super::SessionStore,
+    mut bundle: crate::context::types::SessionBundle,
+    media_id: &str,
+) -> Result<()> {
+    let path = resolve_media_path(&store.session_dir_for_bundle(&bundle), media_id)?;
+    let mut changed = false;
+    for message in &mut bundle.messages {
+        let before = message.content.len();
+        message.content.retain(
+            |block| !matches!(block, ContentBlock::MediaRef { media_id: id, .. } if id == media_id),
+        );
+        changed |= before != message.content.len();
+    }
+    if changed {
+        bundle.updated_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        store.save_bundle_and_sync_index(&bundle).await?;
+    }
+    match tokio::fs::remove_file(&path).await {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(OperonError::io(&path, error)),
+    }
 }

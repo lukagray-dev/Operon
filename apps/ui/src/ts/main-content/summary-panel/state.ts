@@ -6,6 +6,7 @@
  * `Artifacts` / `Media` extraction can be unit-tested in Node.
  */
 
+import { getSessionActions } from "../../right-sidebar/sessionActions.js";
 import type { AppStateSnapshot, SummaryPanelModeOverride } from "../../shared/state.js";
 import type { HostKind, SessionSummary } from "../../shared/types.js";
 import { computeToolEditDiffStats } from "../messages/asistant/work-group/tool-file-meta.js";
@@ -16,7 +17,6 @@ import type {
   SummaryCommandItem,
   SummaryMediaItem,
   SummaryModifiedFileItem,
-  SummaryNavActionDescriptor,
   SummaryPanelDisplayModel,
   SummaryPanelLayoutMode,
   SummaryTouchedFileItem,
@@ -31,38 +31,15 @@ export const SUMMARY_DOCK_MIN_STAGE_WIDTH_PX = 780;
 /** Width (px) of the docked / floating Summary Panel card on Desktop. */
 export const SUMMARY_PANEL_WIDTH_PX = 292;
 
-/**
- * Returns `true` only when the current surface, mode, and session support
- * the Summary Panel:
- * - Work mode only (never Research mode anywhere)
- * - Active Work session selected
- * - Desktop (`desktop`) OR connected Mobile Remote Cockpit (`mobile` + `connected`)
- * - Never on VS Code (`vscode`) or Chrome (`chrome`)
- */
+/** Local hosts can open the summary for either mode. Mobile requires a connected cockpit. */
 export function isSummaryPanelEligible(
   snapshot: AppStateSnapshot,
   sessions: readonly SessionSummary[],
 ): boolean {
-  if (snapshot.activeSessionId === null || snapshot.activeMode !== "work") {
-    return false;
-  }
-
-  const activeSession = sessions.find((s) => s.id === snapshot.activeSessionId) ?? null;
-  if (activeSession) {
-    if (activeSession.mode !== "work") {
-      return false;
-    }
-  } else if (snapshot.activeSessionId.startsWith("res_")) {
-    return false;
-  }
-
-  if (snapshot.hostKind === "desktop") {
-    return true;
-  }
-  if (snapshot.hostKind === "mobile") {
-    return snapshot.remoteStatus.connected;
-  }
-  return false;
+  if (!snapshot.activeSessionId) return false;
+  const session = sessions.find((item) => item.id === snapshot.activeSessionId);
+  if (session && session.mode !== snapshot.activeMode) return false;
+  return snapshot.hostKind !== "mobile" || snapshot.remoteStatus.connected;
 }
 
 /**
@@ -84,9 +61,7 @@ export function resolveSummaryPanelLayoutMode(opts: {
     return "bottom-sheet";
   }
 
-  if (opts.hostKind !== "desktop") {
-    return "hidden";
-  }
+  if (opts.hostKind !== "desktop") return "floating";
 
   const hasEnoughSpaceToDock = opts.stageWidthPx >= SUMMARY_DOCK_MIN_STAGE_WIDTH_PX;
   if (!hasEnoughSpaceToDock) {
@@ -359,22 +334,6 @@ export function extractSummaryItemsFromMessages(items: readonly UiConversationIt
           }
           continue;
         }
-
-        if (toolName === "view_media") {
-          for (const rawPath of paths) {
-            const key = normalizePathKey(rawPath);
-            if (!key) continue;
-            const mediaId = `view_${key}`;
-            if (!mediaMap.has(mediaId)) {
-              mediaMap.set(mediaId, {
-                mediaId,
-                filename: extractBasename(rawPath),
-                mimeType: "media/*",
-                sizeBytes: 0,
-              });
-            }
-          }
-        }
       }
     }
   }
@@ -427,36 +386,11 @@ export function buildSummaryPanelDisplayModel(
     snapshot.hostKind === "desktop" && stageWidthPx >= SUMMARY_DOCK_MIN_STAGE_WIDTH_PX;
 
   const extracted = extractSummaryItemsFromMessages(messageItems);
-  const navActions: SummaryNavActionDescriptor[] = [
-    {
-      id: "review",
-      label: "Review",
-      iconClass: "icon-summary-review",
-      count: extracted.modifiedFiles.length,
-      isActive: snapshot.rightSidebarOpen && snapshot.rightSidebarTab === "review",
-    },
-    {
-      id: "files",
-      label: "Files",
-      iconClass: "icon-summary-files",
-      count: extracted.touchedFiles.length,
-      isActive: snapshot.rightSidebarOpen && snapshot.rightSidebarTab === "files",
-    },
-    {
-      id: "terminal",
-      label: "Terminal",
-      iconClass: "icon-summary-terminal",
-      count: extracted.commands.length,
-      isActive: snapshot.rightSidebarOpen && snapshot.rightSidebarTab === "terminal",
-    },
-    {
-      id: "side-chat",
-      label: "Side Chat",
-      iconClass: "icon-summary-side-chat",
-      count: 0,
-      isActive: snapshot.rightSidebarOpen && snapshot.rightSidebarTab === "side-chat",
-    },
-  ];
+  const navActions = getSessionActions(snapshot).map((action) => ({
+    ...action,
+    count: 0,
+    isActive: snapshot.rightSidebarOpen && snapshot.rightSidebarTab === action.id,
+  }));
 
   return {
     hostKind: snapshot.hostKind,

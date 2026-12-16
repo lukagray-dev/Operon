@@ -49,7 +49,10 @@ test("desktop Browser tabs keep distinct IDs and only the active tab receives it
       assert.throws(() => rightSidebarState.openTab({ kind: "browser" }), /Unsupported sidebar/);
       const model = buildRightSidebarDisplayModel(appState.getSnapshot(), [], 1000);
       assert.ok(!model.tabs.some(({ kind }) => kind === "browser"));
-      assert.ok(!model.quickActions.some(({ id }) => id === "browser"));
+      assert.equal(
+        model.quickActions.some(({ id }) => id === "browser"),
+        host === "vscode",
+      );
     }
   } finally {
     rightSidebarState.reset();

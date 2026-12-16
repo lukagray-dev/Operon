@@ -1,68 +1,58 @@
-/** Session media is loaded on entry. Only expanding an image requests its
- * bytes, so opening a long conversation does not decode every attachment.
- */
-import { formatMediaSizeLabel } from "../../../main-content/summary-panel/state.js";
-import { canPreviewMedia, listSessionMedia, previewSessionImage, type MediaRef } from "./ipc.js";
+/** Uploaded media rows are identical in Summary and the Right Sidebar. */
+import { refreshSessionMessages } from "../../../main-content/messages/messages.js";
+import { messagesState } from "../../../main-content/messages/shared/state.js";
+import type { SummaryMediaItem } from "../../../main-content/summary-panel/types.js";
+import { createAttachmentThumbnail } from "../../../shared/attachmentPreview.js";
+import { appState } from "../../../shared/state.js";
+import { deleteSessionAttachment, sessionAttachment } from "./ipc.js";
 
-function mediaRow(sessionId: string, media: MediaRef): HTMLElement {
-  const canPreview = canPreviewMedia(media.mime_type);
-  const row = document.createElement(canPreview ? "details" : "div");
-  const header = document.createElement(canPreview ? "summary" : "div");
-  header.textContent = media.filename;
-  const meta = document.createElement("div");
-  meta.className = "right-sidebar-empty-hint";
-  meta.textContent = media.mime_type + " · " + (formatMediaSizeLabel(media.size_bytes) || "0 B");
-  header.append(meta);
-  row.append(header);
-  if (row instanceof HTMLDetailsElement) {
-    const preview = document.createElement("div");
-    row.append(preview);
-    row.addEventListener("toggle", async () => {
-      if (!row.open || preview.childElementCount) return;
-      const image = document.createElement("img");
-      image.alt = media.filename;
-      image.addEventListener("error", () => (preview.textContent = "Unable to decode image."));
-      preview.replaceChildren(image);
+const pendingRemovals = new Set<string>();
+
+export function createSessionMediaRow(sessionId: string, item: SummaryMediaItem): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "session-media-row";
+  row.append(
+    createAttachmentThumbnail(
+      sessionAttachment(sessionId, item.mediaId, item.filename, item.mimeType),
+    ),
+  );
+
+  const name = document.createElement("span");
+  name.className = "right-sidebar-item-title";
+  name.textContent = item.filename;
+  name.title = item.filename;
+  row.append(name);
+
+  if (!item.mediaId.startsWith("med_opt_") && !messagesState.getIsReadOnly()) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "right-sidebar-topbar-btn";
+    button.setAttribute("aria-label", `Delete ${item.filename} from session`);
+    const icon = document.createElement("span");
+    icon.className = "ui-icon icon-summary-media-delete";
+    icon.setAttribute("aria-hidden", "true");
+    button.append(icon);
+    const error = document.createElement("span");
+    error.className = "session-media-error";
+    error.setAttribute("role", "status");
+    const key = JSON.stringify([sessionId, item.mediaId]);
+    button.disabled = appState.getActiveStreamingSessionId() === sessionId;
+    button.onclick = async () => {
+      if (pendingRemovals.has(key)) return;
+      pendingRemovals.add(key);
+      button.disabled = true;
       try {
-        const src = await previewSessionImage(sessionId, media.media_id);
-        if (image.isConnected) image.src = src;
-      } catch (error) {
-        preview.textContent = String(error);
+        await deleteSessionAttachment(sessionId, item.mediaId);
+        if (appState.getActiveSessionId() === sessionId) await refreshSessionMessages(sessionId);
+      } catch (failure) {
+        error.textContent = failure instanceof Error ? failure.message : String(failure);
+      } finally {
+        pendingRemovals.delete(key);
+        button.disabled = false;
       }
-    });
+    };
+    row.append(button, error);
   }
-  return row;
-}
 
-export function renderMediaView(
-  container: HTMLElement,
-  sessionId: string | null,
-  refresh: boolean,
-): void {
-  const existing = container.querySelector<HTMLElement>(".right-sidebar-media");
-  if (!refresh && existing && existing.dataset.session === sessionId) return;
-  const list = document.createElement("section");
-  list.className = "right-sidebar-media";
-  list.dataset.session = sessionId ?? "";
-  list.textContent = sessionId
-    ? "Loading attachments…"
-    : "Open a conversation to view its attachments.";
-  container.replaceChildren(list);
-  if (!sessionId) return;
-  void listSessionMedia(sessionId)
-    .then((items) => {
-      // The old list becomes detached on tab or session switches.
-      if (!list.isConnected) return;
-      if (!items.length) list.textContent = "No media in this conversation.";
-      else list.replaceChildren(...items.map((media) => mediaRow(sessionId, media)));
-    })
-    .catch((error) => {
-      list.textContent = String(error);
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "right-sidebar-action-row";
-      retry.textContent = "Retry";
-      retry.onclick = () => renderMediaView(container, sessionId, true);
-      list.append(retry);
-    });
+  return row;
 }

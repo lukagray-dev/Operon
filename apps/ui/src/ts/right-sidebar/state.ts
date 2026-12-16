@@ -7,16 +7,17 @@
  */
 
 import { appState, type AppStateSnapshot } from "../shared/state.js";
+import { getSessionActions } from "./sessionActions.js";
 import type { HostKind } from "../shared/types.js";
 import { resolveDevToolFileIcon } from "../main-content/messages/asistant/work-group/tool-file-meta.js";
 import { localPath } from "../main-content/messages/asistant/work-group/file-activity.js";
 import { extractSummaryItemsFromMessages } from "../main-content/summary-panel/state.js";
+import type { WorkGroupToolItem } from "../main-content/messages/asistant/work-group/types.js";
 import type { UiConversationItem } from "../main-content/messages/shared/types.js";
 import type {
   RightSidebarDisplayModel,
   RightSidebarLayoutMode,
   RightSidebarModifiedFileItem,
-  RightSidebarQuickAction,
   RightSidebarQuickActionId,
   RightSidebarTab,
   RightSidebarTabKind,
@@ -56,14 +57,12 @@ function fileKey(path: string): string {
  */
 function allowsTab(host: HostKind, kind: RightSidebarTabKind): boolean {
   if (kind === "terminal" || kind === "browser") return host === "desktop";
-  if (host !== "vscode") return kind !== "media";
-  return kind === "side-chat" || kind === "artifacts" || kind === "media";
+  if (host !== "vscode") return true;
+  return kind === "side-chat" || kind === "artifacts";
 }
 
 function defaultMetaForTabKind(kind: RightSidebarTabKind): { title: string; iconClass: string } {
   switch (kind) {
-    case "media":
-      return { title: "Media", iconClass: "icon-summary-media" };
     case "explorer":
       return { title: "Open File", iconClass: "icon-right-sidebar-open-file" };
     case "review":
@@ -465,7 +464,14 @@ export function buildRightSidebarDisplayModel(
     viewportWidthPx,
   });
 
-  const tabs = rightSidebarState.getTabs().filter((tab) => allowsTab(snapshot.hostKind, tab.kind));
+  const tabs = rightSidebarState
+    .getTabs()
+    .filter(
+      (tab) =>
+        allowsTab(snapshot.hostKind, tab.kind) &&
+        (snapshot.activeMode !== "research" ||
+          !["explorer", "review", "terminal"].includes(tab.kind)),
+    );
   const activeTabId = rightSidebarState.getActiveTabId();
   const activeTab = activeTabId ? (tabs.find((t) => t.id === activeTabId) ?? null) : null;
 
@@ -473,7 +479,7 @@ export function buildRightSidebarDisplayModel(
   const query = searchQuery.trim().toLowerCase();
 
   const allModifiedFiles: RightSidebarModifiedFileItem[] =
-    snapshot.hostKind === "vscode"
+    snapshot.hostKind === "vscode" || snapshot.activeMode === "research"
       ? []
       : extracted.modifiedFiles.map((file) => {
           const split = splitFileAndDirectory(file.path);
@@ -502,47 +508,10 @@ export function buildRightSidebarDisplayModel(
       )
     : allModifiedFiles;
 
-  const quickActions: RightSidebarQuickAction[] = [
-    {
-      id: "review",
-      label: "Review",
-      iconClass: "icon-right-sidebar-review",
-      isActive: activeTab?.kind === "review",
-    },
-    {
-      id: "files",
-      label: "Open File",
-      iconClass: "icon-right-sidebar-open-file",
-      isActive: activeTab?.kind === "explorer",
-    },
-    {
-      id: "terminal",
-      label: "Terminal",
-      iconClass: "icon-right-sidebar-terminal",
-      isActive: activeTab?.kind === "terminal",
-    },
-    {
-      id: "browser",
-      label: "Browser",
-      iconClass: "icon-right-sidebar-browser",
-      isActive: activeTab?.kind === "browser",
-    },
-    {
-      id: "side-chat",
-      label: "Side Question",
-      iconClass: "icon-right-sidebar-side-question",
-      isActive: activeTab?.kind === "side-chat",
-    },
-  ];
-
-  if (snapshot.hostKind === "vscode") {
-    quickActions.push({
-      id: "media",
-      label: "Media",
-      iconClass: "icon-summary-media",
-      isActive: activeTab?.kind === "media",
-    });
-  }
+  const quickActions = getSessionActions(snapshot).map((action) => ({
+    ...action,
+    isActive: activeTab?.kind === mapTargetToTabKind(action.id),
+  }));
   return {
     hostKind: snapshot.hostKind,
     isOpen: layoutMode !== "hidden",
@@ -553,8 +522,22 @@ export function buildRightSidebarDisplayModel(
     isEmptyState: activeTab === null,
     explorerSidebarOpen: rightSidebarState.getExplorerSidebarOpen(),
     searchQuery,
-    quickActions: quickActions.filter((action) =>
-      allowsTab(snapshot.hostKind, mapTargetToTabKind(action.id)),
+    quickActions,
+    mode: snapshot.activeMode,
+    sessionId: snapshot.activeSessionId,
+    media: extracted.media.filter((item) => item.filename.toLowerCase().includes(query)),
+    totalMediaCount: extracted.media.length,
+    subAgents: messageItems.flatMap((item) =>
+      item.kind === "assistant"
+        ? item.blocks.flatMap((block) =>
+            block.kind === "work_group"
+              ? block.data.items.filter(
+                  (tool): tool is WorkGroupToolItem =>
+                    tool.kind === "tool" && tool.tool_name === "subagent",
+                )
+              : [],
+          )
+        : [],
     ),
     artifacts: filteredArtifacts,
     totalArtifactCount: extracted.artifacts.length,

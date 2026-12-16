@@ -25,7 +25,6 @@ import {
   exitApplicationIpc,
   isWindowMaximizedIpc,
   minimizeWindowIpc,
-  openExternalUrlIpc,
   startWindowDraggingIpc,
   toggleMaximizeWindowIpc,
 } from "../src/ts/titlebar/ipc.js";
@@ -216,7 +215,6 @@ test("titlebar IPC wrappers integrate cleanly with RpcClient and mockTransport",
 
     await minimizeWindowIpc();
     await startWindowDraggingIpc();
-    await openExternalUrlIpc("https://github.com/lukagray-dev/Operon");
 
     const workSession = await createNewSessionIpc("work", "D:\\Operon");
     assert.ok(workSession.id.startsWith("wrk_"));

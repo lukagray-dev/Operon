@@ -4,16 +4,29 @@
  *
  * Renders submitted user prompts using the shared Node-based Markdown compiler
  * (never inside `#prompt-textarea`), displays `media_ref` attachment badges,
- * and exposes `Copy` + inline `Edit` (which triggers `session.rollback` + resend).
+ * and exposes `Copy` and inline editing with the original attachments.
  */
 
+import {
+  createDraftAttachmentTile,
+  readDraftAttachment,
+  type AttachmentPreview,
+} from "../../../shared/attachmentPreview.js";
+import type { SessionSendAttachment } from "../../../shared/types.js";
+import { sessionAttachment } from "../../../right-sidebar/main-content/media/ipc.js";
 import { formatFileSize } from "../../input/state.js";
 import { copyTextToClipboard, renderMarkdownIntoElement } from "../markdown/markdown.js";
 import type { UiUserTurn } from "../shared/types.js";
 
 export interface UserMessageCallbacks {
   isReadOnly: boolean;
-  onEditSubmit: (messageId: string, updatedText: string) => Promise<void>;
+  sessionId: string | null;
+  onEditSubmit: (
+    messageId: string,
+    updatedText: string,
+    retainedIds: string[],
+    added: SessionSendAttachment[],
+  ) => Promise<void>;
 }
 
 /** Creates the DOM row for a submitted user turn (`user-message-row`). */
@@ -105,7 +118,7 @@ export function createUserMessageElement(
     editBtn.appendChild(editIcon);
 
     editBtn.addEventListener("click", () => {
-      openInlineUserEditor(row, bubble, actions, turn, callbacks.onEditSubmit);
+      openInlineUserEditor(row, bubble, actions, turn, callbacks);
     });
     actions.appendChild(editBtn);
   }
@@ -120,9 +133,9 @@ function openInlineUserEditor(
   bubble: HTMLElement,
   actions: HTMLElement,
   turn: UiUserTurn,
-  onEditSubmit: (messageId: string, updatedText: string) => Promise<void>,
+  callbacks: UserMessageCallbacks,
 ): void {
-  if (row.querySelector(".user-edit-container")) {
+  if (!callbacks.sessionId || row.querySelector(".user-edit-container")) {
     return;
   }
 
@@ -137,6 +150,12 @@ function openInlineUserEditor(
       el.remove();
     }
   });
+
+  const sessionId = callbacks.sessionId;
+  const retained = new Map(turn.attachments.map((item) => [item.media_id, item]));
+  let added: SessionSendAttachment[] = [];
+  let busy = false;
+  let reads = 0;
 
   bubble.hidden = true;
   actions.hidden = true;
@@ -169,6 +188,83 @@ function openInlineUserEditor(
   saveBtn.className = "user-edit-btn btn-user-edit-save";
   saveBtn.textContent = "Save & Resend";
 
+  const attachmentList = document.createElement("div");
+  attachmentList.className = "input-attachments";
+  const status = document.createElement("div");
+  status.className = "attachment-status";
+  status.setAttribute("role", "status");
+
+  function renderAttachments(): void {
+    attachmentList.hidden = retained.size + added.length === 0;
+    const tile = (preview: AttachmentPreview, remove: () => void) =>
+      createDraftAttachmentTile(preview, () => {
+        if (busy) return;
+        remove();
+        renderAttachments();
+      });
+    attachmentList.replaceChildren(
+      ...Array.from(retained.values(), (item) =>
+        tile(sessionAttachment(sessionId, item.media_id, item.filename, item.mime_type), () =>
+          retained.delete(item.media_id),
+        ),
+      ),
+      ...added.map((item) =>
+        tile(
+          {
+            filename: item.filename,
+            mimeType: item.mime_type,
+            load: async () => `data:${item.mime_type};base64,${item.data_base64}`,
+          },
+          () => {
+            added = added.filter((attachment) => attachment !== item);
+          },
+        ),
+      ),
+    );
+  }
+
+  async function addFiles(files: FileList): Promise<void> {
+    if (busy) return;
+    reads++;
+    saveBtn.disabled = true;
+    status.textContent = "";
+    const results = await Promise.allSettled(
+      Array.from(files, async (file) => ({
+        filename: file.name,
+        mime_type: file.type || "application/octet-stream",
+        size_bytes: file.size,
+        data_base64: await readDraftAttachment(file),
+      })),
+    );
+    for (const result of results) {
+      if (result.status === "fulfilled") added.push(result.value);
+      else status.textContent = String(result.reason);
+    }
+    reads--;
+    if (!editContainer.isConnected) return;
+    saveBtn.disabled = reads > 0;
+    renderAttachments();
+  }
+
+  editContainer.addEventListener("paste", (event) => {
+    const files = event.clipboardData?.files;
+    if (!files?.length) return;
+    event.preventDefault();
+    void addFiles(files);
+  });
+  editContainer.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = busy ? "none" : "copy";
+  });
+  editContainer.addEventListener("drop", (event) => {
+    const files = event.dataTransfer?.files;
+    if (!files?.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void addFiles(files);
+  });
+
   const cancelEdit = (): void => {
     editContainer.remove();
     bubble.hidden = false;
@@ -177,22 +273,29 @@ function openInlineUserEditor(
 
   const submitEdit = (): void => {
     const updated = textarea.value.trim();
-    if (!updated) {
-      return;
-    }
+    if (busy || reads || (!updated && !retained.size && !added.length)) return;
+    busy = true;
+    textarea.disabled = true;
     saveBtn.disabled = true;
     cancelBtn.disabled = true;
-    void onEditSubmit(turn.id, updated).catch(() => {
-      saveBtn.disabled = false;
-      cancelBtn.disabled = false;
-    });
+    status.textContent = "";
+    void callbacks
+      .onEditSubmit(turn.id, updated, [...retained.keys()], added)
+      .then(cancelEdit)
+      .catch((error) => {
+        busy = false;
+        textarea.disabled = false;
+        saveBtn.disabled = false;
+        cancelBtn.disabled = false;
+        status.textContent = error instanceof Error ? error.message : String(error);
+      });
   };
 
   cancelBtn.addEventListener("click", cancelEdit);
   saveBtn.addEventListener("click", submitEdit);
 
   textarea.addEventListener("keydown", (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !busy) {
       event.preventDefault();
       cancelEdit();
     } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -203,7 +306,8 @@ function openInlineUserEditor(
 
   editActions.appendChild(cancelBtn);
   editActions.appendChild(saveBtn);
-  editContainer.appendChild(textarea);
+  renderAttachments();
+  editContainer.append(attachmentList, textarea, status);
   editContainer.appendChild(editActions);
   row.insertBefore(editContainer, actions);
 

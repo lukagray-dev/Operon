@@ -131,13 +131,184 @@ async function run(scenario) {
   })()`),
       "shared UI startup",
     );
+    if (scenario === "session-polish") {
+      // Use the seeded mock transcript for deterministic render and edit checks.
+      const mockUrl = new URL(target.url);
+      mockUrl.searchParams.set("mock", "1");
+      await app.call("Page.navigate", { url: mockUrl.href });
+      await until(
+        () =>
+          ev(`(async () => {
+        if (!location.search.includes('mock=1')) return false;
+        try { return !!(await import('/js/shared/rpc.js')).getRpc(); }
+        catch { return false; }
+      })()`).catch(() => false),
+        "mock workspace ready",
+      );
+      const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+      const exists = (selector) => ev(`Boolean(${query(selector)})`);
+      const click = (selector) => ev(`${query(selector)}.click()`);
+      const labels = (selector) =>
+        ev(`Array.from(document.querySelectorAll(
+        '${selector} .right-sidebar-action-row, ${selector} .right-sidebar-section-title'
+      ), row => row.textContent)`);
+      await ev(`(async () => {
+        const { appState } = await import('/js/shared/state.js');
+        const { getRpc } = await import('/js/shared/rpc.js');
+        const { sessions } = await getRpc().call('session.list', { mode: 'research' });
+        appState.setActiveMode('research');
+        appState.selectSession(sessions[0].id, null);
+        appState.setOverviewOpen(true);
+        appState.setRightSidebarOpen(true);
+      })()`);
+      await until(
+        () => exists('#summary-panel section button[data-tooltip^="http"]'),
+        "Research sources",
+      );
+      const research = ["Browser", "Side Chat", "Sources", "Artifacts", "Media", "Side Chat"];
+      assert.deepEqual(await labels("#summary-panel"), research);
+      assert.deepEqual(await labels("#right-sidebar-main"), research);
+      assert.equal(await exists(".assistant-sources-strip"), false);
+      await click("#btn-topbar-more");
+      assert.equal(
+        await ev(`${query(".topbar-more-menu")}.textContent.includes('Open in')`),
+        false,
+      );
+
+      // Switching sessions resets the visible panels to the Work tools.
+      await ev(`(async () => {
+        const { appState } = await import('/js/shared/state.js');
+        appState.setActiveMode('work');
+        appState.selectSession('wrk_01J9X9A1B2C3D4E5F6G7H8J9K0', null);
+        appState.setOverviewOpen(true);
+        appState.setRightSidebarOpen(true);
+      })()`);
+      const mediaRow = '.session-media-row [aria-label="Preview architecture-wireframe.png"]';
+      await until(() => exists(`#summary-panel ${mediaRow}`), "Work media loaded");
+      const work = [
+        "Open File",
+        "Review",
+        "Terminal",
+        "Browser",
+        "Side Question",
+        "Sub Agents",
+        "Artifacts",
+        "Side Chats",
+        "Media",
+        "Modified Files",
+      ];
+      assert.deepEqual(await labels("#summary-panel"), work);
+      assert.deepEqual(await labels("#right-sidebar-main"), work);
+      const sidebarGlyph = () =>
+        ev(`getComputedStyle(${query("#btn-topbar-right-sidebar .ui-icon")}).maskImage`);
+      const openGlyph = await sidebarGlyph();
+      await click("#btn-topbar-right-sidebar");
+      assert.notEqual(await sidebarGlyph(), openGlyph);
+
+      // Paste a real PNG into the composer, then inspect and dismiss the modal.
+      await ev(`(async () => {
+        window.transferTestFile = (selector, file, event) => {
+          const data = new DataTransfer();
+          data.items.add(file);
+          document.querySelector(selector).dispatchEvent(event === 'paste'
+            ? new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+            : new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+        };
+        const canvas = document.createElement('canvas');
+        const png = await new Promise(resolve => canvas.toBlob(resolve));
+        transferTestFile('#prompt-textarea', new File([png], 'draft.png', { type: 'image/png' }), 'paste');
+      })()`);
+      await until(
+        () => ev(`${query("#input-attachments img")}?.naturalWidth`),
+        "draft PNG thumbnail",
+      );
+      assert.deepEqual(
+        await ev(`(() => {
+        const thumbnail = ${query("#input-attachments .attachment-thumbnail")};
+        const { width, height } = thumbnail.getBoundingClientRect();
+        return [width, height, thumbnail.parentElement.textContent];
+      })()`),
+        [60, 60, ""],
+      );
+      await click("#input-attachments .attachment-thumbnail");
+      await until(() => ev(`${query("dialog[open] img")}?.naturalWidth`), "expanded image");
+      assert.ok(
+        await ev(
+          `Math.abs(${query("dialog[open]")}.getBoundingClientRect().width / innerWidth - .85) < .01`,
+        ),
+      );
+      await click("dialog[open] .attachment-preview-close");
+      assert.equal(await exists("dialog[open]"), false);
+      await click("#input-attachments .attachment-thumbnail");
+      await until(() => exists("dialog[open]"), "reopened attachment preview");
+      await app.call("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x: 3,
+        y: 3,
+        button: "left",
+        clickCount: 1,
+      });
+      await app.call("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x: 3,
+        y: 3,
+        button: "left",
+        clickCount: 1,
+      });
+      await until(
+        async () => !(await exists("dialog[open]")),
+        "backdrop closed attachment preview",
+      );
+      await click("#input-attachments .attachment-tile-remove");
+
+      await ev(`Array.from(document.querySelectorAll('.user-message-row'))
+        .find(row => row.textContent.includes('architecture-wireframe.png'))
+        .querySelector('[aria-label="Edit & resend prompt"]').click()`);
+      await until(
+        () => exists('.user-edit-container [aria-label="Preview architecture-wireframe.png"]'),
+        "retained edit attachment",
+      );
+      await ev(
+        `transferTestFile('.user-edit-container', new File(['notes'], 'notes.txt', {type:'text/plain'}), 'drop')`,
+      );
+      await until(
+        () => ev("document.querySelectorAll('.user-edit-container .attachment-tile').length === 2"),
+        "file dropped on inline editor",
+      );
+      await click(".user-edit-container .btn-user-edit-save");
+      await until(
+        () => exists('#summary-panel [aria-label="Delete notes.txt from session"]:enabled'),
+        "edited prompt saved",
+      );
+      await click('#summary-panel [aria-label="Delete architecture-wireframe.png from session"]');
+      await until(
+        async () => !(await exists(`#summary-panel ${mediaRow}`)),
+        "removed media no longer in summary",
+      );
+      await click("#btn-topbar-right-sidebar");
+      assert.equal(await exists(`#right-sidebar-main ${mediaRow}`), false);
+      assert.equal(
+        await exists('#right-sidebar-main .session-media-row [aria-label="Preview notes.txt"]'),
+        true,
+      );
+      console.log(
+        "PASS: Research and Work summary parity, attachment preview/edit/delete, and sidebar state glyph",
+      );
+      return;
+    }
     await rpc("system.ping", {});
+    // Navigate through the same Markdown link handler used by assistant replies.
+    // Starting with the sidebar closed also checks that in-app links reveal it.
     await ev(`(async () => {
-    const {appState} = await import('/js/shared/state.js');
-    appState.setRightSidebarOpen(true);
-    const {openBrowser} = await import('/js/right-sidebar/main-content/browser/browser.js');
-    openBrowser('${fixture}/');
-  })()`);
+      const {appState} = await import('/js/shared/state.js');
+      appState.setRightSidebarOpen(false);
+      const {renderMarkdownIntoElement} = await import('/js/main-content/messages/markdown/markdown.js');
+      const message = document.createElement('div');
+      document.body.append(message);
+      renderMarkdownIntoElement(message, '[Browser fixture](${fixture}/)');
+      message.querySelector('a').click();
+      message.remove();
+    })()`);
     await until(
       () =>
         ev(
@@ -289,7 +460,7 @@ async function run(scenario) {
     await until(
       () =>
         ev(
-          `document.querySelector('#input-attachments')?.textContent.includes('browser-screenshot.png')`,
+          `document.querySelector('#input-attachments [aria-label="Preview browser-screenshot.png"] img')?.naturalWidth > 0`,
         ),
       "browser screenshot added to composer",
     );
@@ -470,5 +641,5 @@ async function run(scenario) {
   }
 }
 
-await run("panels");
-await run("browser");
+const scenarios = process.argv[3] ? [process.argv[3]] : ["session-polish", "panels", "browser"];
+for (const scenario of scenarios) await run(scenario);

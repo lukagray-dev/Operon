@@ -42,6 +42,14 @@ pub struct TurnAttachment {
     pub data_base64: Option<String>,
 }
 
+/// Replace a historical user prompt and keep its selected attachment references.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TurnEdit {
+    pub message_id: String,
+    #[serde(default)]
+    pub retained_media_ids: Vec<String>,
+}
+
 /// Parameters required to start a `SessionRunner` turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnRequest {
@@ -51,6 +59,7 @@ pub struct TurnRequest {
     pub text: String,
     /// Uploaded attachments.
     pub attachments: Vec<TurnAttachment>,
+    pub edit: Option<TurnEdit>,
     /// Optional provider override from UI footer.
     pub provider: Option<String>,
     /// Optional model override from UI footer.
@@ -266,6 +275,7 @@ mod tests {
             session_id: created.id.clone(),
             text: "Say hello".into(),
             attachments: vec![],
+            edit: None,
             provider: Some("openai".into()),
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Medium),
@@ -350,6 +360,7 @@ mod tests {
             session_id: created.id.clone(),
             text: "Wait forever".into(),
             attachments: vec![],
+            edit: None,
             provider: Some("openai".into()),
             model: Some("gpt-4o".into()),
             reasoning_effort: None,
@@ -448,6 +459,7 @@ mod tests {
             session_id: created.id.clone(),
             text: "Continue next phase".into(),
             attachments: vec![],
+            edit: None,
             provider: Some("openai".into()),
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Off),
@@ -624,6 +636,7 @@ mod tests {
             session_id: created.id.clone(),
             text: "Compare mobile options".into(),
             attachments: vec![],
+            edit: None,
             provider: Some("openai".into()),
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Medium),
@@ -722,6 +735,7 @@ mod tests {
             session_id: session.id.clone(),
             text: "Save then read".into(),
             attachments: vec![],
+            edit: None,
             provider: Some("openai".into()),
             model: Some("gpt-4o".into()),
             reasoning_effort: None,
@@ -866,6 +880,7 @@ mod tests {
             session_id: created.id.clone(),
             text: "/plan Update port to 8080".into(),
             attachments: vec![],
+            edit: None,
             provider: Some("openai".into()),
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Medium),
@@ -1194,6 +1209,7 @@ mod tests {
             session_id: created.id.clone(),
             text: "Fill my name in the open form".into(),
             attachments: vec![],
+            edit: None,
             provider: Some("openai".into()),
             model: Some("gpt-4o".into()),
             reasoning_effort: Some(ReasoningEffort::Off),

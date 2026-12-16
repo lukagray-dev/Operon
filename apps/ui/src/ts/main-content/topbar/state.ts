@@ -5,6 +5,7 @@
  * can be exhaustively unit-tested in Node without a browser.
  */
 
+import { isSummaryPanelEligible } from "../summary-panel/state.js";
 import type { AppStateSnapshot } from "../../shared/state.js";
 import type { SessionBundle, SessionMode, SessionSummary } from "../../shared/types.js";
 import type { FloatingMenuCoords, TopbarDisplayModel } from "./types.js";
@@ -23,7 +24,7 @@ const VIEWPORT_MARGIN_PX = 8;
  *   (when open) and Right Sidebar (New Conversation & Settings live in VS Code's view
  *   titlebar, and Summary / Open in are omitted from `•••`).
  * - `chrome`: Left shows sidebar toggle + session title when open; Right shows `•••`
- *   (when open), Settings, New Chat, and Right Sidebar, moving Share & Summary into `•••`.
+ *   (when open), Settings, New Chat, and Right Sidebar, moving Share into `•••`.
  */
 export function buildTopbarDisplayModel(
   snapshot: AppStateSnapshot,
@@ -40,11 +41,7 @@ export function buildTopbarDisplayModel(
   const isDesktop = host === "desktop";
   const isVsCode = host === "vscode";
   const isResearchMode = snapshot.activeMode === "research";
-  const isWorkSession = !isResearchMode && activeSession?.mode === "work";
-  const canShowSummary =
-    hasActiveSession &&
-    isWorkSession &&
-    (isDesktop || (isMobile && snapshot.remoteStatus.connected));
+  const canShowSummary = isSummaryPanelEligible(snapshot, sessions);
 
   return {
     hostKind: host,
@@ -64,23 +61,22 @@ export function buildTopbarDisplayModel(
     showSettingsButton: isMobile ? !hasActiveSession : !isDesktop && !isVsCode,
     showNewChatButton: !isDesktop && !isVsCode,
     showShareButton: isDesktop && hasActiveSession,
-    // Summary Panel is Work-only on Desktop and connected Mobile Remote Cockpit.
-    showSummaryButton: isDesktop && canShowSummary,
+    showSummaryButton: hasActiveSession && !isMobile && canShowSummary,
     showRightSidebarButton: !isMobile,
 
     summaryActive: canShowSummary && snapshot.overviewOpen,
     rightSidebarActive: snapshot.rightSidebarOpen,
 
     // Anything excluded from a surface's topbar moves into that surface's `•••` menu
-    // (VS Code and Chrome omit Summary; Research mode omits Summary everywhere).
     overflowShareInMore: !isDesktop && hasActiveSession,
-    overflowSummaryInMore: isMobile && canShowSummary,
+    overflowSummaryInMore: isMobile && hasActiveSession && canShowSummary,
     overflowRightSidebarInMore: isMobile && hasActiveSession,
     overflowSettingsInMore: isMobile && hasActiveSession,
 
     canCopyWorkingDir: !isMobile && Boolean(activeSession?.workspace_dir),
-    canOpenIn: !isMobile && !isVsCode,
-    canOpenWorkspaceTargets: !isMobile && !isVsCode && Boolean(activeSession?.workspace_dir),
+    canOpenIn: !isResearchMode && !isMobile && !isVsCode,
+    canOpenWorkspaceTargets:
+      !isResearchMode && !isMobile && !isVsCode && Boolean(activeSession?.workspace_dir),
     canMoveToProject:
       !isMobile &&
       activeSession !== null &&

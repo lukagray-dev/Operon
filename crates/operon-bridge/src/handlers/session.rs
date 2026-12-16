@@ -16,6 +16,8 @@
 use operon_rs::config::schema::{HostKind, SessionMode};
 use operon_rs::context::types::{MessageFeedbackValue, ReasoningEffort};
 use operon_rs::events::{SessionCommand, SessionEvent};
+use operon_rs::session::runner::TurnEdit;
+use operon_rs::session::store::media::{delete_session_media, read_session_media};
 use operon_rs::session::store::work::list_workspace_entries;
 use operon_rs::session::workspace::{checkout_branch, list_branches};
 use operon_rs::session::{
@@ -61,6 +63,7 @@ struct SessionSendParams {
     text: String,
     #[serde(default)]
     attachments: Vec<TurnAttachment>,
+    edit: Option<TurnEdit>,
     #[serde(default)]
     provider: Option<String>,
     #[serde(default)]
@@ -71,6 +74,12 @@ struct SessionSendParams {
     auto_approve: Option<bool>,
     #[serde(default)]
     plan_mode: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionMediaParams {
+    session_id: String,
+    media_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -148,6 +157,8 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
         "session.get" => handle_get(state, params).await,
         "session.create" => handle_create(state, params).await,
         "session.send" => handle_send(state, params).await,
+        "session.media_read" => handle_media(state, params, false).await,
+        "session.media_delete" => handle_media(state, params, true).await,
         "session.cancel" => handle_cancel(state, params).await,
         "session.rollback" => handle_rollback(state, params).await,
         "session.fork" => handle_fork(state, params).await,
@@ -218,22 +229,40 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
             "session.send requires a non-empty session_id",
         ));
     }
-    if req.text.trim().is_empty() && req.attachments.is_empty() {
+    if req.text.trim().is_empty()
+        && req.attachments.is_empty()
+        && req
+            .edit
+            .as_ref()
+            .is_none_or(|edit| edit.retained_media_ids.is_empty())
+    {
         return Err(RpcError::new(
             ERR_INVALID_PARAMS,
             "session.send requires non-empty text or attachments",
         ));
     }
 
-    // Verify the session bundle exists before returning `{ accepted: true }`.
+    // Serialize turn registration with media deletion. Editing an active turn
+    // would let its runner save over the replacement, so wait for it to finish.
+    let mut active = state.active_sessions.write().await;
+    if req.edit.is_some() && active.contains_key(&session_id) {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Finish the active turn before editing",
+        ));
+    }
     let _bundle = state
         .session_store
         .load_bundle(&session_id)
         .await
         .map_err(|e| RpcError::from_operon(&e))?;
-
-    // Cooperatively cancel any pre-existing active turn on this same session.
-    if let Some(prev_tx) = state.active_sessions.write().await.remove(&session_id) {
+    if req.edit.is_some() && _bundle.connector_id.is_some() {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Connector sessions cannot be edited",
+        ));
+    }
+    if let Some(prev_tx) = active.remove(&session_id) {
         let _ = prev_tx.send(SessionCommand::Cancel).await;
     }
 
@@ -244,6 +273,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         session_id: session_id.clone(),
         text: req.text,
         attachments: req.attachments,
+        edit: req.edit,
         provider: req.provider,
         model: req.model,
         reasoning_effort: req.reasoning_effort,
@@ -251,10 +281,8 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         plan_mode: req.plan_mode,
     });
 
-    {
-        let mut active = state.active_sessions.write().await;
-        active.insert(session_id.clone(), cmd_tx.clone());
-    }
+    active.insert(session_id.clone(), cmd_tx.clone());
+    drop(active);
 
     let sink_opt = state.sink();
     let pump_handle = if let Some(sink) = sink_opt {
@@ -286,6 +314,52 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
     Ok(json!({ "accepted": true }))
 }
 
+async fn handle_media(state: &BridgeState, params: Value, delete: bool) -> Result<Value, RpcError> {
+    let req: SessionMediaParams = parse_params("session media", params)?;
+    // Keep sends and deletes mutually exclusive until the modified history is saved.
+    let active = if delete {
+        Some(state.active_sessions.write().await)
+    } else {
+        None
+    };
+    if active
+        .as_ref()
+        .is_some_and(|sessions| sessions.contains_key(&req.session_id))
+    {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Finish the active turn before removing media",
+        ));
+    }
+    let bundle = state
+        .session_store
+        .load_bundle(&req.session_id)
+        .await
+        .map_err(|error| RpcError::from_operon(&error))?;
+    if bundle.id != req.session_id
+        || bundle.connector_id.is_some()
+        || !(bundle.id.starts_with("wrk_") || bundle.id.starts_with("res_"))
+    {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Expected a Work or Research session",
+        ));
+    }
+    if delete {
+        delete_session_media(&state.session_store, bundle, &req.media_id)
+            .await
+            .map_err(|error| RpcError::from_operon(&error))?;
+        drop(active);
+        Ok(json!({"ok":true}))
+    } else {
+        let (mime_type, data_base64) =
+            read_session_media(&state.session_store, &bundle, &req.media_id)
+                .await
+                .map_err(|error| RpcError::from_operon(&error))?;
+        Ok(json!({"mime_type":mime_type,"data_base64":data_base64}))
+    }
+}
+
 async fn handle_cancel(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionIdParams = parse_params("session.cancel", params)?;
     let session_id = req.session_id.trim();
@@ -310,12 +384,8 @@ async fn handle_cancel(state: &BridgeState, params: Value) -> Result<Value, RpcE
 
 async fn handle_rollback(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionRollbackParams = parse_params("session.rollback", params)?;
-    if let Some(tx) = state
-        .active_sessions
-        .write()
-        .await
-        .remove(req.session_id.trim())
-    {
+    let mut active = state.active_sessions.write().await;
+    if let Some(tx) = active.remove(req.session_id.trim()) {
         let _ = tx.send(SessionCommand::Cancel).await;
     }
     let bundle = rollback_session(
@@ -331,6 +401,7 @@ async fn handle_rollback(state: &BridgeState, params: Value) -> Result<Value, Rp
 
 async fn handle_fork(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionForkParams = parse_params("session.fork", params)?;
+    let _session_guard = state.active_sessions.write().await;
     let summary = fork_session(
         &state.session_store,
         &req.session_id,
@@ -343,6 +414,7 @@ async fn handle_fork(state: &BridgeState, params: Value) -> Result<Value, RpcErr
 
 async fn handle_feedback(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionFeedbackParams = parse_params("session.feedback", params)?;
+    let _session_guard = state.active_sessions.write().await;
     let res = set_message_feedback(
         &state.session_store,
         &req.session_id,
@@ -357,6 +429,7 @@ async fn handle_feedback(state: &BridgeState, params: Value) -> Result<Value, Rp
 
 async fn handle_move(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionMoveParams = parse_params("session.move", params)?;
+    let _session_guard = state.active_sessions.write().await;
     let summary = state
         .session_store
         .move_session(&req.session_id, req.workspace_dir)
@@ -367,6 +440,7 @@ async fn handle_move(state: &BridgeState, params: Value) -> Result<Value, RpcErr
 
 async fn handle_rename(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionRenameParams = parse_params("session.rename", params)?;
+    let _session_guard = state.active_sessions.write().await;
     let summary = state
         .session_store
         .rename_session(&req.session_id, &req.title)
@@ -377,6 +451,7 @@ async fn handle_rename(state: &BridgeState, params: Value) -> Result<Value, RpcE
 
 async fn handle_pin(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionPinParams = parse_params("session.pin", params)?;
+    let _session_guard = state.active_sessions.write().await;
     let summary = state
         .session_store
         .pin_session(&req.session_id, req.pinned)
@@ -387,12 +462,8 @@ async fn handle_pin(state: &BridgeState, params: Value) -> Result<Value, RpcErro
 
 async fn handle_delete(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
     let req: SessionIdParams = parse_params("session.delete", params)?;
-    if let Some(tx) = state
-        .active_sessions
-        .write()
-        .await
-        .remove(req.session_id.trim())
-    {
+    let mut active = state.active_sessions.write().await;
+    if let Some(tx) = active.remove(req.session_id.trim()) {
         let _ = tx.send(SessionCommand::Cancel).await;
     }
     state

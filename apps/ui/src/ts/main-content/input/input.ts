@@ -17,6 +17,11 @@ import { sidebarState } from "../../left-sidebar/state.js";
 import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import { openSideQuestion } from "../../right-sidebar/main-content/side-question/actions.js";
 import { getRpc } from "../../shared/rpc.js";
+import {
+  createDraftAttachmentTile,
+  DRAFT_ATTACHMENT_LIMIT,
+  readDraftAttachment,
+} from "../../shared/attachmentPreview.js";
 import { appState } from "../../shared/state.js";
 import { notifyUserPromptSubmitted } from "../messages/messages.js";
 import type {
@@ -52,16 +57,10 @@ import {
   buildInputDisplayModel,
   computeTextareaAutoHeight,
   detectInputTrigger,
-  formatFileSize,
   isConnectorSession,
   parseSideQuestionPrompt,
 } from "./state.js";
-import type {
-  InputAttachmentDraft,
-  InputDisplayModel,
-  InputLocalState,
-  InputTriggerMatch,
-} from "./types.js";
+import type { InputDisplayModel, InputLocalState, InputTriggerMatch } from "./types.js";
 import { WebViewVoiceController } from "./voice.js";
 
 const MAX_TEXTAREA_LINES = 6.5;
@@ -84,6 +83,7 @@ const localState: InputLocalState = {
 let lastLoadedContextSessionId: string | null = null;
 let lastLoadedBranchWorkspace: string | null = null;
 let attachmentSeq = 1;
+let pendingAttachmentReads = 0;
 let currentModel: InputDisplayModel | null = null;
 let voiceErrorTooltip: string | null = null;
 let providerCatalogPromise: Promise<void> | null = null;
@@ -122,57 +122,28 @@ function resizeTextarea(textarea: HTMLTextAreaElement): void {
 
 function renderAttachments(): void {
   const container = document.getElementById("input-attachments");
-  if (!container) {
-    return;
-  }
-
-  container.textContent = "";
-  if (localState.attachments.length === 0) {
-    container.hidden = true;
-    return;
-  }
-
-  container.hidden = false;
-  for (const item of localState.attachments) {
-    const chip = document.createElement("div");
-    chip.className = "input-attachment-chip";
-
-    const icon = document.createElement("span");
-    icon.className = `ui-icon ${item.isImage ? "icon-input-image" : "icon-input-file"}`;
-    icon.setAttribute("aria-hidden", "true");
-    chip.appendChild(icon);
-
-    const name = document.createElement("span");
-    name.className = "input-attachment-name";
-    name.textContent = item.filename;
-    chip.appendChild(name);
-
-    const size = document.createElement("span");
-    size.className = "input-attachment-size";
-    size.textContent = formatFileSize(item.sizeBytes);
-    chip.appendChild(size);
-
-    const removeBtn = document.createElement("button");
-    removeBtn.type = "button";
-    removeBtn.className = "input-attachment-remove";
-    removeBtn.setAttribute("aria-label", `Remove ${item.filename}`);
-    removeBtn.setAttribute("data-tooltip", "Remove attachment");
-
-    const closeIcon = document.createElement("span");
-    closeIcon.className = "ui-icon icon-input-x";
-    closeIcon.setAttribute("aria-hidden", "true");
-    removeBtn.appendChild(closeIcon);
-
-    removeBtn.addEventListener("click", (event) => {
-      event.stopPropagation();
-      localState.attachments = localState.attachments.filter((a) => a.id !== item.id);
-      renderAttachments();
-      renderInputPanel();
-    });
-
-    chip.appendChild(removeBtn);
-    container.appendChild(chip);
-  }
+  if (!container) return;
+  container.hidden = localState.attachments.length === 0;
+  container.replaceChildren(
+    ...localState.attachments.map((item) =>
+      createDraftAttachmentTile(
+        {
+          filename: item.filename,
+          mimeType: item.mimeType,
+          load: item.dataBase64
+            ? async () => `data:${item.mimeType};base64,${item.dataBase64}`
+            : undefined,
+        },
+        () => {
+          localState.attachments = localState.attachments.filter(
+            (attachment) => attachment.id !== item.id,
+          );
+          renderAttachments();
+          renderInputPanel();
+        },
+      ),
+    ),
+  );
 }
 
 function renderInputPanel(): void {
@@ -248,7 +219,7 @@ function renderInputPanel(): void {
     const sideQuestion = parseSideQuestionPrompt(localState.draftText) !== null;
     const stopping = model.isStreaming && !sideQuestion;
     const hasDraft = localState.draftText.trim().length > 0 || localState.attachments.length > 0;
-    sendBtn.disabled = !model.canSubmit;
+    sendBtn.disabled = !model.canSubmit || (!stopping && pendingAttachmentReads > 0);
     sendBtn.classList.toggle("is-streaming", stopping);
     sendBtn.classList.toggle("is-ready", model.canSubmit && !stopping);
     sendBtn.setAttribute(
@@ -459,39 +430,31 @@ function loadProviderCatalog(): Promise<void> {
   return task;
 }
 
-function readFileAsBase64(file: File): Promise<string | undefined> {
-  if (file.size > 4 * 1024 * 1024) {
-    return Promise.resolve(undefined);
-  }
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const comma = result.indexOf(",");
-      resolve(comma >= 0 ? result.slice(comma + 1) : undefined);
-    };
-    reader.onerror = () => resolve(undefined);
-    reader.readAsDataURL(file);
-  });
-}
-
 async function addFilesToDraft(files: FileList | File[]): Promise<void> {
-  const list = Array.from(files);
-  for (const file of list) {
-    const dataBase64 = await readFileAsBase64(file);
-    const mimeType = file.type || "application/octet-stream";
-    const draft: InputAttachmentDraft = {
-      id: `att_${attachmentSeq++}`,
-      filename: file.name,
-      mimeType,
-      sizeBytes: file.size,
-      isImage: mimeType.startsWith("image/"),
-      dataBase64,
-    };
-    localState.attachments.push(draft);
-  }
-  renderAttachments();
+  const status = document.getElementById("input-attachment-status");
+  if (status) status.textContent = "";
+  pendingAttachmentReads++;
   renderInputPanel();
+  try {
+    const results = await Promise.allSettled(
+      Array.from(files, async (file) => ({
+        id: `att_${attachmentSeq++}`,
+        filename: file.name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        isImage: file.type.startsWith("image/"),
+        dataBase64: await readDraftAttachment(file),
+      })),
+    );
+    for (const result of results) {
+      if (result.status === "fulfilled") localState.attachments.push(result.value);
+      else if (status) status.textContent = String(result.reason);
+    }
+  } finally {
+    pendingAttachmentReads--;
+    renderAttachments();
+    renderInputPanel();
+  }
 }
 
 /** Append browser context to the same editable draft used for regular prompts. */
@@ -511,8 +474,12 @@ export function appendBrowserComment(comment: string): boolean {
 
 /** Queue an actual image attachment, so the normal send/remove flow owns it. */
 export function appendBrowserScreenshot(dataBase64: string, sizeBytes: number): boolean {
-  if (isConnectorSession(getDisplayModel().activeSession) ||
-      sizeBytes <= 0 || sizeBytes > 4 * 1024 * 1024) return false;
+  if (
+    isConnectorSession(getDisplayModel().activeSession) ||
+    sizeBytes <= 0 ||
+    sizeBytes > DRAFT_ATTACHMENT_LIMIT
+  )
+    return false;
   localState.attachments.push({
     id: `att_${attachmentSeq++}`,
     filename: "browser-screenshot.png",
@@ -528,6 +495,7 @@ export function appendBrowserScreenshot(dataBase64: string, sizeBytes: number): 
 }
 
 async function submitPrompt(): Promise<void> {
+  if (pendingAttachmentReads) return;
   const sidePrompt = parseSideQuestionPrompt(localState.draftText);
   if (sidePrompt !== null) {
     const model = getDisplayModel();

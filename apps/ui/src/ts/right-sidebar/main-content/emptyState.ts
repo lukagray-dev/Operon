@@ -1,15 +1,9 @@
-/**
- * Right Sidebar Empty State Renderer
- * (`apps/ui/src/ts/right-sidebar/main-content/emptyState.ts`).
- *
- * Matches Screenshot 2 & 4 (without Background Tasks):
- * 1. Top `Search or enter a URL` omnibox + `⋮` menu (lives inside Empty State, not Tabbar)
- * 2. Quick Actions (`Review`, `Open File`, `Terminal`, `Browser`, `Side Question`)
- * 3. `Artifacts` section with live count badge
- * 4. `Modified Files` section with dev-tools file icons, basename, and directory path
- */
-
+/** Sidebar home and shared conversation sections used by the summary. */
 import { openBrowser } from "./browser/browser.js";
+import { openAppLink } from "../../shared/links.js";
+import { renderSubagentCard } from "../../main-content/messages/asistant/work-group/tool-card-renderers.js";
+import { messagesState } from "../../main-content/messages/shared/state.js";
+import { createSessionMediaRow } from "./media/media.js";
 import { openSavedSideChat } from "./side-question/actions.js";
 import { getSideChats } from "./side-question/archive.js";
 import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/work-group/tool-file-meta.js";
@@ -122,172 +116,195 @@ function openEmptyOverflowMenu(anchorBtn: HTMLButtonElement): void {
   menu.style.top = `${Math.round(top)}px`;
 }
 
-function buildDynamicSections(model: RightSidebarDisplayModel): DocumentFragment {
-  const frag = document.createDocumentFragment();
+/** Every section and action is rendered here for both navigation surfaces. */
+export function buildSessionSections(model: RightSidebarDisplayModel): DocumentFragment {
+  const sections = document.createDocumentFragment();
+  const query = model.searchQuery.trim().toLowerCase();
+  const isResearch = model.mode === "research";
+  const isCurrent = model.sessionId === messagesState.getSessionId();
+  const sources = isCurrent ? messagesState.getSources() : [];
+  const chats = getSideChats().filter(
+    (chat) => chat.mode === model.mode && (!model.sessionId || chat.session_id === model.sessionId),
+  );
+  const leaveFloatingSummary = (row: HTMLElement): void => {
+    if (row.closest('#summary-panel:not([data-layout="docked"])')) appState.setOverviewOpen(false);
+  };
 
-  // 1. Primary 5 quick actions (`Review`, `Open File`, `Terminal`, `Browser`, `Side Question`)
-  const actionsList = document.createElement("nav");
-  actionsList.className = "right-sidebar-actions-list";
-  actionsList.setAttribute("aria-label", "Workspace tools");
-
+  const actions = document.createElement("nav");
+  actions.className = "right-sidebar-actions-list";
+  actions.setAttribute("aria-label", "Session tools");
   for (const action of model.quickActions) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "right-sidebar-action-row";
-    btn.dataset.rightSidebarAction = action.id;
-
-    btn.appendChild(createIcon(action.iconClass));
-
-    const label = document.createElement("span");
-    label.className = "right-sidebar-action-label";
-    label.textContent = action.label;
-    btn.appendChild(label);
-
-    btn.addEventListener("click", () => {
-      if (action.id === "browser") openBrowser();
-      else rightSidebarState.openTab({ kind: mapTargetToTabKind(action.id) });
-    });
-
-    actionsList.appendChild(btn);
+    const button = itemButton(action.label, action.iconClass);
+    button.className = "right-sidebar-action-row";
+    button.setAttribute("aria-pressed", String(model.isOpen && action.isActive));
+    button.dataset.rightSidebarAction = action.id;
+    button.onclick = () => {
+      leaveFloatingSummary(button);
+      if (action.id === "browser") {
+        if (model.hostKind === "desktop") openBrowser();
+        else openAppLink("https://www.google.com/");
+      } else {
+        rightSidebarState.openTab({
+          kind: mapTargetToTabKind(action.id),
+          title: isResearch ? "New Side Chat" : undefined,
+        });
+        appState.openSummaryTarget(action.id);
+      }
+    };
+    actions.append(button);
   }
-  frag.appendChild(actionsList);
+  sections.append(actions);
 
-  // 2. Artifacts section (Walkthrough, Implementation Plan, etc.)
-  const artifactsSection = document.createElement("section");
-  artifactsSection.className = "right-sidebar-section";
-  artifactsSection.appendChild(createSectionHeader("Artifacts", model.totalArtifactCount));
-
-  if (model.artifacts.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "right-sidebar-empty-hint";
-    empty.textContent = model.searchQuery.trim()
-      ? "No matching artifacts."
-      : "No artifacts generated in this session yet.";
-    artifactsSection.appendChild(empty);
-  } else {
+  function section(title: string, count: number, rows: HTMLElement[], empty: string): void {
+    const container = document.createElement("section");
+    container.className = "right-sidebar-section";
+    container.append(createSectionHeader(title, count));
     const list = document.createElement("div");
     list.className = "right-sidebar-section-list";
-    for (const artifact of model.artifacts) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "right-sidebar-item-row";
-      row.title = artifact.path;
+    if (rows.length) list.append(...rows);
+    else {
+      const hint = document.createElement("div");
+      hint.className = "right-sidebar-empty-hint";
+      hint.textContent = query ? "No matches." : empty;
+      list.append(hint);
+    }
+    container.append(list);
+    sections.append(container);
+  }
 
-      const iconClass =
+  if (isResearch) {
+    section(
+      "Sources",
+      sources.length,
+      sources
+        .filter((source) =>
+          [source.title, source.url].some((value) => value.toLowerCase().includes(query)),
+        )
+        .map((source) => {
+          const row = itemButton(source.title || source.url, "icon-right-sidebar-browser");
+          row.title = source.url;
+          row.onclick = () => {
+            leaveFloatingSummary(row);
+            openAppLink(source.url);
+          };
+          return row;
+        }),
+      "No sources in this session.",
+    );
+  } else {
+    section(
+      "Sub Agents",
+      model.subAgents.length,
+      model.subAgents
+        .filter((agent) =>
+          [agent.tool_title, agent.tool_args].some((value) => value?.toLowerCase().includes(query)),
+        )
+        .map(renderSubagentCard),
+      "No sub agents in this session.",
+    );
+  }
+
+  section(
+    "Artifacts",
+    model.totalArtifactCount,
+    model.artifacts.map((artifact) => {
+      const row = itemButton(
+        artifact.title,
         artifact.kind === "walkthrough"
           ? "icon-right-sidebar-walkthrough"
-          : "icon-right-sidebar-plan";
-      row.appendChild(createIcon(iconClass));
-
-      const title = document.createElement("span");
-      title.className = "right-sidebar-item-title";
-      title.textContent = artifact.title;
-      row.appendChild(title);
-
-      row.addEventListener("click", () => {
+          : "icon-right-sidebar-plan",
+      );
+      row.title = artifact.path;
+      row.onclick = () => {
+        leaveFloatingSummary(row);
         rightSidebarState.openTab({
           kind: "artifacts",
           title: artifact.title,
           filePath: artifact.path,
         });
-      });
-      list.appendChild(row);
-    }
-    artifactsSection.appendChild(list);
+        appState.setRightSidebarOpen(true);
+      };
+      return row;
+    }),
+    "No artifacts in this session.",
+  );
+
+  function appendChats(): void {
+    section(
+      isResearch ? "Side Chat" : "Side Chats",
+      chats.length,
+      chats
+        .filter((chat) => chat.title.toLowerCase().includes(query))
+        .map((chat) => {
+          const row = itemButton(chat.title, "icon-right-sidebar-side-question");
+          row.dataset.sideChatId = chat.thread_id;
+          row.onclick = () => {
+            leaveFloatingSummary(row);
+            void openSavedSideChat(chat);
+          };
+          return row;
+        }),
+      "No saved side chats.",
+    );
   }
-  frag.appendChild(artifactsSection);
 
-  const chats = getSideChats();
-  const query = model.searchQuery.trim().toLowerCase();
-  const visibleChats = chats.filter((chat) => chat.title.toLowerCase().includes(query));
-  const sideChatSection = document.createElement("section");
-  sideChatSection.className = "right-sidebar-section";
-  sideChatSection.append(createSectionHeader("Side Chats", chats.length));
-  const chatList = document.createElement("div");
-  chatList.className = "right-sidebar-section-list";
-  for (const chat of visibleChats) {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "right-sidebar-item-row";
-    row.dataset.sideChatId = chat.thread_id;
-    row.title = chat.title;
-    const label = document.createElement("span");
-    label.className = "right-sidebar-item-title";
-    label.textContent = chat.title;
-    row.append(createIcon("icon-right-sidebar-side-question"), label);
-    row.onclick = () => void openSavedSideChat(chat);
-    chatList.append(row);
+  if (!isResearch) appendChats();
+  const sessionId = model.sessionId;
+  section(
+    "Media",
+    model.totalMediaCount,
+    sessionId ? model.media.map((item) => createSessionMediaRow(sessionId, item)) : [],
+    "No media in this session.",
+  );
+  if (isResearch) appendChats();
+
+  if (!isResearch && model.hostKind !== "vscode") {
+    section(
+      "Modified Files",
+      model.totalModifiedCount,
+      model.modifiedFiles.map((file) => {
+        const row = itemButton(file.fileName, "icon-right-sidebar-open-file");
+        row.className = "right-sidebar-modified-row";
+        row.title = file.path;
+        const name = row.querySelector(".right-sidebar-item-title");
+        name?.classList.replace("right-sidebar-item-title", "right-sidebar-modified-name");
+        const iconSrc = resolveDevToolFileIcon(file.path);
+        if (iconSrc) {
+          const icon = document.createElement("img");
+          icon.className = "right-sidebar-file-icon";
+          icon.src = iconSrc;
+          icon.alt = "";
+          row.firstElementChild?.replaceWith(icon);
+        }
+        if (file.dirPath) {
+          const directory = document.createElement("span");
+          directory.className = "right-sidebar-modified-dir";
+          directory.textContent = file.dirPath;
+          row.append(directory);
+        }
+        row.onclick = () => {
+          leaveFloatingSummary(row);
+          rightSidebarState.openTab({ kind: "explorer", filePath: file.path });
+          appState.openSummaryTarget("files");
+        };
+        return row;
+      }),
+      "No modified files in this session.",
+    );
   }
-  if (!visibleChats.length) {
-    const empty = document.createElement("div");
-    empty.className = "right-sidebar-empty-hint";
-    empty.textContent = query ? "No matching Side Chats." : "No saved Side Chats.";
-    chatList.append(empty);
-  }
-  sideChatSection.append(chatList);
-  frag.append(sideChatSection);
 
-  // The extension already has native Source Control and Explorer views.
-  if (model.hostKind === "vscode") return frag;
+  return sections;
+}
 
-  // 3. Modified Files section (`[file-icon] basename   dir/path`)
-  const modifiedSection = document.createElement("section");
-  modifiedSection.className = "right-sidebar-section";
-  modifiedSection.appendChild(createSectionHeader("Modified Files", model.totalModifiedCount));
-
-  if (model.modifiedFiles.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "right-sidebar-empty-hint";
-    empty.textContent = model.searchQuery.trim()
-      ? "No matching modified files."
-      : "No modified files in this session yet.";
-    modifiedSection.appendChild(empty);
-  } else {
-    const list = document.createElement("div");
-    list.className = "right-sidebar-section-list";
-    for (const file of model.modifiedFiles) {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "right-sidebar-modified-row";
-      row.title = file.path;
-
-      const iconSrc = resolveDevToolFileIcon(file.path);
-      if (iconSrc) {
-        const img = document.createElement("img");
-        img.className = "right-sidebar-file-icon";
-        img.src = iconSrc;
-        img.alt = "";
-        img.setAttribute("aria-hidden", "true");
-        row.appendChild(img);
-      } else {
-        row.appendChild(createIcon("icon-right-sidebar-open-file"));
-      }
-
-      const nameEl = document.createElement("span");
-      nameEl.className = "right-sidebar-modified-name";
-      nameEl.textContent = file.fileName;
-      row.appendChild(nameEl);
-
-      if (file.dirPath) {
-        const dirEl = document.createElement("span");
-        dirEl.className = "right-sidebar-modified-dir";
-        dirEl.textContent = file.dirPath;
-        row.appendChild(dirEl);
-      }
-
-      row.addEventListener("click", () => {
-        rightSidebarState.openTab({
-          kind: "explorer",
-          filePath: file.path,
-        });
-      });
-      list.appendChild(row);
-    }
-    modifiedSection.appendChild(list);
-  }
-  frag.appendChild(modifiedSection);
-
-  return frag;
+function itemButton(title: string, iconClass: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "right-sidebar-item-row";
+  const text = document.createElement("span");
+  text.className = "right-sidebar-item-title";
+  text.textContent = title;
+  button.append(createIcon(iconClass), text);
+  return button;
 }
 
 /**
@@ -321,8 +338,7 @@ export function renderRightSidebarEmptyState(
     inputEl.id = "right-sidebar-search-input";
     inputEl.className = "right-sidebar-search-input";
     inputEl.type = "text";
-    inputEl.placeholder =
-      model.hostKind === "desktop" ? "Search or enter a URL" : "Search artifacts";
+    inputEl.placeholder = model.hostKind === "desktop" ? "Search or enter a URL" : "Search session";
     inputEl.setAttribute("aria-label", inputEl.placeholder);
     inputEl.autocomplete = "off";
     inputEl.spellcheck = false;
@@ -389,5 +405,5 @@ export function renderRightSidebarEmptyState(
     clearBtn.hidden = model.searchQuery.length === 0;
   }
 
-  sectionsWrap.replaceChildren(buildDynamicSections(model));
+  sectionsWrap.replaceChildren(buildSessionSections(model));
 }

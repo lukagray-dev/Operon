@@ -12,14 +12,7 @@ export type SummaryPanelLayoutMode = "hidden" | "docked" | "floating" | "bottom-
 /** Primary navigation actions displayed at the top of the Summary Panel. */
 export type SummaryNavActionId = RightSidebarTabId;
 
-/** Inline sub-view modes shown when `right-sidebar/` is not mounted or when inspecting an item. */
-export type SummarySubView =
-  | { kind: "overview" }
-  | { kind: "action"; target: SummaryNavActionId }
-  | { kind: "artifact"; artifactId: string }
-  | { kind: "media"; mediaId: string };
-
-/** Descriptor for one of the four primary navigation rows (`Review`, `Files`, `Terminal`, `Side Chat`). */
+/** Descriptor shared with the sidebar navigation. */
 export interface SummaryNavActionDescriptor {
   id: SummaryNavActionId;
   label: string;
@@ -61,7 +54,7 @@ export interface SummaryArtifactItem {
   previewContent: string;
 }
 
-/** Media attachment entry extracted from `media_ref` user blocks or `view_media` calls. */
+/** Media attachment entry extracted from uploaded `media_ref` user blocks. */
 export interface SummaryMediaItem {
   mediaId: string;
   filename: string;

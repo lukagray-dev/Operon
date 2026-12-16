@@ -331,3 +331,18 @@ html[data-host="mobile"] .right-sidebar[data-layout="overlay"] {
     transform: translateX(0);
   }
 }
+
+/* Use the titlebar's state glyphs, mirrored for panels on the right. */
+.ui-icon.icon-sidebar-state {
+  -webkit-mask-image: url("../../assets/icons/titlebar/sidebar-closed.svg");
+  mask-image: url("../../assets/icons/titlebar/sidebar-closed.svg");
+}
+
+[aria-pressed="true"] > .ui-icon.icon-sidebar-state {
+  -webkit-mask-image: url("../../assets/icons/titlebar/sidebar-opened.svg");
+  mask-image: url("../../assets/icons/titlebar/sidebar-opened.svg");
+}
+
+.ui-icon.icon-sidebar-state-right {
+  transform: scaleX(-1);
+}

@@ -225,7 +225,7 @@ test("buildRightSidebarDisplayModel exposes 5 quick actions, Artifacts, Modified
     assert.equal(model.layoutMode, "docked");
     assert.deepEqual(
       model.quickActions.map((a) => a.label),
-      ["Review", "Open File", "Terminal", "Browser", "Side Question"],
+      ["Open File", "Review", "Terminal", "Browser", "Side Question"],
     );
     assert.equal(model.totalArtifactCount, 2);
     assert.ok(model.totalModifiedCount >= 2);

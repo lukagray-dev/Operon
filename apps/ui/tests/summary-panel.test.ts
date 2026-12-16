@@ -1,17 +1,10 @@
-/**
- * Comprehensive unit tests for the cross-surface Session Summary / Overview Panel:
- * - Surface & mode eligibility (`desktop` Work vs Research, `mobile` Remote Cockpit
- *   connected vs disconnected vs Research, `vscode` & `chrome` always hidden)
- * - Docked vs Floating threshold resolution on Desktop and 50% bottom-sheet on Mobile
- * - Automatic `overviewOpen` reset on Research switch, session clear, or Mobile disconnect
- * - Navigation actions (`Review`, `Files`, `Terminal`, `Side Chat`) routing to `appState`
- * - Pure extraction of `Artifacts` and `Media` (and modified files / commands) from transcripts
- * - Mobile predictive back integration (`mobileNav.ts`)
- */
-
+/** Verify the overview layout and mode-specific session navigation. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mapSessionBundleToUiItems } from "../src/ts/main-content/messages/shared/state.js";
+import {
+  mapSessionBundleToUiItems,
+  MessagesStateManager,
+} from "../src/ts/main-content/messages/shared/state.js";
 import {
   buildSummaryPanelDisplayModel,
   extractSummaryItemsFromMessages,
@@ -20,6 +13,7 @@ import {
   resolveSummaryPanelLayoutMode,
   SUMMARY_DOCK_MIN_STAGE_WIDTH_PX,
 } from "../src/ts/main-content/summary-panel/state.js";
+import { buildRightSidebarDisplayModel } from "../src/ts/right-sidebar/state.js";
 import { resolveMobileBackAction } from "../src/ts/shared/mobileNav.js";
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
@@ -55,50 +49,107 @@ const SAMPLE_SESSIONS: SessionSummary[] = [
   },
 ];
 
-test("isSummaryPanelEligible allows only Desktop Work and connected Mobile Remote Work", () => {
-  appState.resetForTests();
-
-  // 1. Desktop: denied when idle or in Research mode; allowed in Work mode with session.
-  appState.initHostDefaults("desktop");
-  assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
-
-  appState.selectSession("res_01", null);
-  assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
-
-  appState.setActiveMode("work");
-  appState.selectSession("wrk_01", "D:\\Operon");
-  assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), true);
-
-  // Switching back to Research mode automatically closes overviewOpen.
-  appState.setOverviewOpen(true);
-  appState.setActiveMode("research");
-  assert.equal(appState.getOverviewOpen(), false);
-  assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
-
-  // 2. Mobile: denied in Research and disconnected Work; allowed when Remote Cockpit connected.
-  appState.resetForTests();
-  appState.initHostDefaults("mobile");
-  appState.setActiveMode("work");
-  appState.selectSession("wrk_01", "D:\\Operon");
-  assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
-
-  appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
-  assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), true);
-
-  appState.setOverviewOpen(true);
-  appState.setRemoteStatus({ connected: false, deviceId: null });
-  assert.equal(appState.getOverviewOpen(), false);
-  assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
-
-  // 3. VS Code & Chrome: always disallowed even in Work mode with an active Work session.
-  for (const host of ["vscode", "chrome"] as const) {
+test("Summary opens in both modes and requires a connected cockpit on mobile", () => {
+  for (const host of ["desktop", "mobile", "vscode", "chrome"] as const) {
     appState.resetForTests();
     appState.initHostDefaults(host);
-    appState.setActiveMode("work");
-    appState.selectSession("wrk_01", "D:\\Operon");
     assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
+    for (const session of SAMPLE_SESSIONS) {
+      appState.setActiveMode(session.mode);
+      appState.selectSession(session.id, session.workspace_dir);
+      if (host === "mobile") {
+        assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
+        appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
+      }
+      assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), true);
+      appState.setOverviewOpen(true);
+      if (host === "mobile") {
+        appState.setRemoteStatus({ connected: false, deviceId: null });
+        assert.equal(appState.getOverviewOpen(), false);
+      }
+    }
+    appState.selectSession(null, null);
+    assert.equal(appState.getOverviewOpen(), false);
+  }
+  appState.resetForTests();
+});
+
+test("Work and Research summary actions match the sidebar on every host", () => {
+  for (const host of ["desktop", "vscode", "chrome", "mobile"] as const) {
+    for (const session of SAMPLE_SESSIONS) {
+      appState.resetForTests();
+      appState.initHostDefaults(host);
+      appState.setActiveMode(session.mode);
+      appState.selectSession(session.id, session.workspace_dir);
+      const snapshot = appState.getSnapshot();
+      const summary = buildSummaryPanelDisplayModel(snapshot, SAMPLE_SESSIONS, [], 960);
+      const sidebar = buildRightSidebarDisplayModel(snapshot, [], 960);
+      assert.deepEqual(
+        summary.navActions.map((action) => action.label),
+        sidebar.quickActions.map((action) => action.label),
+      );
+      if (host === "desktop" && session.mode === "research") {
+        assert.deepEqual(
+          summary.navActions.map((action) => action.label),
+          ["Browser", "Side Chat"],
+        );
+      }
+    }
+  }
+  appState.resetForTests();
+});
+
+test("Work Sub Agents publish live status and the child trace on both outcomes", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("desktop");
+  appState.setActiveMode("work");
+  const sessionId = "wrk_subagents";
+  appState.selectSession(sessionId, null);
+  const manager = new MessagesStateManager();
+  const statuses: string[][] = [];
+  manager.subscribe(() => {
+    const view = buildRightSidebarDisplayModel(appState.getSnapshot(), manager.getItems(), 960);
+    statuses.push(
+      view.subAgents.map((agent) => `${agent.subagent_session_id}:${agent.tool_status}`),
+    );
+  });
+  manager.startOptimisticTurn(sessionId, "Check the patch");
+  for (const callId of ["success", "failure"]) {
+    manager.applySessionEvent(sessionId, {
+      type: "ToolCallStart",
+      call_id: callId,
+      name: "subagent",
+    });
+    manager.applySessionEvent(sessionId, {
+      type: "SubagentSpawned",
+      call_id: callId,
+      subagent_session_id: `sub_${callId}`,
+      title: "Check patch",
+    });
+    if (callId === "success") {
+      manager.applySessionEvent(sessionId, {
+        type: "SubagentCompleted",
+        call_id: callId,
+        subagent_session_id: "sub_success",
+        summary: "Checked the patch",
+      });
+    } else {
+      manager.applySessionEvent(sessionId, {
+        type: "SubagentFailed",
+        call_id: callId,
+        subagent_session_id: "sub_failure",
+        error: "Workspace unavailable",
+      });
+    }
   }
 
+  assert.deepEqual(statuses.slice(1), [
+    ["sub_success:running"],
+    ["sub_success:completed"],
+    ["sub_success:completed", "sub_failure:running"],
+    ["sub_success:completed", "sub_failure:failed"],
+  ]);
+  manager.finishStreamingTurn();
   appState.resetForTests();
 });
 
@@ -195,7 +246,7 @@ test("extractSummaryItemsFromMessages extracts Artifacts, Media, Review files, a
     assert.ok(extracted.modifiedFiles.some((f) => f.fileName === "atomic.rs"));
     assert.ok(extracted.commands.some((c) => c.command.includes("cargo test")));
 
-    // Build full display model and verify exact 4 nav rows (Review, Files, Terminal, Side Chat).
+    // Build full display model and verify the desktop Work action order.
     appState.resetForTests();
     appState.initHostDefaults("desktop");
     appState.setActiveMode("work");
@@ -227,7 +278,7 @@ test("extractSummaryItemsFromMessages extracts Artifacts, Media, Review files, a
     assert.equal(model.canDock, true);
     assert.deepEqual(
       model.navActions.map((a) => a.label),
-      ["Review", "Files", "Terminal", "Side Chat"],
+      ["Open File", "Review", "Terminal", "Browser", "Side Question"],
     );
   } finally {
     resetRpcForTests(null);

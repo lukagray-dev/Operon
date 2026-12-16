@@ -6,6 +6,7 @@
  */
 
 import { buildGoogleSignInParams, type GoogleSignInOverrides } from "../shared/authError.js";
+import { openHostLink } from "../shared/links.js";
 import { getRpc } from "../shared/rpc.js";
 import type {
   AppConfig,
@@ -85,7 +86,7 @@ export function getSystemInfoIpc(): Promise<SystemInfoResult> {
 
 /** Opens an external HTTPS link via the host shell (`shell.open_external`). */
 export function openExternalUrlIpc(url: string): Promise<{ ok: boolean }> {
-  return getRpc().call<{ ok: boolean }>("shell.open_external", { url });
+  return openHostLink(url);
 }
 
 /**

@@ -463,6 +463,20 @@ export class MessagesStateManager {
     return turnId;
   }
 
+  /** Replace the visible history from the edited prompt onward once its turn starts. */
+  public startOptimisticEdit(
+    sessionId: string,
+    messageId: string,
+    text: string,
+    attachments: UserAttachmentBadge[],
+  ): void {
+    const index = this.items.findIndex((item) => item.kind === "user" && item.id === messageId);
+    if (index < 0) return;
+    this.items.splice(index);
+    this.startOptimisticTurn(sessionId, text, attachments);
+    for (const listener of this.resetListeners) listener();
+  }
+
   /** Applies an incoming `session.event` payload to the active streaming turn. */
   public applySessionEvent(sessionId: string, event: SessionEventPayload): void {
     if (this.sessionId && this.sessionId !== sessionId) {
@@ -616,6 +630,8 @@ export class MessagesStateManager {
             tool.subagent_session_id = event.subagent_session_id;
             tool.tool_title = `Subagent: ${event.title}`;
             this.emitStreamWorkGroup(active.id, bIdx);
+            // Overview surfaces subscribe to item changes, independent of stream rendering.
+            this.notifyChange();
           }
         });
         break;
@@ -633,6 +649,7 @@ export class MessagesStateManager {
             tool.tool_status = event.type === "SubagentFailed" ? "failed" : "completed";
             tool.tool_result = event.type === "SubagentFailed" ? event.error : event.summary;
             this.emitStreamWorkGroup(active.id, bIdx);
+            this.notifyChange();
           }
         });
         break;

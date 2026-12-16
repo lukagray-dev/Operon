@@ -4,15 +4,17 @@
  */
 
 import type { RightSidebarTabId } from "../shared/state.js";
-import type { HostKind } from "../shared/types.js";
-import type { SummaryArtifactItem } from "../main-content/summary-panel/types.js";
+import type { HostKind, SessionMode } from "../shared/types.js";
+import type { SummaryArtifactItem, SummaryMediaItem } from "../main-content/summary-panel/types.js";
+
+import type { WorkGroupToolItem } from "../main-content/messages/asistant/work-group/types.js";
 
 /** Tab / quick-action kinds hosted inside `#right-sidebar`. */
 export type RightSidebarTabKind =
-  "explorer" | "review" | "terminal" | "browser" | "side-chat" | "artifacts" | "media";
+  "explorer" | "review" | "terminal" | "browser" | "side-chat" | "artifacts";
 
 /** Quick-action identifiers shown in the Right Sidebar Empty State. */
-export type RightSidebarQuickActionId = RightSidebarTabId | "media";
+export type RightSidebarQuickActionId = RightSidebarTabId;
 
 /** Single opened tab rendered inside the First Topbar (`right-sidebar/topbar/`). */
 export interface RightSidebarTab {
@@ -60,6 +62,11 @@ export type RightSidebarLayoutMode = "hidden" | "docked" | "overlay";
  */
 export interface RightSidebarDisplayModel {
   hostKind: HostKind;
+  mode: SessionMode;
+  sessionId: string | null;
+  media: SummaryMediaItem[];
+  totalMediaCount: number;
+  subAgents: WorkGroupToolItem[];
   isOpen: boolean;
   layoutMode: RightSidebarLayoutMode;
   tabs: RightSidebarTab[];

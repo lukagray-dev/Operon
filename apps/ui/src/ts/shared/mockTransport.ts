@@ -308,16 +308,39 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     const attachments = Array.isArray(params.attachments)
       ? (params.attachments as SessionSendAttachment[])
       : [];
-    if (!text && attachments.length === 0) {
+    const summary = sessions[idx];
+    const edit = params.edit as { message_id?: string; retained_media_ids?: string[] } | undefined;
+    let transcript = sessionMessages.get(summary.id) ?? [];
+    const retained: ContentBlock[] = [];
+    if (edit) {
+      if (activeTurns.has(summary.id))
+        return errReply(id, -32602, "Finish the active turn before editing");
+      const index = transcript.findIndex(
+        (message) =>
+          message.id === edit.message_id && message.role === "user" && message.kind === "message",
+      );
+      if (index < 0) return errReply(id, -32602, "Prompt to edit no longer exists");
+      const ids = new Set(edit.retained_media_ids ?? []);
+      retained.push(
+        ...transcript[index].content.filter(
+          (block) => block.type === "media_ref" && ids.has(block.media_id),
+        ),
+      );
+      if (ids.size !== retained.length) return errReply(id, -32602, "Unknown retained attachment");
+      let cutoff = index;
+      while (cutoff > 0 && transcript[cutoff - 1].kind === "turn_timestamp") cutoff--;
+      transcript = transcript.slice(0, cutoff);
+    }
+    if (!text && attachments.length === 0 && retained.length === 0) {
       return errReply(id, -32602, "session.send requires non-empty text or attachments");
     }
 
-    const summary = sessions[idx];
     cancelActiveTurn(summary.id);
     const now = new Date().toISOString();
 
     const userBlocks: ContentBlock[] = [];
     if (text) userBlocks.push({ type: "text", text });
+    userBlocks.push(...retained);
     for (const att of attachments) {
       const mediaId = `med_${seq++}`;
       if (att.data_base64) mediaBytes.set(mediaId, att.data_base64);
@@ -330,7 +353,6 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       });
     }
 
-    const transcript = sessionMessages.get(summary.id) ?? [];
     transcript.push({
       id: `msg_${summary.id}_${seq++}`,
       role: "user",
@@ -582,6 +604,35 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         windowState.newWindowCount += 1;
         return okReply(id, { ok: true });
 
+      case "session.media_delete": {
+        const idx = findSessionIdx(params.session_id);
+        if (idx === -1) return errReply(id, -32602, "Unknown session");
+        const sessionId = sessions[idx].id;
+        if (activeTurns.has(sessionId))
+          return errReply(id, -32602, "Finish the active turn before removing media");
+        const messages = sessionMessages.get(sessionId) ?? [];
+        const mediaId = typeof params.media_id === "string" ? params.media_id : "";
+        if (!/^med_[A-Za-z0-9_]+$/.test(mediaId)) return errReply(id, -32602, "Invalid attachment");
+        for (const message of messages) {
+          message.content = message.content.filter(
+            (block) => block.type !== "media_ref" || block.media_id !== mediaId,
+          );
+        }
+        if (
+          ![...sessionMessages.values()].some((transcript) =>
+            transcript.some((message) =>
+              message.content.some(
+                (block) => block.type === "media_ref" && block.media_id === mediaId,
+              ),
+            ),
+          )
+        ) {
+          mediaBytes.delete(mediaId);
+        }
+        return okReply(id, { ok: true });
+      }
+
+      case "session.media_read":
       case "viewer.media": {
         const idx = findSessionIdx(params.session_id);
         if (idx === -1) return errReply(id, -32602, "Unknown session");
@@ -614,6 +665,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "updater.restart":
         return okReply(id, { ok: true });
 
+      case "shell.open_browser":
       case "shell.open_external": {
         const url = typeof params.url === "string" ? params.url.trim() : "";
         if (!url) return errReply(id, -32602, "Invalid params: url must be a non-empty string");

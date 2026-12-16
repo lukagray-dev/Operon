@@ -273,7 +273,7 @@ export class AppStateManager {
       settingsOpen: viewKind === "settings",
       activeSettingsTab: initialSettingsTab ?? this.state.activeSettingsTab,
     };
-    if (host === "vscode" || host === "chrome" || defaults.activeMode === "research") {
+    if (host === "vscode" || host === "chrome") {
       patch.overviewOpen = false;
     }
     if (host === "vscode") patch.rightSidebarTab = "side-chat";
@@ -533,9 +533,6 @@ export class AppStateManager {
       return false;
     }
     const patch: Partial<AppStateSnapshot> = { activeMode: mode };
-    if (mode === "research") {
-      patch.overviewOpen = false;
-    }
     if (
       mode === "work" &&
       this.state.hostKind === "vscode" &&
@@ -663,9 +660,8 @@ export class AppStateManager {
       activeSessionId: sessionId,
       activeWorkspaceDir: workspaceDir,
       activeBranchName: workspaceDir ? this.state.activeBranchName : null,
-      // When leaving a session back to empty state or opening a Research session, close Summary.
-      overviewOpen:
-        sessionId === null || sessionId.startsWith("res_") ? false : this.state.overviewOpen,
+      // Closing the active conversation clears its overview.
+      overviewOpen: sessionId !== null && this.state.overviewOpen,
     });
   }
 

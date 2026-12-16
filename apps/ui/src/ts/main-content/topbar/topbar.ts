@@ -104,6 +104,9 @@ function renderTopbar(): void {
     rightSidebarBtn.hidden = !model.showRightSidebarButton;
     rightSidebarBtn.classList.toggle("active", model.rightSidebarActive);
     rightSidebarBtn.setAttribute("aria-pressed", String(model.rightSidebarActive));
+    const label = model.rightSidebarActive ? "Hide right sidebar" : "Show right sidebar";
+    rightSidebarBtn.setAttribute("aria-label", label);
+    rightSidebarBtn.setAttribute("data-tooltip", label);
   }
 }
 

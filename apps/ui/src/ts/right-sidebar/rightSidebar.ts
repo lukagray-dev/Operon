@@ -23,7 +23,6 @@ import {
   setExplorerCacheUpdateListener,
 } from "./main-content/explorer/explorer.js";
 import { renderArtifactsView } from "./main-content/artifacts/artifacts.js";
-import { renderMediaView } from "./main-content/media/media.js";
 import { revealDirectory } from "./main-content/explorer/exp-sidebar/expSidebar.js";
 import {
   clearReadTarget,
@@ -109,9 +108,10 @@ export function renderRightSidebar(): void {
     return;
   }
 
+  const snapshot = appState.getSnapshot();
   const model = buildRightSidebarDisplayModel(
-    appState.getSnapshot(),
-    messagesState.getItems(),
+    snapshot,
+    messagesState.getSessionId() === snapshot.activeSessionId ? messagesState.getItems() : [],
     getViewportWidth(),
   );
   if (!model.isOpen || model.activeTab?.kind !== "browser") suspendBrowser();
@@ -178,12 +178,6 @@ export function renderRightSidebar(): void {
 
   if (model.activeTab.kind === "side-chat") {
     renderSideQuestionView(mainEl, model.activeTab.id);
-    return;
-  }
-
-  if (model.activeTab.kind === "media") {
-    dismissSideQuestionPopovers();
-    renderMediaView(mainEl, appState.getActiveSessionId(), enteringTab);
     return;
   }
 

@@ -127,7 +127,7 @@ test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", (
   assert.equal(idle.showNewChatButton, true);
   assert.equal(idle.showRightSidebarButton, false);
 
-  // Active Research session on Mobile: Summary is disabled in Research mode everywhere.
+  // Active Research session on Mobile: Summary requires a connected cockpit on mobile.
   appState.selectSession("res_01", null);
   const active = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(active.showMobileModeTitle, false);
@@ -159,7 +159,7 @@ test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", (
 });
 
 test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
-  // VS Code hosts New Conversation & Settings in its view titlebar and omits Summary & Open in from `•••`.
+  // VS Code hosts New Conversation & Settings in its view titlebar and omits Open in from `•••`.
   appState.resetForTests();
   appState.initHostDefaults("vscode");
 
@@ -175,6 +175,7 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
   appState.selectSession("wrk_01", "D:\\Operon");
   const vsActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(vsActive.showLeftTitle, true);
+  assert.equal(vsActive.showSummaryButton, true);
   assert.equal(vsActive.showMoreButton, true);
   assert.equal(vsActive.showSettingsButton, false);
   assert.equal(vsActive.showNewChatButton, false);
@@ -187,7 +188,7 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
   assert.equal(vsActive.canCopyWorkingDir, true);
   assert.equal(vsActive.canMoveToProject, true);
 
-  // Chrome keeps Settings & New Chat in the topbar, omitting Summary on Chrome & Research.
+  // Chrome keeps Settings & New Chat in the topbar, and shows the Summary once a session opens.
   appState.resetForTests();
   appState.initHostDefaults("chrome");
 
@@ -200,7 +201,8 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
   assert.equal(idle.showShareButton, false);
   assert.equal(idle.showSummaryButton, false);
 
-  // Research session has no workspace_dir: Open in shows `New window` but disables folder apps.
+  // Research sessions expose the Summary and hide the Open in action.
+  appState.setActiveMode("research");
   appState.selectSession("res_01", null);
   const researchActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(researchActive.showLeftTitle, true);
@@ -210,12 +212,14 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
   assert.equal(researchActive.overflowShareInMore, true);
   assert.equal(researchActive.overflowSummaryInMore, false);
   assert.equal(researchActive.overflowRightSidebarInMore, false);
-  assert.equal(researchActive.canOpenIn, true);
+  assert.equal(researchActive.canOpenIn, false);
+  assert.equal(researchActive.showSummaryButton, true);
   assert.equal(researchActive.canOpenWorkspaceTargets, false);
   assert.equal(researchActive.canCopyWorkingDir, false);
   assert.equal(researchActive.canMoveToProject, false);
 
-  // Connector session is Work mode on Chrome: still omits Summary and blocks Move to project.
+  // Connector sessions block Move to project.
+  appState.setActiveMode("work");
   appState.selectSession("chn_01", null);
   const connectorActive = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(connectorActive.overflowSummaryInMore, false);
@@ -345,6 +349,7 @@ test("resolveTopbarNewChatTarget enforces VS Code project-first vs Desktop/Chrom
   // 1. VS Code with an open folder starts new conversations under that project even if viewing a standalone chat.
   appState.resetForTests();
   appState.initHostDefaults("vscode", "workspace", null, "D:\\VsProject");
+  appState.setActiveMode("work");
   appState.selectSession("chn_01", null);
   assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {
     mode: "work",

@@ -23,7 +23,12 @@ use crate::events::{SessionCommand, SessionEvent};
 use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient};
 use crate::session::lifecycle::LifecycleState;
 use crate::session::store::SessionStore;
-use crate::session::store::media::{load_media_base64_map, save_media_attachment};
+use crate::session::store::history::{
+    prune_rollback_sidecars, retained_prompt_media, truncate_bundle,
+};
+use crate::session::store::media::{
+    load_media_base64_map, resolve_media_path, save_media_attachment,
+};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::tools::browser::BrowserHost;
 use crate::tools::dispatcher::{ToolDispatcher, build_turn_tools_with_host};
@@ -115,7 +120,7 @@ async fn execute_turn_inner(
     lifecycle.transition_to(LifecycleState::Running);
 
     let trimmed_text = req.text.trim().to_string();
-    if trimmed_text.is_empty() && req.attachments.is_empty() {
+    if trimmed_text.is_empty() && req.attachments.is_empty() && req.edit.is_none() {
         return Err(OperonError::Validation(
             "session.send requires non-empty text or attachments".to_string(),
         ));
@@ -145,10 +150,35 @@ async fn execute_turn_inner(
             text: trimmed_text.clone(),
         });
     }
+    if let Some(edit) = &req.edit {
+        let retained = retained_prompt_media(&bundle, &edit.message_id, &edit.retained_media_ids)?;
+        for block in &retained {
+            if let ContentBlock::MediaRef { media_id, .. } = block {
+                let path = resolve_media_path(&session_dir, media_id)?;
+                if !tokio::fs::symlink_metadata(&path)
+                    .await
+                    .map_err(|e| OperonError::io(&path, e))?
+                    .is_file()
+                {
+                    return Err(OperonError::Validation(
+                        "Retained attachment is unavailable".into(),
+                    ));
+                }
+            }
+        }
+        truncate_bundle(&mut bundle, &edit.message_id, false)?;
+        user_blocks.extend(retained);
+    }
     for att in &req.attachments {
         if let Some(media_block) = persist_turn_attachment(store, &session_dir, att).await? {
             user_blocks.push(media_block);
         }
+    }
+
+    if user_blocks.is_empty() {
+        return Err(OperonError::Validation(
+            "Prompt needs text or an attachment".into(),
+        ));
     }
 
     // Auto-title on the first user turn when still using the default placeholder title.
@@ -184,6 +214,12 @@ async fn execute_turn_inner(
     bundle.messages.push(ts_msg);
     bundle.messages.push(user_msg);
     store.save_bundle_and_sync_index(&bundle).await?;
+    if req.edit.is_some() {
+        // A cleanup failure must not undo an already committed prompt replacement.
+        if let Err(error) = prune_rollback_sidecars(&session_dir, &bundle).await {
+            tracing::warn!(%error, "Edited prompt sidecar cleanup failed");
+        }
+    }
 
     // Sync the resolved model's context window limit to the UI immediately when a turn
     // starts (important when switching models mid-session before the first LLM delta returns).

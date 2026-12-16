@@ -8,11 +8,11 @@
  * - Enhances `<pre><code>` blocks with Highlight.js syntax highlighting, language
  *   badge, monochrome copy button, and line-number gutters.
  * - Typesets `.math.math-inline` and `.math.math-display` expressions via bundled KaTeX.
- * - Intercepts external links via `getRpc().call("shell.open_external", ...)` and
+ * - Routes web links through the host browser and
  *   wires interactive `[[n]]` citation pills.
  */
 
-import { getRpc } from "../../../shared/rpc.js";
+import { openAppLink } from "../../../shared/links.js";
 import { compileMarkdownToHtml } from "./parser.js";
 import type { RenderMarkdownOptions } from "./types.js";
 
@@ -371,15 +371,13 @@ function interceptExternalLinks(
       continue;
     }
     if (/^(https?|mailto):/i.test(href)) {
-      link.setAttribute("target", "_blank");
-      link.setAttribute("rel", "noopener noreferrer");
-      link.addEventListener("click", (event) => {
+      const navigate = (event: MouseEvent): void => {
         event.preventDefault();
-        void getRpc()
-          .call("shell.open_external", { url: href })
-          .catch(() => {
-            window.open(href, "_blank", "noopener,noreferrer");
-          });
+        openAppLink(href);
+      };
+      link.addEventListener("click", navigate);
+      link.addEventListener("auxclick", (event) => {
+        if (event.button === 1) navigate(event);
       });
     } else if (onLocalLinkClick && !href.startsWith("#")) {
       link.addEventListener("click", (event) => {

@@ -17,7 +17,7 @@ import {
 import { extractAssistantCopyText, formatMessageTimestamp } from "../shared/state.js";
 import type { AskQuestionData, UiAssistantTurn } from "../shared/types.js";
 import { createAskCardElement, resolveAskCardElement } from "./ask-card/ask-card.js";
-import { createSourcesStripElement, highlightOrPreviewCitation } from "./sources-strip.js";
+import { openCitation } from "./sources-strip.js";
 import type { ThinkingOrbRenderer } from "./thinking-orbs/orb-renderer.js";
 import { renderWorkGroupElement, syncWorkGroupElement } from "./work-group/work-group.js";
 
@@ -51,10 +51,7 @@ export function insertBlockInAssistantRow(
         insertBeforeEl = child;
         break;
       }
-    } else if (
-      child.classList.contains("assistant-sources-strip") ||
-      child.classList.contains("assistant-controls-container")
-    ) {
+    } else if (child.classList.contains("assistant-controls-container")) {
       insertBeforeEl = child;
       break;
     }
@@ -104,8 +101,7 @@ export function createAssistantMessageElement(
       body.setAttribute("data-block-index", String(blockIdx));
       renderMarkdownIntoElement(body, block.text, {
         sourcesByIndex: callbacks.sourcesByIndex,
-        onCitationClick: (sourceIdx) =>
-          highlightOrPreviewCitation(row, sourceIdx, callbacks.sourcesByIndex),
+        onCitationClick: (sourceIdx) => openCitation(sourceIdx, callbacks.sourcesByIndex),
       });
       row.appendChild(body);
       return;
@@ -149,7 +145,7 @@ export function updateAssistantStreamText(
     fullText,
     {
       sourcesByIndex,
-      onCitationClick: (sourceIdx) => highlightOrPreviewCitation(row, sourceIdx, sourcesByIndex),
+      onCitationClick: (sourceIdx) => openCitation(sourceIdx, sourcesByIndex),
     },
     onFrameComplete,
   );
@@ -229,8 +225,7 @@ export function finalizeAssistantMessageRow(
       if (body) {
         liveMarkdownRenderer.finalizeStream(body, block.text, {
           sourcesByIndex: callbacks.sourcesByIndex,
-          onCitationClick: (sourceIdx) =>
-            highlightOrPreviewCitation(row, sourceIdx, callbacks.sourcesByIndex),
+          onCitationClick: (sourceIdx) => openCitation(sourceIdx, callbacks.sourcesByIndex),
         });
       }
     } else if (block.kind === "ask") {
@@ -249,13 +244,6 @@ function attachFinalControls(
   turn: UiAssistantTurn,
   callbacks: AssistantRenderCallbacks,
 ): void {
-  if (!row.querySelector(".assistant-sources-strip")) {
-    const strip = createSourcesStripElement(turn.citedSourceIndices, callbacks.sourcesByIndex);
-    if (strip) {
-      row.appendChild(strip);
-    }
-  }
-
   if (!row.querySelector(".assistant-controls-container")) {
     row.appendChild(createAssistantActionBar(turn, callbacks));
   }
