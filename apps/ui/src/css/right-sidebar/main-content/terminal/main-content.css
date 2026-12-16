@@ -37,6 +37,9 @@
 .terminal-xterm-mount .xterm {
   height: 100%;
   background-color: var(--bg-canvas);
+  font-family: var(--mono-font);
+  /* xterm owns its drag selection and paints it in the selection layer. */
+  cursor: text;
 }
 
 .terminal-xterm-mount .xterm-viewport {
@@ -60,6 +63,8 @@
 }
 
 .terminal-fallback-entry {
+  margin: 0;
+  font: inherit;
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text-secondary);

@@ -8,6 +8,7 @@
  */
 
 import { appState } from "../../shared/state.js";
+import { hasUnsavedExplorerFile } from "../main-content/explorer/exp-editor/expEditor.js";
 import { rightSidebarState } from "../state.js";
 import type { RightSidebarDisplayModel, RightSidebarTab } from "../types.js";
 
@@ -21,9 +22,14 @@ function createIcon(iconClass: string): HTMLSpanElement {
 function createTabElement(tab: RightSidebarTab, isActive: boolean): HTMLDivElement {
   const tabEl = document.createElement("div");
   tabEl.className = `right-sidebar-tab ${isActive ? "is-active" : ""}`;
+  const dirty =
+    tab.kind === "explorer" &&
+    tab.filePath &&
+    hasUnsavedExplorerFile(tab.filePath, tab.workspaceDir ?? null);
+  tabEl.classList.toggle("is-dirty", Boolean(dirty));
   tabEl.setAttribute("role", "tab");
   tabEl.setAttribute("aria-selected", String(isActive));
-  tabEl.title = tab.filePath || tab.title;
+  tabEl.title = (tab.filePath || tab.title) + (dirty ? " · Unsaved changes" : "");
 
   const mainBtn = document.createElement("button");
   mainBtn.type = "button";
@@ -55,7 +61,7 @@ function createTabElement(tab: RightSidebarTab, isActive: boolean): HTMLDivEleme
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "right-sidebar-tab-close";
-    closeBtn.setAttribute("aria-label", `Close ${tab.title}`);
+    closeBtn.setAttribute("aria-label", `Close ${tab.title}${dirty ? " (unsaved changes)" : ""}`);
     closeBtn.appendChild(createIcon("icon-right-sidebar-close"));
     closeBtn.addEventListener("click", (event) => {
       event.stopPropagation();

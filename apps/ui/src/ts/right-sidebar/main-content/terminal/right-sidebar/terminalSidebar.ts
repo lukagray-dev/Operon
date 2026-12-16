@@ -69,7 +69,7 @@ export function renderTerminalRightSidebar(parent: HTMLElement, model: TerminalD
       row.setAttribute("aria-selected", String(isActive));
       row.dataset.terminalId = term.id;
       row.tabIndex = 0;
-      row.title = `${term.title} (${term.cwd})`;
+      row.title = term.cwd ? `${term.title} (${term.cwd})` : term.title;
 
       row.appendChild(createIcon("icon-right-sidebar-terminal"));
 

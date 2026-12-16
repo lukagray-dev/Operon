@@ -7,6 +7,7 @@
 
 pub mod lifecycle;
 pub mod runner;
+pub mod side_chat;
 pub mod store;
 pub mod workspace;
 

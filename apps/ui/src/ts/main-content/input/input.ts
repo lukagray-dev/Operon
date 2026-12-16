@@ -15,6 +15,7 @@
 import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
 import { sidebarState } from "../../left-sidebar/state.js";
 import { isMobileRemoteDisconnected } from "../../remote/state.js";
+import { openSideQuestion } from "../../right-sidebar/main-content/side-question/actions.js";
 import { getRpc } from "../../shared/rpc.js";
 import { appState } from "../../shared/state.js";
 import { notifyUserPromptSubmitted } from "../messages/messages.js";
@@ -53,6 +54,7 @@ import {
   detectInputTrigger,
   formatFileSize,
   isConnectorSession,
+  parseSideQuestionPrompt,
 } from "./state.js";
 import type {
   InputAttachmentDraft,
@@ -243,21 +245,28 @@ function renderInputPanel(): void {
   const sendBtn = document.getElementById("btn-input-send") as HTMLButtonElement | null;
   const sendIcon = document.getElementById("icon-input-send");
   if (sendBtn && sendIcon) {
+    const sideQuestion = parseSideQuestionPrompt(localState.draftText) !== null;
+    const stopping = model.isStreaming && !sideQuestion;
     const hasDraft = localState.draftText.trim().length > 0 || localState.attachments.length > 0;
     sendBtn.disabled = !model.canSubmit;
-    sendBtn.classList.toggle("is-streaming", model.isStreaming);
-    sendBtn.classList.toggle("is-ready", model.canSubmit && !model.isStreaming);
-    sendBtn.setAttribute("aria-label", model.isStreaming ? "Stop response" : "Send message");
+    sendBtn.classList.toggle("is-streaming", stopping);
+    sendBtn.classList.toggle("is-ready", model.canSubmit && !stopping);
+    sendBtn.setAttribute(
+      "aria-label",
+      sideQuestion ? "Open Side Question" : stopping ? "Stop response" : "Send message",
+    );
     sendBtn.setAttribute(
       "data-tooltip",
-      model.isStreaming
-        ? "Stop generation"
-        : hasDraft && !model.hasSelectedModel
-          ? "Select a model before sending"
-          : "Send message (Enter)",
+      sideQuestion
+        ? "Open Side Question (Enter)"
+        : stopping
+          ? "Stop generation"
+          : hasDraft && !model.hasSelectedModel
+            ? "Select a model before sending"
+            : "Send message (Enter)",
     );
-    sendIcon.classList.toggle("icon-input-stop", model.isStreaming);
-    sendIcon.classList.toggle("icon-input-send", !model.isStreaming);
+    sendIcon.classList.toggle("icon-input-stop", stopping);
+    sendIcon.classList.toggle("icon-input-send", !stopping);
   }
 
   const autoApproveBtn = document.getElementById("btn-input-auto-approve");
@@ -333,9 +342,7 @@ async function syncSessionContext(sessionId: string | null): Promise<void> {
     localState.usedInputTokens = bundle.context?.last_input_tokens ?? 0;
     const bundleLimit = bundle.context?.context_window_limit ?? 0;
     localState.contextWindowLimit =
-      bundleLimit > 0
-        ? bundleLimit
-        : appState.getSelectedModel(bundle.mode).contextWindowLimit;
+      bundleLimit > 0 ? bundleLimit : appState.getSelectedModel(bundle.mode).contextWindowLimit;
     localState.compactionThresholdRatio = bundle.context?.compaction_threshold_ratio ?? 0.95;
     renderInputPanel();
   } catch (err) {
@@ -409,9 +416,7 @@ function loadProviderCatalog(): Promise<void> {
 
         // Fall back to the first configured provider's first model so direct prompt sending works
         // out-of-the-box even if mode defaults point to an unconfigured provider.
-        const fallbackProvider = result.providers.find(
-          (p) => p.configured && p.models.length > 0,
-        );
+        const fallbackProvider = result.providers.find((p) => p.configured && p.models.length > 0);
         const fallbackModel = fallbackProvider?.models[0];
         if (fallbackProvider && fallbackModel) {
           appState.setSelectedModel(mode, {
@@ -433,7 +438,11 @@ function loadProviderCatalog(): Promise<void> {
         });
       };
 
-      applyModeDefault("research", result.defaults.research_provider, result.defaults.research_model);
+      applyModeDefault(
+        "research",
+        result.defaults.research_provider,
+        result.defaults.research_model,
+      );
       applyModeDefault("work", result.defaults.work_provider, result.defaults.work_model);
       renderInputPanel();
     } catch (err) {
@@ -486,6 +495,18 @@ async function addFilesToDraft(files: FileList | File[]): Promise<void> {
 }
 
 async function submitPrompt(): Promise<void> {
+  const sidePrompt = parseSideQuestionPrompt(localState.draftText);
+  if (sidePrompt !== null) {
+    const model = getDisplayModel();
+    if (!model.canSubmit || isConnectorSession(model.activeSession)) return;
+    dismissInputPopovers();
+    localState.draftText = "";
+    const textarea = document.querySelector<HTMLTextAreaElement>("#prompt-textarea");
+    if (textarea) textarea.value = "";
+    renderInputPanel();
+    openSideQuestion(sidePrompt);
+    return;
+  }
   if (isSubmittingPrompt) {
     return;
   }

@@ -10,7 +10,7 @@
 
 import { messagesState } from "../../../main-content/messages/shared/state.js";
 import { appState } from "../../../shared/state.js";
-import { commitReviewChangesIpc, fetchReviewBranchesIpc } from "./ipc.js";
+import { commitReviewChangesIpc } from "./ipc.js";
 import { renderRevEditor } from "./rev-editor/revEditor.js";
 import { renderRevExplorer } from "./rev-explorer/revExplorer.js";
 import { reviewState } from "./state.js";
@@ -23,24 +23,45 @@ function createIcon(iconClass: string): HTMLSpanElement {
   return icon;
 }
 
-async function dispatchReviewCommit(model: ReviewDisplayModel): Promise<void> {
+function commitFileCount(model: ReviewDisplayModel): number {
+  return model.commitIncludeUnstaged ? model.allScopeFilesCount : model.stagedFilesCount;
+}
+
+async function dispatchReviewCommit(): Promise<void> {
+  const model = reviewState.buildDisplayModel(messagesState.getItems());
+  const sessionId = appState.getActiveSessionId();
+  if (
+    !sessionId ||
+    model.scope !== "uncommitted" ||
+    !model.commitMessage.trim() ||
+    !commitFileCount(model) ||
+    model.liveCommitBranch !== model.commitBranch
+  )
+    return;
+  const token = reviewState.beginCommit();
+  if (!token) return;
   try {
     const res = await commitReviewChangesIpc({
-      workspaceDir: appState.getActiveWorkspaceDir(),
+      sessionId,
       branch: model.commitBranch,
       message: model.commitMessage,
       includeUnstaged: model.commitIncludeUnstaged,
-      fileCount: model.allScopeFilesCount,
     });
-    reviewState.finishCommit({
-      statusMessage: res.summary,
-      succeeded: res.ok,
-    });
+    reviewState.finishCommit(
+      {
+        statusMessage: res.summary,
+        succeeded: res.ok,
+      },
+      token,
+    );
   } catch (err) {
-    reviewState.finishCommit({
-      statusMessage: err instanceof Error ? err.message : String(err),
-      succeeded: false,
-    });
+    reviewState.finishCommit(
+      {
+        statusMessage: err instanceof Error ? err.message : String(err),
+        succeeded: false,
+      },
+      token,
+    );
   }
 }
 
@@ -71,6 +92,7 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   closeBtn.type = "button";
   closeBtn.className = "review-commit-close";
   closeBtn.title = "Close Commit dialog";
+  closeBtn.disabled = model.commitPending;
   closeBtn.setAttribute("aria-label", "Close Commit dialog");
   closeBtn.appendChild(createIcon("icon-right-sidebar-close"));
   closeBtn.addEventListener("click", () => {
@@ -84,9 +106,8 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   summaryLine.className = "review-commit-summary";
 
   const countText = document.createElement("span");
-  countText.textContent = `Commit ${model.allScopeFilesCount} file change${
-    model.allScopeFilesCount === 1 ? "" : "s"
-  } to `;
+  const count = commitFileCount(model);
+  countText.textContent = `Commit ${count} file change${count === 1 ? "" : "s"} to `;
 
   const branchBadge = document.createElement("span");
   branchBadge.className = "review-commit-branch";
@@ -95,15 +116,7 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   branchText.textContent = model.commitBranch;
   branchBadge.appendChild(branchText);
 
-  const addSpan = document.createElement("span");
-  addSpan.className = "rev-stat-add";
-  addSpan.textContent = `+${model.totalInsertions}`;
-
-  const delSpan = document.createElement("span");
-  delSpan.className = "rev-stat-del";
-  delSpan.textContent = `-${model.totalDeletions}`;
-
-  summaryLine.append(countText, branchBadge, addSpan, delSpan);
+  summaryLine.append(countText, branchBadge);
   modal.appendChild(summaryLine);
 
   const checkboxLabel = document.createElement("label");
@@ -113,12 +126,13 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   checkbox.type = "checkbox";
   checkbox.className = "review-commit-checkbox";
   checkbox.checked = model.commitIncludeUnstaged;
+  checkbox.disabled = model.commitPending;
   checkbox.addEventListener("change", () => {
     reviewState.setCommitIncludeUnstaged(checkbox.checked);
   });
 
   const checkboxText = document.createElement("span");
-  checkboxText.textContent = "Include unstaged changes";
+  checkboxText.textContent = "Stage all changes, including untracked files";
 
   checkboxLabel.append(checkbox, checkboxText);
   modal.appendChild(checkboxLabel);
@@ -127,18 +141,29 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   textarea.id = "review-commit-message-input";
   textarea.className = "review-commit-textarea";
   textarea.rows = 3;
-  textarea.placeholder = "Describe your changes, or leave empty to auto-generate";
+  textarea.placeholder = "Commit message";
+  textarea.setAttribute("aria-label", "Commit message");
+  textarea.readOnly = model.commitPending;
   textarea.value = model.commitMessage;
   textarea.addEventListener("input", () => {
     reviewState.setCommitMessage(textarea.value);
+    updateSubmit();
   });
   textarea.addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      void dispatchReviewCommit(model);
+      if (!commitBtn.disabled) void dispatchReviewCommit();
     }
   });
   modal.appendChild(textarea);
+
+  if (model.lastCommitStatus) {
+    const status = document.createElement("div");
+    status.className = "review-status-banner";
+    status.setAttribute("role", "alert");
+    status.textContent = model.lastCommitStatus;
+    modal.append(status);
+  }
 
   const footer = document.createElement("div");
   footer.className = "review-commit-footer";
@@ -147,6 +172,7 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   cancelBtn.type = "button";
   cancelBtn.className = "review-commit-cancel-btn";
   cancelBtn.textContent = "Cancel";
+  cancelBtn.disabled = model.commitPending;
   cancelBtn.addEventListener("click", () => {
     reviewState.closeCommitModal();
   });
@@ -156,12 +182,20 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
   commitBtn.type = "button";
   commitBtn.className = "review-commit-submit-btn";
   const label = document.createElement("span");
-  label.textContent = "Commit";
+  label.textContent = model.commitPending ? "Committing…" : "Commit";
   const enterIcon = createIcon("icon-right-sidebar-corner-down-left");
   commitBtn.append(label, enterIcon);
   commitBtn.addEventListener("click", () => {
-    void dispatchReviewCommit(model);
+    void dispatchReviewCommit();
   });
+  function updateSubmit() {
+    commitBtn.disabled =
+      model.commitPending ||
+      !count ||
+      !textarea.value.trim() ||
+      model.liveCommitBranch !== model.commitBranch;
+  }
+  updateSubmit();
 
   footer.append(cancelBtn, commitBtn);
   modal.appendChild(footer);
@@ -174,21 +208,11 @@ function buildCommitModal(model: ReviewDisplayModel): HTMLElement {
 export function renderReviewView(container: HTMLElement): void {
   const model = reviewState.buildDisplayModel(messagesState.getItems());
 
-  // Resolve real Git branch whenever Commit modal opens while branch is unset.
-  if (model.commitModalOpen && model.commitBranch === "No repo") {
-    const workspaceDir = appState.getActiveWorkspaceDir();
-    if (workspaceDir) {
-      void fetchReviewBranchesIpc(workspaceDir)
-        .then((res) => {
-          if (res.is_git_repo && res.current_branch) {
-            reviewState.setCommitBranch(res.current_branch);
-          }
-        })
-        .catch(() => {
-          // Leave "No repo" cleanly if workspace.branches fails or is not a Git repository.
-        });
-    }
-  }
+  // Live diff and status responses can redraw Review while the dialog is open.
+  const previousInput = container.querySelector<HTMLTextAreaElement>(
+    "#review-commit-message-input",
+  );
+  const restoreInput = previousInput && previousInput === document.activeElement;
 
   // Preserve filter input focus if user is currently typing inside `#rev-explorer-filter-input`.
   const existingFilter = document.getElementById(
@@ -202,7 +226,7 @@ export function renderReviewView(container: HTMLElement): void {
   const shell = document.createElement("div");
   shell.className = "review-workspace-shell";
 
-  if (model.lastCommitStatus) {
+  if (model.lastCommitStatus && !model.commitModalOpen) {
     const banner = document.createElement("div");
     banner.className = "review-status-banner";
     const text = document.createElement("span");
@@ -231,6 +255,12 @@ export function renderReviewView(container: HTMLElement): void {
   }
 
   container.appendChild(shell);
+  if (model.commitModalOpen && (!previousInput || restoreInput)) {
+    const input = container.querySelector<HTMLTextAreaElement>("#review-commit-message-input");
+    input?.focus();
+    if (restoreInput)
+      input?.setSelectionRange(previousInput.selectionStart, previousInput.selectionEnd);
+  }
 
   if (preserveFilterFocus) {
     const nextFilter = document.getElementById(

@@ -127,6 +127,24 @@
   background-color: var(--text-primary);
 }
 
+/* Keep the tab width and close hit target stable when the buffer becomes dirty. */
+.right-sidebar-tab.is-dirty .right-sidebar-tab-close {
+  opacity: 0.85;
+}
+
+.right-sidebar-tab.is-dirty .right-sidebar-tab-close:not(:hover, :focus-visible)::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.right-sidebar-tab.is-dirty .right-sidebar-tab-close:not(:hover, :focus-visible) .ui-icon {
+  display: none;
+}
+
 .right-sidebar-tab-add {
   width: 26px;
   height: 26px;

@@ -4,7 +4,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use operon_rs::{
-    config::schema::SessionMode,
+    config::schema::{SessionMode, compute_content_hash},
     context::types::{ContentBlock, SessionBundle},
     error::{OperonError, Result as CoreResult},
     policy::path_guard::{PathBoundaryStatus, check_fs_path_boundary},
@@ -27,6 +27,12 @@ struct Request {
     offset: usize,
     media_id: Option<String>,
     call_id: Option<String>,
+    revision: Option<String>,
+    text: Option<String>,
+    branch: Option<String>,
+    message: Option<String>,
+    #[serde(default)]
+    include_unstaged: bool,
 }
 
 pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<Value, RpcError> {
@@ -34,8 +40,10 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
         method,
         "viewer.list_directory"
             | "viewer.read_file"
+            | "viewer.save_file"
             | "viewer.git_changes"
             | "viewer.git_diff"
+            | "viewer.git_commit"
             | "viewer.agent_changes"
             | "viewer.agent_diff"
             | "viewer.media"
@@ -70,6 +78,7 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
         ));
     }
     let session_dir = state.session_store.session_dir_for_bundle(&bundle);
+    let locks = state.config.locks().clone();
     let paths = state.config.paths().clone();
     let allowed = if method == "viewer.read_file" && req.call_id.is_some() {
         state
@@ -132,24 +141,52 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                 .unwrap_or(&target)
                 .to_string_lossy()
                 .replace('\\', "/");
+            let text = browser::read_text(&target)?;
             return Ok(json!({
                 "path": path,
                 "absolute_path": target,
-                "text": browser::read_text(&target)?
+                "text": text,
+                // A recorded read can open approved external files. Only a
+                // workspace file gets the revision needed for a sidebar save.
+                "revision": relative.is_some().then(|| compute_content_hash(text.as_bytes()))
             }));
         }
         let root = browser::canonical(&root.ok_or_else(no_workspace)?)?;
         browser::validate_target(&root)?;
         match method.as_str() {
             "viewer.list_directory" => browser::list_directory(&root, &req.path, req.offset),
+            "viewer.save_file" => browser::save_text(
+                &locks,
+                &root,
+                &req.path,
+                req.revision
+                    .as_deref()
+                    .ok_or_else(|| missing_field("revision"))?,
+                req.text.ok_or_else(|| missing_field("text"))?,
+            ),
             "viewer.git_changes" => browser::git_changes(&root),
             "viewer.git_diff" => browser::git_diff(&root, &req.path),
+            "viewer.git_commit" => browser::git_commit(
+                &locks,
+                &root,
+                req.branch
+                    .as_deref()
+                    .ok_or_else(|| missing_field("branch"))?,
+                req.message
+                    .as_deref()
+                    .ok_or_else(|| missing_field("message"))?,
+                req.include_unstaged,
+            ),
             _ => Err(OperonError::Validation("Unknown viewer operation".into())),
         }
     })
     .await
     .map_err(|e| RpcError::new(ERR_INTERNAL, e.to_string()))?
     .map_err(|e| RpcError::from_operon(&e))
+}
+
+fn missing_field(name: &str) -> OperonError {
+    OperonError::Validation(format!("Expected {name}"))
 }
 
 fn no_workspace() -> OperonError {

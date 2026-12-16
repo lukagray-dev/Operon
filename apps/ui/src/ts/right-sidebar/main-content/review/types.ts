@@ -32,6 +32,7 @@ export interface ReviewFileChange {
   notice?: string;
   headings?: Map<number, string>;
   status?: string;
+  staged?: boolean;
 }
 
 /** Pure, DOM-free view model for Review Explorer, Review Editor, Second Topbar, and Commit Modal. */
@@ -51,5 +52,8 @@ export interface ReviewDisplayModel {
   commitIncludeUnstaged: boolean;
   commitMessage: string;
   commitBranch: string;
+  liveCommitBranch: string | null;
+  stagedFilesCount: number;
+  commitPending: boolean;
   lastCommitStatus: string | null;
 }

@@ -9,14 +9,45 @@ import { detectLanguageFromPath } from "../../../../main-content/messages/asista
 import type { UiConversationItem } from "../../../../main-content/messages/shared/types.js";
 import type { ExplorerEditorPreview } from "./types.js";
 
+export interface ExplorerDraft {
+  path: string;
+  revision: string;
+  lineEnding: "\n" | "\r\n";
+  saved: string;
+  text: string;
+  saving: boolean;
+  status: string;
+}
+
+/** Retain unsaved buffers across tab changes. A clean file can be read again on reopen. */
+export class ExplorerDraftStore {
+  private readonly drafts = new Map<string, ExplorerDraft>();
+
+  public get(key: string): ExplorerDraft | undefined {
+    return this.drafts.get(key);
+  }
+
+  /** Return whether the tab indicator needs to change. */
+  public update(key: string, draft: ExplorerDraft): boolean {
+    const hadDraft = this.drafts.has(key);
+    const hasDraft = draft.saving || draft.text !== draft.saved;
+    if (hasDraft) this.drafts.set(key, draft);
+    else this.drafts.delete(key);
+    return hadDraft !== hasDraft;
+  }
+
+  public discard(key: string): boolean {
+    const draft = this.get(key);
+    return Boolean(draft && !draft.saving && this.drafts.delete(key));
+  }
+}
+
 function normalizeCmp(raw: string): string {
   return raw.trim().replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
 }
 
 /**
- * Extracts previewable file content from the current session transcript when
- * `create_plan`, `write_file`, or `edit_file` operated on `filePath`
- * (used until live disk-read RPC is wired in the backend integration phase).
+ * Extracts a transcript preview for hosts that do not read the workspace on disk.
  */
 export function extractFileContentFromSession(
   items: readonly UiConversationItem[],
@@ -79,6 +110,15 @@ export function extractFileContentFromSession(
     language: detectLanguageFromPath(filePath),
     source: "session",
   };
+}
+
+/** Textareas normalize newlines to LF. Keep uniform CRLF files in their original
+ * format and leave mixed or legacy CR-only files in the highlighted viewer. */
+export function editorLineEnding(text: string): "\n" | "\r\n" | null {
+  const decoded = text.replace(/\r\n/g, "");
+  if (decoded.includes("\r")) return null;
+  if (!text.includes("\r\n")) return "\n";
+  return decoded.includes("\n") ? null : "\r\n";
 }
 
 /** Rust joins the returned lines with LF and omits the final line terminator. */

@@ -72,6 +72,15 @@ fn normalize_lock_key(path: &Path) -> PathBuf {
 /// Creates missing parent directories automatically and cleans up the temporary file if
 /// writing, flushing, or renaming fails.
 pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<()> {
+    atomic_write_with_permissions(target, bytes, None)
+}
+
+/// Replacing a workspace file should retain its permissions, including executable bits.
+pub(crate) fn atomic_write_with_permissions(
+    target: &Path,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+) -> Result<()> {
     let parent = target.parent().ok_or_else(|| {
         OperonError::Validation(format!(
             "cannot atomically write path without parent directory: '{}'",
@@ -98,6 +107,10 @@ pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<()> {
 
         file.write_all(bytes)
             .map_err(|e| OperonError::io(&tmp_path, e))?;
+        if let Some(permissions) = permissions {
+            file.set_permissions(permissions)
+                .map_err(|e| OperonError::io(&tmp_path, e))?;
+        }
         file.sync_all().map_err(|e| OperonError::io(&tmp_path, e))?;
         Ok(())
     })();

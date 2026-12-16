@@ -166,11 +166,12 @@ export function renderRevEditor(parent: HTMLElement, model: ReviewDisplayModel):
   statusBar.className = "editor-status-bar";
 
   const leftStatus = document.createElement("span");
-  leftStatus.className = "editor-status-left";
+  // Review and Explorer share the same footer typography and truncation rules.
+  leftStatus.className = "editor-status-item";
   leftStatus.textContent = `${file.path} · ${file.lines.length} lines`;
 
   const rightStatus = document.createElement("span");
-  rightStatus.className = "editor-status-right";
+  rightStatus.className = "editor-status-item";
   rightStatus.textContent = `${file.language.toUpperCase()} · ${
     model.scope === "agent_edits" ? "Agent Edits" : "Uncommitted"
   }`;

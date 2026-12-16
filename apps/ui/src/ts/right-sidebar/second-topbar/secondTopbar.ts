@@ -11,11 +11,17 @@
 import { copyTextToClipboard } from "../../main-content/messages/markdown/markdown.js";
 import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/work-group/tool-file-meta.js";
 import { messagesState } from "../../main-content/messages/shared/state.js";
+import { showConfirmDialog } from "../../shared/dialog.js";
 import { appState } from "../../shared/state.js";
 import { resolveArtifactDocument } from "../main-content/artifacts/state.js";
 import { openArtifactSource } from "../main-content/artifacts/ipc.js";
+import {
+  discardExplorerDraft,
+  hasUnsavedExplorerFile,
+} from "../main-content/explorer/exp-editor/expEditor.js";
 import { reviewState } from "../main-content/review/state.js";
 import type { ReviewScope } from "../main-content/review/types.js";
+import { deleteSideQuestion } from "../main-content/side-question/actions.js";
 import { sideQuestionState } from "../main-content/side-question/state.js";
 import { terminalState } from "../main-content/terminal/state.js";
 import { rightSidebarState } from "../state.js";
@@ -287,6 +293,32 @@ function openSecondTopbarMenu(
       void copyTextToClipboard(tab.filePath!);
     });
     menu.appendChild(copyBtn);
+
+    const filePath = tab.filePath;
+    const workspaceDir = tab.workspaceDir ?? null;
+    if (tab.kind === "explorer" && hasUnsavedExplorerFile(filePath, workspaceDir)) {
+      const revert = document.createElement("button");
+      revert.type = "button";
+      revert.className = "right-sidebar-more-item";
+      revert.setAttribute("role", "menuitem");
+      revert.textContent = "Revert File";
+      revert.onclick = async (event) => {
+        event.stopPropagation();
+        dismissSecondTopbarMenu();
+        const sessionId = appState.getActiveSessionId();
+        const confirmed = await showConfirmDialog({
+          title: "Revert file?",
+          message: `Discard your unsaved changes to ${tab.title} and reload the file from disk.`,
+          confirmText: "Revert File",
+          isDanger: true,
+          icon: "warning",
+        });
+        if (confirmed && sessionId === appState.getActiveSessionId()) {
+          discardExplorerDraft(filePath, workspaceDir);
+        }
+      };
+      menu.appendChild(revert);
+    }
   }
 
   if (model.tabs.length > 1) {
@@ -530,7 +562,7 @@ export function renderRightSidebarSecondTopbar(
     commitPrimary.id = "btn-second-topbar-commit";
     commitPrimary.type = "button";
     commitPrimary.className = "review-commit-primary-btn";
-    commitPrimary.title = "Stage and commit all changes";
+    commitPrimary.title = "Commit changes";
     commitPrimary.textContent = "Commit";
     commitPrimary.addEventListener("click", () => {
       dismissSecondTopbarMenu();
@@ -550,10 +582,19 @@ export function renderRightSidebarSecondTopbar(
       openCommitCaretMenu(commitCaret);
     });
 
-    // The desktop bridge currently provides read-only Git status and diffs.
+    const canCommit =
+      model.hostKind === "desktop" &&
+      revModel.scope === "uncommitted" &&
+      revModel.liveCommitBranch &&
+      revModel.allScopeFilesCount &&
+      !revModel.commitPending;
+    commitPrimary.disabled = commitCaret.disabled = !canCommit;
+    if (!canCommit) {
+      commitPrimary.title = commitCaret.title = revModel.commitPending
+        ? "Commit in progress"
+        : "Commit requires uncommitted changes on a branch at the repository root";
+    }
     if (model.hostKind === "desktop") {
-      commitPrimary.disabled = commitCaret.disabled = true;
-      commitPrimary.title = commitCaret.title = "Commit is unavailable in read-only Review";
       const refresh = document.createElement("button");
       refresh.type = "button";
       refresh.className = "right-sidebar-topbar-btn";
@@ -633,16 +674,7 @@ export function renderRightSidebarSecondTopbar(
     deleteSideBtn.title = "Delete Side Question";
     deleteSideBtn.setAttribute("aria-label", "Delete Side Question");
     deleteSideBtn.appendChild(createIcon("icon-right-sidebar-trash"));
-    deleteSideBtn.addEventListener("click", () => {
-      const thread = sideQuestionState.getThread(tab.id);
-      if (thread && thread.turns.length > 0) {
-        sideQuestionState.clearThread(tab.id);
-        rightSidebarState.updateTabTitle(tab.id, "New Side Question");
-      } else {
-        sideQuestionState.removeThread(tab.id);
-        rightSidebarState.closeTab(tab.id);
-      }
-    });
+    deleteSideBtn.addEventListener("click", () => void deleteSideQuestion(tab.id));
     right.appendChild(deleteSideBtn);
   } else if (tab.kind === "terminal") {
     const newTermBtn = document.createElement("button");

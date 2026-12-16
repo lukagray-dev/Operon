@@ -73,6 +73,8 @@ pub struct BridgeState {
     pub remote_client: Arc<RemoteClientManager>,
     /// Per-session inbound command channels keyed by `session_id`.
     pub active_sessions: Arc<RwLock<HashMap<String, mpsc::Sender<SessionCommand>>>>,
+    /// Ephemeral follow-up threads with their own cancellation and history.
+    pub side_chats: operon_rs::session::side_chat::SideChats,
     /// Pending bridge-initiated reverse-RPC calls (`rev_<ULID>`) awaiting host replies.
     pub pending_reverse_calls: PendingReverseCalls,
     /// In-memory cache of live discovered models per provider ID.
@@ -160,6 +162,7 @@ impl BridgeState {
             drive_sync,
             remote_client: Arc::new(RemoteClientManager::new()),
             active_sessions: Arc::new(RwLock::new(HashMap::new())),
+            side_chats: operon_rs::session::side_chat::SideChats::default(),
             pending_reverse_calls: Arc::new(Mutex::new(HashMap::new())),
             discovered_models_cache: Arc::new(RwLock::new(HashMap::new())),
             broadcast_sink: Arc::new(BroadcastSink::new()),
@@ -486,7 +489,7 @@ mod tests {
 
     #[tokio::test]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    async fn viewer_routes_only_read_the_named_sessions_project() {
+    async fn viewer_routes_only_access_the_named_sessions_project() {
         let tmp = TempRoot::new("viewer");
         let router = RpcRouter::with_paths(OperonPaths::from_root(&tmp.0)).unwrap();
         let workspace = tmp.0.join("project");
@@ -517,6 +520,30 @@ mod tests {
         assert_eq!(file["result"]["text"], "current file");
         let denied = call(&router, "viewer.read_file", params("../outside.txt")).await;
         assert_eq!(denied["error"]["code"], -32001);
+        let save = |path: &str, text: &str| {
+            serde_json::json!({
+                "session_id": id, "path": path, "text": text, "revision": file["result"]["revision"]
+            })
+        };
+        let saved = call(&router, "viewer.save_file", save("file.txt", "saved\r\n")).await;
+        assert!(saved["result"]["revision"].is_string());
+        let stale = call(&router, "viewer.save_file", save("file.txt", "stale")).await;
+        assert!(stale["error"].is_object());
+        let escaped = call(
+            &router,
+            "viewer.save_file",
+            save("../outside.txt", "escaped"),
+        )
+        .await;
+        assert_eq!(escaped["error"]["code"], -32001);
+        assert_eq!(
+            fs::read_to_string(workspace.join("file.txt")).unwrap(),
+            "saved\r\n"
+        );
+        assert_eq!(
+            fs::read_to_string(tmp.0.join("outside.txt")).unwrap(),
+            "outside"
+        );
         let missing = call(&router, "viewer.agent_diff", params("file.txt")).await;
         assert!(missing["result"]["notice"].is_string());
         let attachment = call(
@@ -529,8 +556,10 @@ mod tests {
         for method in [
             "viewer.list_directory",
             "viewer.read_file",
+            "viewer.save_file",
             "viewer.git_changes",
             "viewer.git_diff",
+            "viewer.git_commit",
             "viewer.agent_changes",
             "viewer.agent_diff",
             "viewer.media",

@@ -2,12 +2,10 @@
  * JSON-RPC 2.0 Transport Adapters for the Right Sidebar Review Panel
  * (`apps/ui/src/ts/right-sidebar/main-content/review/ipc.ts`).
  *
- * Uses `getRpc()` exclusively for branch metadata (`workspace.branches`) and
- * Git commits (`git.commit`).
+ * Reads and commits use the same session-bound viewer namespace.
  */
 
 import { getRpc } from "../../../shared/rpc.js";
-import type { WorkspaceBranchesResult } from "../../../shared/types.js";
 
 export interface GitCommitResult {
   ok: boolean;
@@ -16,29 +14,18 @@ export interface GitCommitResult {
   summary: string;
 }
 
-/** Resolves Git branches for the active workspace via canonical `workspace.branches`. */
-export async function fetchReviewBranchesIpc(
-  workspaceDir: string,
-): Promise<WorkspaceBranchesResult> {
-  return getRpc().call<WorkspaceBranchesResult>("workspace.branches", {
-    workspace_dir: workspaceDir,
-  });
-}
-
 /** Submits a Git commit through the shared JSON-RPC client. */
 export async function commitReviewChangesIpc(params: {
-  workspaceDir: string | null;
+  sessionId: string;
   branch: string;
   message: string;
   includeUnstaged: boolean;
-  fileCount: number;
 }): Promise<GitCommitResult> {
-  return getRpc().call<GitCommitResult>("git.commit", {
-    workspace_dir: params.workspaceDir,
+  return getRpc().call<GitCommitResult>("viewer.git_commit", {
+    session_id: params.sessionId,
     branch: params.branch,
     message: params.message,
     include_unstaged: params.includeUnstaged,
-    file_count: params.fileCount,
   });
 }
 
@@ -47,13 +34,14 @@ export interface ChangeEntry {
   path: string;
   resolved_path?: string;
   status?: string;
+  staged?: boolean;
 }
 export interface DiffReply {
   sections: { title: string; before: string; after: string }[];
   notice?: string;
 }
 export function listChanges(session_id: string, agent: boolean) {
-  return getRpc().call<{ files: ChangeEntry[] }>(
+  return getRpc().call<{ files: ChangeEntry[]; commit_branch?: string | null }>(
     agent ? "viewer.agent_changes" : "viewer.git_changes",
     { session_id },
   );

@@ -262,6 +262,7 @@ function fileMetadata(entry: ChangeEntry, agent: boolean): ReviewFileChange {
     ...splitFileAndDirectory(path),
     sourcePath: entry.resolved_path ?? entry.path,
     status: entry.status,
+    staged: entry.staged,
     badge: badges[entry.status ?? ""] ?? "M",
     language: detectLanguageFromPath(path),
     insertions: 0,
@@ -309,6 +310,8 @@ class ReviewStateManager {
   private displayed?: ReviewFileChange;
   private selectionVersion = 0;
   private pendingKey?: string;
+  private liveCommitBranch: string | null = null;
+  private commitRequest?: symbol;
 
   public openAgentFile(path: string, resolved_path?: string) {
     this.scope = "agent_edits";
@@ -330,13 +333,15 @@ class ReviewStateManager {
     const generation = ++this.generation;
     this.displayed = undefined;
     this.liveFiles = [];
+    this.liveCommitBranch = null;
     this.viewerMessage = session ? "Loading changes..." : "Open a Work session to review changes.";
     this.notify();
     if (!session) return;
     void listChanges(session, agent)
-      .then(({ files }) => {
+      .then(({ files, commit_branch }) => {
         if (generation !== this.generation) return;
         this.liveFiles = files.map((entry) => fileMetadata(entry, agent));
+        this.liveCommitBranch = commit_branch ?? null;
         // A legacy result may have no saved snapshots. Keep the requested path
         // visible so opening its row can never select an unrelated file.
         if (
@@ -502,22 +507,15 @@ class ReviewStateManager {
   }
 
   public openCommitModal(branch?: string | null): void {
+    if (this.commitRequest) return;
     this.commitModalOpen = true;
-    this.commitBranch = branch?.trim() || "No repo";
-    this.notify();
-  }
-
-  public setCommitBranch(branch: string | null): void {
-    const clean = branch?.trim() || "No repo";
-    if (this.commitBranch === clean) {
-      return;
-    }
-    this.commitBranch = clean;
+    this.commitBranch = branch?.trim() || this.liveCommitBranch || "No repo";
+    this.lastCommitStatus = null;
     this.notify();
   }
 
   public closeCommitModal(): void {
-    if (!this.commitModalOpen) {
+    if (!this.commitModalOpen || this.commitRequest) {
       return;
     }
     this.commitModalOpen = false;
@@ -533,21 +531,30 @@ class ReviewStateManager {
   }
 
   public setCommitMessage(message: string): void {
-    if (this.commitMessage === message) {
-      return;
-    }
+    // The textarea updates its submit button locally while the user types.
     this.commitMessage = message;
-    this.notify();
   }
 
-  /** Applies the resolved RPC result (`git.commit`) or RPC error onto Commit UI state. */
-  public finishCommit(opts: { statusMessage: string; succeeded: boolean }): void {
+  /** Reject duplicate submissions and ignore replies from a previous session. */
+  public beginCommit(): symbol | undefined {
+    if (!this.commitModalOpen || this.commitRequest) return;
+    const token = Symbol();
+    this.commitRequest = token;
+    this.lastCommitStatus = null;
+    this.notify();
+    return token;
+  }
+
+  public finishCommit(opts: { statusMessage: string; succeeded: boolean }, token?: symbol): void {
+    if (this.commitRequest !== token) return;
+    this.commitRequest = undefined;
     this.lastCommitStatus = opts.statusMessage;
     if (opts.succeeded) {
       this.commitModalOpen = false;
       this.commitMessage = "";
     }
-    this.notify();
+    if (token) this.refresh(true);
+    else this.notify();
   }
 
   public clearCommitStatus(): void {
@@ -561,6 +568,8 @@ class ReviewStateManager {
   public reset(): void {
     this.generation++;
     this.liveFiles = undefined;
+    this.liveCommitBranch = null;
+    this.commitRequest = undefined;
     this.requested = undefined;
     this.pendingKey = undefined;
     this.viewerMessage = undefined;
@@ -621,6 +630,9 @@ class ReviewStateManager {
       commitIncludeUnstaged: this.commitIncludeUnstaged,
       commitMessage: this.commitMessage,
       commitBranch: this.commitBranch,
+      liveCommitBranch: this.liveCommitBranch,
+      stagedFilesCount: scopedFiles.filter((file) => file.staged).length,
+      commitPending: Boolean(this.commitRequest),
       lastCommitStatus: this.lastCommitStatus,
     };
   }

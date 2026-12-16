@@ -1,340 +1,279 @@
-/**
- * Terminal Main Content Viewport Renderer
- * (`apps/ui/src/ts/right-sidebar/main-content/terminal/main-content/terminalMain.ts`).
- *
- * Mounts the active terminal viewport on the left side of the Terminal panel:
- * - Uses bundled `window.Terminal` (`assets/vendor/xterm/xterm.js`) + `FitAddon`
- *   when loaded in the browser, routing commands through `terminal/ipc.ts` (`getRpc()`).
- * - Falls back cleanly to a lightweight accessible DOM terminal surface in headless
- *   or test environments without xterm loaded.
- */
-
-import { execTerminalCommandIpc, spawnTerminalSessionIpc } from "../ipc.js";
+/** Wire xterm's byte stream to one persistent desktop PTY per terminal instance. */
+import { appState } from "../../../../shared/state.js";
+import {
+  closeTerminalIpc,
+  resizeTerminalIpc,
+  spawnTerminalSessionIpc,
+  subscribeTerminalIpc,
+  writeTerminalIpc,
+  type TerminalDimensions,
+} from "../ipc.js";
 import { terminalState } from "../state.js";
 import type { TerminalInstance } from "../types.js";
 
-interface XtermAddonLike {
-  fit?: () => void;
-  dispose?: () => void;
+interface FitAddon {
+  fit(): void;
 }
 
-interface XtermTerminalLike {
+interface Xterm {
+  cols: number;
+  rows: number;
   open(parent: HTMLElement): void;
-  write(data: string): void;
-  writeln(data: string): void;
-  clear(): void;
+  write(data: string | Uint8Array): void;
   focus(): void;
   dispose(): void;
-  loadAddon(addon: XtermAddonLike): void;
-  onData(handler: (data: string) => void): { dispose?: () => void } | void;
+  loadAddon(addon: FitAddon): void;
+  onData(handler: (data: string) => void): void;
+  onResize(handler: (size: TerminalDimensions) => void): void;
 }
 
-interface XtermWindowGlobals {
-  Terminal?: new (options: Record<string, unknown>) => XtermTerminalLike;
-  FitAddon?: { FitAddon?: new () => XtermAddonLike };
+interface Mount {
+  element: HTMLElement;
+  ready: Promise<boolean>;
+  writes: Promise<void>;
+  closed: boolean;
+  exited: boolean;
+  write(data: string | Uint8Array): void;
+  focus(): void;
+  fit(): void;
+  dispose(): void;
 }
 
-interface CachedXtermMount {
-  xterm: XtermTerminalLike;
-  fitAddon: XtermAddonLike | null;
-  wrapperEl: HTMLElement;
-  inputBuffer: string;
-  lastEntryCount: number;
-  resizeObserver: ResizeObserver | null;
-}
+const mounts = new Map<string, Mount>();
 
-const xtermMounts = new Map<string, CachedXtermMount>();
-const spawnedIds = new Set<string>();
-
-function formatPromptAnsi(prefix: string): string {
-  return `\x1b[37m${prefix}\x1b[0m`;
-}
-
-async function dispatchTerminalCommand(terminalId: string, rawCommand: string): Promise<void> {
-  const pending = terminalState.recordSubmittedCommand(terminalId, rawCommand);
-  if (!pending) {
-    return;
-  }
-
-  try {
-    const res = await execTerminalCommandIpc(terminalId, pending.cwd, pending.command);
-    terminalState.finishCommand(terminalId, {
-      output: res.is_error ? undefined : res.output,
-      error: res.is_error ? res.output : undefined,
-      cwd: res.cwd,
-    });
-  } catch (err) {
-    terminalState.finishCommand(terminalId, {
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
-
-/** Triggers initial `terminal.spawn` handshake once per terminal tab ID. */
-export function ensureTerminalSpawned(instance: TerminalInstance): void {
-  if (spawnedIds.has(instance.id)) {
-    return;
-  }
-  spawnedIds.add(instance.id);
-  void spawnTerminalSessionIpc(instance.cwd === "." ? null : instance.cwd, instance.shellName)
-    .then((res) => {
-      terminalState.applySpawnMetadata(instance.id, {
-        banner: res.banner,
-        cwd: res.cwd,
-        promptPrefix: res.prompt_prefix,
-      });
-    })
-    .catch((err) => {
-      terminalState.appendEntry(
-        instance.id,
-        "error",
-        err instanceof Error ? err.message : String(err),
-      );
-    });
-}
-
-function hydrateXtermEntries(mount: CachedXtermMount, instance: TerminalInstance): void {
-  if (instance.entries.length < mount.lastEntryCount) {
-    mount.xterm.clear();
-    mount.lastEntryCount = 0;
-  }
-
-  for (let i = mount.lastEntryCount; i < instance.entries.length; i++) {
-    const entry = instance.entries[i];
-    if (entry.kind === "banner") {
-      mount.xterm.writeln(entry.text);
-    } else if (entry.kind === "command") {
-      if (i > 0) {
-        mount.xterm.writeln("");
+function terminalDocument(): Document {
+  const nonce = document.querySelector<HTMLStyleElement>("#terminal-style-nonce")?.nonce;
+  if (!nonce) return document;
+  // xterm creates theme and cell-metric styles through its document override.
+  // Apply the page nonce to those elements without changing the shared CSP.
+  return new Proxy(document, {
+    get(target, property) {
+      if (property === "createElement") {
+        return (tag: string, options?: ElementCreationOptions) => {
+          const element = target.createElement(tag, options);
+          if (element instanceof HTMLStyleElement) element.nonce = nonce;
+          return element;
+        };
       }
-      mount.xterm.write(`${formatPromptAnsi(`PS ${entry.cwdSnapshot}> `)}${entry.text}`);
-    } else if (entry.kind === "error") {
-      mount.xterm.writeln(`\r\n\x1b[31m${entry.text}\x1b[0m`);
-    } else {
-      mount.xterm.writeln(`\r\n${entry.text}`);
-    }
-  }
-
-  const hadInitialRender = mount.lastEntryCount === 0;
-  mount.lastEntryCount = instance.entries.length;
-
-  const lastEntry = instance.entries[instance.entries.length - 1];
-  if (hadInitialRender || (lastEntry && lastEntry.kind !== "banner")) {
-    if (!hadInitialRender || instance.entries.length > 0) {
-      mount.xterm.write(`\r\n${formatPromptAnsi(instance.promptPrefix)}`);
-    }
-  }
-}
-
-function getOrCreateXtermMount(instance: TerminalInstance): CachedXtermMount | null {
-  const existing = xtermMounts.get(instance.id);
-  if (existing) {
-    return existing;
-  }
-
-  const globals = window as unknown as XtermWindowGlobals;
-  if (typeof globals.Terminal !== "function") {
-    return null;
-  }
-
-  const wrapperEl = document.createElement("div");
-  wrapperEl.className = "terminal-xterm-mount";
-  wrapperEl.dataset.terminalId = instance.id;
-
-  const xterm = new globals.Terminal({
-    cursorBlink: true,
-    cursorStyle: "block",
-    fontFamily: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
-    fontSize: 13,
-    lineHeight: 1.45,
-    scrollback: 2000,
-    allowProposedApi: false,
-    theme: {
-      background: "#000000",
-      foreground: "#e4e4e7",
-      cursor: "#ffffff",
-      cursorAccent: "#000000",
-      selectionBackground: "rgba(255, 255, 255, 0.18)",
-      black: "#000000",
-      brightBlack: "#71717a",
-      white: "#f4f4f5",
-      brightWhite: "#ffffff",
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
     },
   });
+}
 
-  const FitAddonCtor = globals.FitAddon?.FitAddon;
-  const fitAddon = typeof FitAddonCtor === "function" ? new FitAddonCtor() : null;
-  if (fitAddon) {
-    xterm.loadAddon(fitAddon);
-  }
+export function initTerminalNotifications(): void {
+  subscribeTerminalIpc(
+    (id, bytes) => mounts.get(id)?.write(bytes),
+    (id, code) => {
+      const mount = mounts.get(id);
+      if (!mount) return;
+      mount.exited = true;
+      mount.write(`\r\n[Terminal exited${code === null ? "" : ` with code ${code}`}]\r\n`);
+      terminalState.exited(id);
+    },
+  );
+}
 
-  xterm.open(wrapperEl);
-  fitAddon?.fit?.();
-
-  const mount: CachedXtermMount = {
-    xterm,
-    fitAddon,
-    wrapperEl,
-    inputBuffer: "",
-    lastEntryCount: 0,
-    resizeObserver: null,
-  };
-
-  if (typeof ResizeObserver !== "undefined") {
-    const observer = new ResizeObserver(() => {
-      fitAddon?.fit?.();
+function queueInput(mount: Mount, id: string, data: string): void {
+  // Webview IPC is concurrent. Serializing writes preserves the order of
+  // keystrokes and terminal replies, including escapes and pasted text.
+  mount.writes = mount.writes
+    .then(async () => {
+      if (!(await mount.ready) || mount.closed || mount.exited) return;
+      let start = 0;
+      while (start < data.length && !mount.closed && !mount.exited) {
+        let end = Math.min(start + 8192, data.length);
+        const boundary = data.charCodeAt(end - 1);
+        if (end < data.length && boundary >= 0xd800 && boundary <= 0xdbff) end--;
+        await writeTerminalIpc(id, data.slice(start, end));
+        start = end;
+      }
+    })
+    .catch((error) => {
+      if (!mount.closed && !mount.exited) mount.write(`\r\n[${String(error)}]\r\n`);
     });
-    observer.observe(wrapperEl);
-    mount.resizeObserver = observer;
+}
+
+function createFallback(mount: Mount, id: string): void {
+  const surface = document.createElement("div");
+  surface.className = "terminal-fallback-surface";
+  const output = document.createElement("pre");
+  output.className = "terminal-fallback-entry";
+  const form = document.createElement("form");
+  form.className = "terminal-fallback-prompt-row";
+  const input = document.createElement("input");
+  input.className = "terminal-fallback-input";
+  input.setAttribute("aria-label", "Terminal input");
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    queueInput(mount, id, input.value + "\r");
+    input.value = "";
+  };
+  form.append(input);
+  surface.append(output, form);
+  mount.element.append(surface);
+  const decoder = new TextDecoder();
+  mount.write = (data) => {
+    const text = typeof data === "string" ? data : decoder.decode(data, { stream: true });
+    output.textContent = ((output.textContent ?? "") + text).slice(-65536);
+    surface.scrollTop = surface.scrollHeight;
+  };
+  mount.focus = () => input.focus();
+}
+
+function mountTerminal(pane: HTMLElement, instance: TerminalInstance): Mount {
+  const element = document.createElement("div");
+  element.className = "terminal-xterm-mount";
+  const mount: Mount = {
+    element,
+    ready: Promise.resolve(false),
+    writes: Promise.resolve(),
+    closed: false,
+    exited: false,
+    write: () => {},
+    focus: () => {},
+    fit: () => {},
+    dispose: () => {},
+  };
+  mounts.set(instance.id, mount);
+  pane.append(element);
+
+  const globals = window as unknown as {
+    Terminal?: new (options: Record<string, unknown>) => Xterm;
+    FitAddon?: { FitAddon?: new () => FitAddon };
+  };
+  let dimensions = { cols: 80, rows: 24 };
+  if (globals.Terminal) {
+    // The same configured code font also supplies xterm's character metrics.
+    const fontFamily = getComputedStyle(element).getPropertyValue("--mono-font").trim();
+    const xterm = new globals.Terminal({
+      cursorBlink: true,
+      cursorStyle: "block",
+      fontFamily: fontFamily || "monospace",
+      documentOverride: terminalDocument(),
+      fontSize: 13,
+      lineHeight: 1.45,
+      scrollback: 2000,
+      theme: {
+        background: "#000000",
+        foreground: "#e4e4e7",
+        cursor: "#ffffff",
+        cursorAccent: "#000000",
+        selectionBackground: "rgba(255, 255, 255, 0.18)",
+      },
+    });
+    const Fit = globals.FitAddon?.FitAddon;
+    const addon = Fit ? new Fit() : undefined;
+    if (addon) xterm.loadAddon(addon);
+    xterm.open(element);
+    mount.fit = () => {
+      if (element.isConnected && element.clientWidth > 0 && element.clientHeight > 0) addon?.fit();
+    };
+    mount.fit();
+    dimensions = { cols: xterm.cols, rows: xterm.rows };
+    mount.write = (data) => xterm.write(data);
+    mount.focus = () => xterm.focus();
+    xterm.onData((data) => queueInput(mount, instance.id, data));
+    // Resize events can arrive faster than IPC. Send only the latest size and
+    // wait for the previous resize before issuing another one.
+    let pendingSize: TerminalDimensions | undefined;
+    let resizeQueued = false;
+    const flushResize = async () => {
+      try {
+        const ready = await mount.ready;
+        while (ready && pendingSize && !mount.closed && !mount.exited) {
+          const size = pendingSize;
+          pendingSize = undefined;
+          await resizeTerminalIpc(instance.id, size);
+        }
+      } catch (error) {
+        if (!mount.closed && !mount.exited) mount.write(`\r\n[${String(error)}]\r\n`);
+      } finally {
+        resizeQueued = false;
+      }
+    };
+    xterm.onResize((size) => {
+      pendingSize = size;
+      if (!resizeQueued) {
+        resizeQueued = true;
+        void flushResize();
+      }
+    });
+    const observer = new ResizeObserver(mount.fit);
+    observer.observe(element);
+    mount.dispose = () => {
+      observer.disconnect();
+      xterm.dispose();
+    };
+  } else {
+    createFallback(mount, instance.id);
   }
 
-  xterm.onData((chunk: string) => {
-    for (const ch of chunk) {
-      if (ch === "\r") {
-        const commandToRun = mount.inputBuffer;
-        mount.inputBuffer = "";
-        void dispatchTerminalCommand(instance.id, commandToRun);
-        return;
+  mount.ready = spawnTerminalSessionIpc(instance.id, instance.cwd, dimensions)
+    .then(({ shell, cwd }) => {
+      if (!mount.closed) terminalState.started(instance.id, shell, cwd);
+      return true;
+    })
+    .catch((error) => {
+      if (!mount.closed) {
+        mount.write(`\r\n[${String(error)}]\r\n`);
+        terminalState.exited(instance.id);
       }
-      if (ch === "\u007f" || ch === "\b") {
-        if (mount.inputBuffer.length > 0) {
-          mount.inputBuffer = mount.inputBuffer.slice(0, -1);
-          xterm.write("\b \b");
-        }
-        continue;
-      }
-      if (ch === "\u0003") {
-        mount.inputBuffer = "";
-        const current = terminalState.getTerminals().find((t) => t.id === instance.id);
-        xterm.write(`^C\r\n${formatPromptAnsi(current?.promptPrefix ?? instance.promptPrefix)}`);
-        return;
-      }
-      if (ch === "\u000c") {
-        mount.inputBuffer = "";
-        terminalState.clearTerminal(instance.id);
-        return;
-      }
-      if (ch >= " ") {
-        mount.inputBuffer += ch;
-        xterm.write(ch);
-      }
-    }
-  });
-
-  xtermMounts.set(instance.id, mount);
+      return false;
+    });
   return mount;
 }
 
-/** Disposes cached xterm mounts whose terminal IDs were closed. */
 export function pruneClosedTerminalMounts(activeIds: ReadonlySet<string>): void {
-  for (const [id, mount] of xtermMounts.entries()) {
-    if (!activeIds.has(id)) {
-      mount.resizeObserver?.disconnect();
-      mount.fitAddon?.dispose?.();
-      mount.xterm.dispose();
-      mount.wrapperEl.remove();
-      xtermMounts.delete(id);
-      spawnedIds.delete(id);
-    }
+  for (const [id, mount] of mounts) {
+    if (activeIds.has(id)) continue;
+    mounts.delete(id);
+    mount.closed = true;
+    mount.dispose();
+    mount.element.remove();
+    // Close after the spawn response, even when the user closes a starting tab.
+    void mount.ready
+      .then(async (started) => {
+        if (started && !mount.exited) await closeTerminalIpc(id);
+      })
+      .catch(() => {});
   }
 }
 
-/** Renders the left-hand Terminal viewport inside `parent`. */
 export function renderTerminalMainContent(
   parent: HTMLElement,
-  activeTerminal: TerminalInstance | null,
+  active: TerminalInstance | null,
 ): void {
+  const previous = parent.querySelector<HTMLElement>(".terminal-main-pane");
+  if (previous && previous.dataset.terminalId === (active?.id ?? "")) return;
   const pane = document.createElement("section");
   pane.className = "terminal-main-pane";
-  pane.setAttribute("aria-label", "Terminal Viewport");
+  pane.dataset.terminalId = active?.id ?? "";
+  pane.setAttribute("aria-label", "Terminal viewport");
+  if (previous) previous.replaceWith(pane);
+  else parent.prepend(pane);
 
-  if (!activeTerminal) {
+  if (!active) {
     const empty = document.createElement("div");
     empty.className = "terminal-empty-state";
-
-    const msg = document.createElement("p");
-    msg.className = "terminal-empty-text";
-    msg.textContent = "No active terminal session.";
-
-    const createBtn = document.createElement("button");
-    createBtn.type = "button";
-    createBtn.className = "terminal-empty-cta";
-    createBtn.textContent = "New Terminal";
-    createBtn.addEventListener("click", () => {
-      terminalState.createTerminal(null);
-    });
-
-    empty.append(msg, createBtn);
-    pane.appendChild(empty);
-    parent.appendChild(pane);
+    const message = document.createElement("p");
+    message.className = "terminal-empty-text";
+    message.textContent = "No terminals open.";
+    const create = document.createElement("button");
+    create.type = "button";
+    create.className = "terminal-empty-cta";
+    create.textContent = "New Terminal";
+    create.onclick = () => terminalState.createTerminal(appState.getActiveWorkspaceDir());
+    empty.append(message, create);
+    pane.append(empty);
     return;
   }
 
-  ensureTerminalSpawned(activeTerminal);
-
-  const mount = getOrCreateXtermMount(activeTerminal);
-  if (mount) {
-    hydrateXtermEntries(mount, activeTerminal);
-    pane.appendChild(mount.wrapperEl);
-    parent.appendChild(pane);
-
-    requestAnimationFrame(() => {
-      mount.fitAddon?.fit?.();
-      mount.xterm.focus();
-    });
-    return;
-  }
-
-  // Accessible monochrome DOM terminal surface when running without window.Terminal.
-  const surface = document.createElement("div");
-  surface.className = "terminal-fallback-surface";
-
-  for (const entry of activeTerminal.entries) {
-    const block = document.createElement("div");
-    block.className = `terminal-fallback-entry is-${entry.kind}`;
-    if (entry.kind === "command") {
-      const prompt = document.createElement("span");
-      prompt.className = "terminal-fallback-prompt";
-      prompt.textContent = activeTerminal.promptPrefix;
-      const cmd = document.createElement("span");
-      cmd.textContent = entry.text;
-      block.append(prompt, cmd);
-    } else {
-      block.textContent = entry.text;
-    }
-    surface.appendChild(block);
-  }
-
-  const promptRow = document.createElement("form");
-  promptRow.className = "terminal-fallback-prompt-row";
-  promptRow.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const input = promptRow.querySelector<HTMLInputElement>(".terminal-fallback-input");
-    const cmd = input?.value ?? "";
-    if (input) {
-      input.value = "";
-    }
-    void dispatchTerminalCommand(activeTerminal.id, cmd);
+  const mount = mounts.get(active.id) ?? mountTerminal(pane, active);
+  if (mount.element.parentElement !== pane) pane.append(mount.element);
+  requestAnimationFrame(() => {
+    if (!mount.element.isConnected) return;
+    mount.fit();
+    mount.focus();
   });
-
-  const promptLabel = document.createElement("span");
-  promptLabel.className = "terminal-fallback-prompt";
-  promptLabel.textContent = activeTerminal.promptPrefix;
-
-  const cmdInput = document.createElement("input");
-  cmdInput.type = "text";
-  cmdInput.className = "terminal-fallback-input";
-  cmdInput.setAttribute("aria-label", "Terminal command input");
-  cmdInput.autocomplete = "off";
-  cmdInput.spellcheck = false;
-
-  promptRow.append(promptLabel, cmdInput);
-  surface.appendChild(promptRow);
-
-  surface.addEventListener("click", () => {
-    cmdInput.focus();
-  });
-
-  pane.appendChild(surface);
-  parent.appendChild(pane);
 }

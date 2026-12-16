@@ -55,6 +55,7 @@ function fileKey(path: string): string {
  * tab operation and its display model so unsupported panels cannot render.
  */
 function allowsTab(host: HostKind, kind: RightSidebarTabKind): boolean {
+  if (kind === "terminal") return host === "desktop";
   if (host !== "vscode") return kind !== "media";
   return kind === "side-chat" || kind === "artifacts" || kind === "media";
 }
@@ -148,6 +149,7 @@ class RightSidebarStateManager {
     kind: RightSidebarTabKind;
     title?: string;
     filePath?: string;
+    sideChatId?: string;
     forceNew?: boolean;
   }): RightSidebarTab {
     if (!allowsTab(appState.getHostKind(), opts.kind)) {
@@ -271,7 +273,15 @@ class RightSidebarStateManager {
       return { ...created };
     }
 
-    if (!opts.forceNew) {
+    if (opts.kind === "side-chat" && opts.sideChatId) {
+      const existing = this.tabs.find(
+        (tab) => tab.id === opts.sideChatId && tab.kind === "side-chat",
+      );
+      if (existing) {
+        this.selectTab(existing.id);
+        return { ...existing };
+      }
+    } else if (!opts.forceNew) {
       const existing = this.tabs.find((t) => t.kind === opts.kind);
       if (existing) {
         this.activeTabId = existing.id;
@@ -282,7 +292,10 @@ class RightSidebarStateManager {
 
     const defaults = defaultMetaForTabKind(opts.kind);
     const created: RightSidebarTab = {
-      id: `rs_tab_${this.tabSeq++}`,
+      id:
+        opts.kind === "side-chat"
+          ? (opts.sideChatId ?? crypto.randomUUID())
+          : `rs_tab_${this.tabSeq++}`,
       kind: opts.kind,
       title: opts.title ?? defaults.title,
       iconClass: defaults.iconClass,

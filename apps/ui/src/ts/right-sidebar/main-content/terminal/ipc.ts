@@ -1,48 +1,60 @@
-/**
- * JSON-RPC 2.0 Transport Adapters for the Right Sidebar Terminal Panel
- * (`apps/ui/src/ts/right-sidebar/main-content/terminal/ipc.ts`).
- *
- * Strictly routes every terminal process request through `getRpc()`
- * (`docs/UI-ARCHITECTURE-AND-MOCKING.md`).
- */
-
+/** Terminal commands and notifications use the shared host transport. */
 import { getRpc } from "../../../shared/rpc.js";
 
-export interface TerminalSpawnResult {
+export interface TerminalDimensions {
+  cols: number;
+  rows: number;
+}
+
+interface TerminalOpened {
   terminal_id: string;
   shell: string;
   cwd: string;
-  banner: string;
-  prompt_prefix: string;
 }
 
-export interface TerminalExecResult {
-  output: string;
-  exit_code: number;
-  cwd: string;
-  is_error?: boolean;
-}
-
-/** Spawns a shell session in the daemon/mock transport and returns its banner/prompt. */
-export async function spawnTerminalSessionIpc(
-  workspaceDir: string | null,
-  shellHint?: string,
-): Promise<TerminalSpawnResult> {
-  return getRpc().call<TerminalSpawnResult>("terminal.spawn", {
-    workspace_dir: workspaceDir,
-    shell: shellHint,
-  });
-}
-
-/** Executes a terminal command line via the backend PTY / mock transport. */
-export async function execTerminalCommandIpc(
+export function spawnTerminalSessionIpc(
   terminalId: string,
-  cwd: string,
-  command: string,
-): Promise<TerminalExecResult> {
-  return getRpc().call<TerminalExecResult>("terminal.exec", {
+  workspaceDir: string | null,
+  dimensions: TerminalDimensions,
+) {
+  return getRpc().call<TerminalOpened>("terminal.spawn", {
     terminal_id: terminalId,
-    cwd,
-    command,
+    workspace_dir: workspaceDir,
+    ...dimensions,
   });
+}
+
+export function writeTerminalIpc(terminalId: string, data: string) {
+  return getRpc().call("terminal.write", { terminal_id: terminalId, data });
+}
+
+export function resizeTerminalIpc(terminalId: string, dimensions: TerminalDimensions) {
+  return getRpc().call("terminal.resize", { terminal_id: terminalId, ...dimensions });
+}
+
+export function closeTerminalIpc(terminalId: string) {
+  return getRpc().call("terminal.close", { terminal_id: terminalId });
+}
+
+export function subscribeTerminalIpc(
+  output: (terminalId: string, data: Uint8Array) => void,
+  exit: (terminalId: string, exitCode: number | null) => void,
+): () => void {
+  const rpc = getRpc();
+  const unsubscribeOutput = rpc.onNotification<{ terminal_id: string; data_base64: string }>(
+    "terminal.output",
+    (event) =>
+      output(
+        event.terminal_id,
+        Uint8Array.from(atob(event.data_base64), (byte) => byte.charCodeAt(0)),
+      ),
+  );
+  const unsubscribeExit = rpc.onNotification<{ terminal_id: string; exit_code: number | null }>(
+    "terminal.exit",
+    (event) => exit(event.terminal_id, event.exit_code),
+  );
+  return () => {
+    unsubscribeOutput();
+    unsubscribeExit();
+  };
 }

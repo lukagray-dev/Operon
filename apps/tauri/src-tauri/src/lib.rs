@@ -14,6 +14,8 @@ mod desktop_behavior;
 #[cfg(target_os = "android")]
 mod mobile_auth;
 #[cfg(not(mobile))]
+mod terminal;
+#[cfg(not(mobile))]
 mod updater;
 
 #[cfg(mobile)]
@@ -874,9 +876,29 @@ async fn rpc_call(
     window: WebviewWindow,
     app: AppHandle,
     bridge: State<'_, DaemonBridge>,
+    terminals: State<'_, terminal::Terminals>,
     payload: String,
 ) -> Result<String, String> {
     if let Ok(parsed) = serde_json::from_str::<Value>(&payload) {
+        if let Some(method) = parsed
+            .get("method")
+            .and_then(Value::as_str)
+            .filter(|m| m.starts_with("terminal."))
+        {
+            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+            let method = method.to_owned();
+            let params = parsed.get("params").cloned().unwrap_or(Value::Null);
+            let terminals = terminals.inner().clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                terminals.dispatch(window, &method, params)
+            })
+            .await;
+            return Ok(match result {
+                Ok(Ok(result)) => rpc_ok(id, result),
+                Ok(Err(error)) => rpc_err(id, -32602, error),
+                Err(error) => rpc_err(id, -32603, error.to_string()),
+            });
+        }
         if parsed.get("method").and_then(Value::as_str) == Some("shell.pick_directory") {
             let id = parsed.get("id").cloned().unwrap_or(Value::Null);
             let title = parsed
@@ -1148,6 +1170,7 @@ pub fn run() {
     #[cfg(not(mobile))]
     let builder = builder
         .manage(DaemonBridge::new())
+        .manage(terminal::Terminals::default())
         .manage(updater::UpdaterState::default())
         .setup(|app| {
             let bridge = app.state::<DaemonBridge>();
@@ -1168,6 +1191,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            WindowEvent::Destroyed => {
+                let terminals = window.state::<terminal::Terminals>().inner().clone();
+                let label = window.label().to_owned();
+                tauri::async_runtime::spawn_blocking(move || terminals.close_window(&label));
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 if let Some(state) = window.app_handle().try_state::<DesktopBehaviorState>()
                     && should_hide_on_close(&state.current(), window.label())
@@ -1195,6 +1223,7 @@ pub fn run() {
     app.run(|_app_handle, _event| {
         #[cfg(not(mobile))]
         if let tauri::RunEvent::Exit = _event {
+            _app_handle.state::<terminal::Terminals>().close_all();
             updater::schedule_staged_update_on_exit(_app_handle, false);
         }
     });

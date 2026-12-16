@@ -24,15 +24,26 @@ import {
 import { renderArtifactsView } from "./main-content/artifacts/artifacts.js";
 import { renderMediaView } from "./main-content/media/media.js";
 import { revealDirectory } from "./main-content/explorer/exp-sidebar/expSidebar.js";
-import { clearReadTarget, invalidateEditor } from "./main-content/explorer/exp-editor/expEditor.js";
+import {
+  clearReadTarget,
+  invalidateEditor,
+  onExplorerDraftChange,
+} from "./main-content/explorer/exp-editor/expEditor.js";
 import { renderReviewView } from "./main-content/review/review.js";
 import { reviewState } from "./main-content/review/state.js";
+import { initSideChats } from "./main-content/side-question/actions.js";
+import { onSideChatArchiveChange } from "./main-content/side-question/archive.js";
+import { suspendSideChatWorkGroup } from "./main-content/side-question/reply.js";
 import {
   dismissSideQuestionPopovers,
   renderSideQuestionView,
 } from "./main-content/side-question/sideQuestion.js";
 import { sideQuestionState } from "./main-content/side-question/state.js";
 import { terminalState } from "./main-content/terminal/state.js";
+import {
+  initTerminalNotifications,
+  pruneClosedTerminalMounts,
+} from "./main-content/terminal/main-content/terminalMain.js";
 import { renderTerminalView } from "./main-content/terminal/terminal.js";
 import {
   dismissSecondTopbarMenu,
@@ -102,6 +113,7 @@ export function renderRightSidebar(): void {
     messagesState.getItems(),
     getViewportWidth(),
   );
+  if (!model.isOpen || model.activeTab?.kind !== "side-chat") suspendSideChatWorkGroup();
 
   if (!model.isOpen) {
     visibleTabId = null;
@@ -242,6 +254,8 @@ function setupDesktopResizeHandle(host: HostKind): void {
 /** Initializes the cross-surface Right Sidebar (`apps/ui/src/ts/right-sidebar/`). */
 export function initRightSidebar(host: HostKind): void {
   setupDesktopResizeHandle(host);
+  if (host === "desktop") initTerminalNotifications();
+  initSideChats();
 
   setExplorerCacheUpdateListener(() => {
     if (appState.getRightSidebarOpen()) {
@@ -276,6 +290,7 @@ export function initRightSidebar(host: HostKind): void {
     if (event.key !== "Escape") {
       return;
     }
+    if (event.target instanceof HTMLElement && event.target.closest(".terminal-main-pane")) return;
     dismissRightSidebarEmptyMenu();
     dismissSecondTopbarMenu();
     dismissSideQuestionPopovers();
@@ -285,17 +300,38 @@ export function initRightSidebar(host: HostKind): void {
     }
   });
 
+  const workspaceIdentity = () =>
+    JSON.stringify([
+      appState.getActiveMode(),
+      appState.getActiveSessionId(),
+      appState.getActiveWorkspaceDir(),
+    ]);
+  let workspace = workspaceIdentity();
   appState.subscribe(() => {
+    const nextWorkspace = workspaceIdentity();
+    if (nextWorkspace !== workspace) {
+      workspace = nextWorkspace;
+      clearReadTarget();
+      rightSidebarState.reset();
+      terminalState.reset();
+      reviewState.reset();
+    }
     renderRightSidebar();
   });
 
   rightSidebarState.subscribe(() => {
+    if (!rightSidebarState.getTabs().some((tab) => tab.kind === "terminal")) terminalState.reset();
     if (appState.getRightSidebarOpen()) {
       renderRightSidebar();
     }
   });
 
+  onExplorerDraftChange(() => {
+    if (appState.getRightSidebarOpen()) renderRightSidebar();
+  });
+
   terminalState.subscribe(() => {
+    pruneClosedTerminalMounts(new Set(terminalState.getTerminals().map((term) => term.id)));
     const activeTab = rightSidebarState.getActiveTab();
     const activeTerm = terminalState.getActiveTerminal();
     if (activeTab && activeTab.kind === "terminal" && activeTerm) {
@@ -307,9 +343,12 @@ export function initRightSidebar(host: HostKind): void {
   });
 
   sideQuestionState.subscribe(() => {
-    if (appState.getRightSidebarOpen()) {
+    if (appState.getRightSidebarOpen() && rightSidebarState.getActiveTab()?.kind === "side-chat") {
       renderRightSidebar();
     }
+  });
+  onSideChatArchiveChange(() => {
+    if (appState.getRightSidebarOpen() && !rightSidebarState.getActiveTab()) renderRightSidebar();
   });
 
   reviewState.subscribe(() => {
@@ -325,17 +364,8 @@ export function initRightSidebar(host: HostKind): void {
       reviewState.refresh(true);
   });
 
-  messagesState.onFullReset(() => {
-    clearReadTarget();
-    rightSidebarState.reset();
-    sideQuestionState.reset();
-    terminalState.reset();
-    reviewState.reset();
-    if (appState.getRightSidebarOpen()) {
-      renderRightSidebar();
-    }
-  });
-
+  // Refresh transcript-derived panels without closing side questions or PTYs
+  // when the main turn finishes and reloads its saved conversation.
   messagesState.subscribe(() => {
     if (appState.getRightSidebarOpen()) {
       renderRightSidebar();

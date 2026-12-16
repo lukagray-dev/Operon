@@ -8,10 +8,7 @@
  */
 
 import { appState } from "../../../shared/state.js";
-import {
-  pruneClosedTerminalMounts,
-  renderTerminalMainContent,
-} from "./main-content/terminalMain.js";
+import { renderTerminalMainContent } from "./main-content/terminalMain.js";
 import { renderTerminalRightSidebar } from "./right-sidebar/terminalSidebar.js";
 import { terminalState } from "./state.js";
 
@@ -20,15 +17,15 @@ export function renderTerminalView(container: HTMLElement): void {
   terminalState.ensureDefaultTerminal(appState.getActiveWorkspaceDir());
   const model = terminalState.getDisplayModel();
 
-  pruneClosedTerminalMounts(new Set(model.terminals.map((term) => term.id)));
-
-  container.replaceChildren();
-
-  const shell = document.createElement("div");
-  shell.className = "terminal-workspace-shell";
+  // Updating the drawer or shell title must leave the xterm element connected.
+  let shell = container.querySelector<HTMLElement>(":scope > .terminal-workspace-shell");
+  if (!shell) {
+    shell = document.createElement("div");
+    shell.className = "terminal-workspace-shell";
+    container.replaceChildren(shell);
+  }
 
   renderTerminalMainContent(shell, model.activeTerminal);
+  shell.querySelector(".terminal-sidebar-pane")?.remove();
   renderTerminalRightSidebar(shell, model);
-
-  container.appendChild(shell);
 }

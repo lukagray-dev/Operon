@@ -130,7 +130,8 @@ async fn execute_turn_inner(
     let (provider, model_id, creds, model_cfg) = resolve_turn_model(
         store,
         http,
-        &bundle,
+        Some(&bundle),
+        bundle.mode,
         req.provider.as_deref(),
         req.model.as_deref(),
     )
@@ -627,16 +628,17 @@ async fn persist_turn_attachment(
     Ok(Some(media_ref))
 }
 
-async fn resolve_turn_model(
+pub(in crate::session) async fn resolve_turn_model(
     store: &SessionStore,
     http: &ProviderHttpClient,
-    bundle: &SessionBundle,
+    bundle: Option<&SessionBundle>,
+    mode: SessionMode,
     override_provider: Option<&str>,
     override_model: Option<&str>,
 ) -> Result<(Provider, String, ApiCredentials, ModelConfig)> {
     let profile = store.config().load_profile_raw().await?;
 
-    let (default_provider, default_model) = match bundle.mode {
+    let (default_provider, default_model) = match mode {
         SessionMode::Research => (
             profile.defaults.research_provider.as_str(),
             profile.defaults.research_model.as_str(),
@@ -652,8 +654,7 @@ async fn resolve_turn_model(
         .filter(|s| !s.is_empty())
         .or_else(|| {
             bundle
-                .provider
-                .as_deref()
+                .and_then(|bundle| bundle.provider.as_deref())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
         })
@@ -670,8 +671,7 @@ async fn resolve_turn_model(
         .filter(|s| !s.is_empty())
         .or_else(|| {
             bundle
-                .model
-                .as_deref()
+                .and_then(|bundle| bundle.model.as_deref())
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
         })

@@ -275,7 +275,11 @@ export function buildInputDisplayModel(
     showReasoningLabel,
     isVoiceListening: local.isVoiceListening,
     isStreaming,
-    canSubmit: !remoteBlocked && (isStreaming || (hasDraftContent && hasSelectedModel)),
+    canSubmit:
+      !remoteBlocked &&
+      (isStreaming ||
+        (hasDraftContent && hasSelectedModel) ||
+        parseSideQuestionPrompt(local.draftText) !== null),
     hasAttachments: local.attachments.length > 0,
   };
 }
@@ -393,6 +397,12 @@ const SLASH_COMMANDS: ReadonlyArray<SlashCommandDescriptor> = [
     workOnly: false,
   },
 ];
+
+/** Only a leading, complete slash command should leave the main conversation. */
+export function parseSideQuestionPrompt(text: string): string | null {
+  const match = /^\/side-question(?=\s|$)([\s\S]*)$/.exec(text.trimStart());
+  return match ? match[1].trim() : null;
+}
 
 /**
  * Returns slash commands available for `mode`, optionally filtered by `query`.

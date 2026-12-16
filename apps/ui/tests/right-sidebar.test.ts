@@ -11,31 +11,51 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseSideQuestionPrompt } from "../src/ts/main-content/input/state.js";
 import { mapSessionBundleToUiItems } from "../src/ts/main-content/messages/shared/state.js";
 import { resolveArtifactDocument } from "../src/ts/right-sidebar/main-content/artifacts/state.js";
 import {
   buildExplorerTree,
   collectAllDirectoryPaths,
 } from "../src/ts/right-sidebar/main-content/explorer/exp-sidebar/state.js";
-import { extractFileContentFromSession } from "../src/ts/right-sidebar/main-content/explorer/exp-editor/state.js";
-import { commitReviewChangesIpc } from "../src/ts/right-sidebar/main-content/review/ipc.js";
+import {
+  readFile,
+  saveFile,
+} from "../src/ts/right-sidebar/main-content/explorer/exp-editor/ipc.js";
+import {
+  editorLineEnding,
+  ExplorerDraftStore,
+  extractFileContentFromSession,
+  type ExplorerDraft,
+} from "../src/ts/right-sidebar/main-content/explorer/exp-editor/state.js";
+import {
+  commitReviewChangesIpc,
+  listChanges,
+} from "../src/ts/right-sidebar/main-content/review/ipc.js";
 import {
   extractReviewChangesFromMessages,
   reviewState,
 } from "../src/ts/right-sidebar/main-content/review/state.js";
-import { sendSideQuestionIpc } from "../src/ts/right-sidebar/main-content/side-question/ipc.js";
+import {
+  cancelSideQuestionIpc,
+  deleteSideChatIpc,
+  getSideChatIpc,
+  listSideChatsIpc,
+  sendSideQuestionIpc,
+  subscribeSideQuestionIpc,
+} from "../src/ts/right-sidebar/main-content/side-question/ipc.js";
 import {
   deriveSideQuestionTitle,
   sideQuestionState,
 } from "../src/ts/right-sidebar/main-content/side-question/state.js";
 import {
-  execTerminalCommandIpc,
+  closeTerminalIpc,
+  resizeTerminalIpc,
   spawnTerminalSessionIpc,
+  subscribeTerminalIpc,
+  writeTerminalIpc,
 } from "../src/ts/right-sidebar/main-content/terminal/ipc.js";
-import {
-  resolveDefaultShellSpec,
-  terminalState,
-} from "../src/ts/right-sidebar/main-content/terminal/state.js";
+import { terminalState } from "../src/ts/right-sidebar/main-content/terminal/state.js";
 import {
   buildExplorerBreadcrumbs,
   resolveWorkspaceLabel,
@@ -228,62 +248,47 @@ test("buildRightSidebarDisplayModel exposes 5 quick actions, Artifacts, Modified
   }
 });
 
-test("terminalState and terminal IPC route spawn and command execution strictly through mockTransport", async () => {
+test("terminal IPC streams input and output for independent shells and closes them", async () => {
   const client = new RpcClient(createMockTransport("desktop"));
   resetRpcForTests(client);
   terminalState.reset();
 
-  const winSpec = resolveDefaultShellSpec("D:\\Operon");
-  assert.equal(winSpec.shellName, "powershell.exe");
-  assert.equal(winSpec.promptPrefix, "PS D:\\Operon> ");
-
-  const posixSpec = resolveDefaultShellSpec("/home/operon/repo");
-  assert.equal(posixSpec.shellName, "bash");
-  assert.equal(posixSpec.promptPrefix, "/home/operon/repo $ ");
+  const outputs = new Map<string, string>();
+  const exits = new Map<string, number | null>();
+  const unsubscribe = subscribeTerminalIpc(
+    (id, bytes) => outputs.set(id, (outputs.get(id) ?? "") + new TextDecoder().decode(bytes)),
+    (id, code) => exits.set(id, code),
+  );
 
   try {
-    const first = terminalState.ensureDefaultTerminal("D:\\Operon");
-    assert.equal(first.title, "powershell.exe");
-    assert.equal(terminalState.isSidebarOpen(), true);
-
-    const spawned = await spawnTerminalSessionIpc("D:\\Operon", first.shellName);
-    terminalState.applySpawnMetadata(first.id, {
-      banner: spawned.banner,
-      cwd: spawned.cwd,
-      promptPrefix: spawned.prompt_prefix,
-    });
-    assert.ok(spawned.banner.includes("Windows PowerShell"));
-
-    const pendingPwd = terminalState.recordSubmittedCommand(first.id, "pwd");
-    assert.ok(pendingPwd);
-    const pwdRes = await execTerminalCommandIpc(first.id, pendingPwd.cwd, pendingPwd.command);
-    terminalState.finishCommand(first.id, { output: pwdRes.output, cwd: pwdRes.cwd });
-
-    const pendingEcho = terminalState.recordSubmittedCommand(first.id, "echo Hello Operon");
-    assert.ok(pendingEcho);
-    const echoRes = await execTerminalCommandIpc(first.id, pendingEcho.cwd, pendingEcho.command);
-    terminalState.finishCommand(first.id, { output: echoRes.output, cwd: echoRes.cwd });
-
-    let updated = terminalState.getActiveTerminal();
-    assert.ok(updated);
-    assert.ok(updated.entries.some((e) => e.text === "D:\\Operon"));
-    assert.ok(updated.entries.some((e) => e.text === "Hello Operon"));
-
-    const second = terminalState.createTerminal("D:\\Operon");
-    assert.equal(second.title, "powershell.exe (2)");
-    assert.equal(terminalState.getActiveTerminalId(), second.id);
-
-    terminalState.toggleSidebar();
-    assert.equal(terminalState.isSidebarOpen(), false);
-
-    assert.equal(terminalState.recordSubmittedCommand(first.id, "clear"), null);
-    terminalState.selectTerminal(first.id);
-    updated = terminalState.getActiveTerminal();
-    assert.equal(updated?.entries.length, 0);
-
+    terminalState.ensureDefaultTerminal("D:\\Operon");
+    const first = terminalState.getActiveTerminal()!;
+    const second = terminalState.createTerminal("/home/operon");
+    const size = { cols: 80, rows: 24 };
+    for (const term of [first, second]) {
+      const opened = await spawnTerminalSessionIpc(term.id, term.cwd, size);
+      terminalState.started(term.id, opened.shell, opened.cwd);
+      assert.equal(opened.terminal_id, term.id);
+    }
+    await writeTerminalIpc(first.id, "echo draft");
+    await writeTerminalIpc(second.id, "pwd\r");
+    await writeTerminalIpc(first.id, "\u0003echo café\r");
+    assert.match(outputs.get(first.id) ?? "", /\^C\r\n.*\r\ncafé\r\n/);
+    assert.match(outputs.get(second.id) ?? "", /\r\n\/home\/operon\r\n/);
+    assert.ok(!outputs.get(second.id)?.includes("café"));
+    await resizeTerminalIpc(first.id, { cols: 120, rows: 35 });
+    await writeTerminalIpc(first.id, "exit\r");
+    assert.equal(exits.get(first.id), 0);
+    terminalState.exited(first.id);
     terminalState.closeTerminal(first.id);
     assert.equal(terminalState.getActiveTerminalId(), second.id);
+    await closeTerminalIpc(second.id);
+    await assert.rejects(writeTerminalIpc(second.id, "pwd\r"), /closed/);
+    terminalState.closeTerminal(second.id);
+    terminalState.ensureDefaultTerminal("D:\\Operon");
+    assert.equal(terminalState.getActiveTerminal(), null);
   } finally {
+    unsubscribe();
     terminalState.reset();
     resetRpcForTests(null);
   }
@@ -325,28 +330,30 @@ test("sideQuestionState transitions from New Side Question to titled RPC turns v
     assert.ok(submitted);
     assert.equal(submitted.turn.status, "pending");
 
-    const rpcReply = await sendSideQuestionIpc({
+    const threadId = sideQuestionState.getThread(tab.id)!.threadId;
+    const unsubscribe = subscribeSideQuestionIpc((event) => sideQuestionState.applyDeltas([event]));
+    const request = {
       sessionId: null,
+      threadId,
+      mode: "work",
+      turnId: submitted.turn.id,
       prompt: submitted.turn.prompt,
       provider: "gemini",
       model: "gemini-4-hydrogen",
       reasoning: "low",
-    });
-    assert.equal(rpcReply.title, "General Greeting");
-    sideQuestionState.completeTurn(
-      tab.id,
-      submitted.turn.id,
-      rpcReply.response_markdown,
-      rpcReply.title,
-    );
-    rightSidebarState.updateTabTitle(tab.id, rpcReply.title);
+    } as const;
+    const rpcReply = await sendSideQuestionIpc(request);
+    assert.match(sideQuestionState.getThread(tab.id)?.turns[0].thinking ?? "", /Considering/);
+    assert.equal(sideQuestionState.getThread(tab.id)?.turns[0].status, "streaming");
+    assert.match(rpcReply.response_markdown, /Hello/);
+    sideQuestionState.completeTurn(tab.id, submitted.turn.id, rpcReply.response_markdown);
 
     const activeModel = sideQuestionState.buildDisplayModel(
       tab.id,
       appState.getSelectedModel("work"),
     );
     assert.equal(activeModel.hasPrompted, true);
-    assert.equal(activeModel.secondTopbarTitle, "Side Question: General Greeting");
+    assert.equal(activeModel.secondTopbarTitle, "Side Question: Hi");
     assert.equal(activeModel.turns.length, 1);
     assert.equal(activeModel.turns[0].status, "completed");
     assert.equal(activeModel.draftText, "");
@@ -354,20 +361,44 @@ test("sideQuestionState transitions from New Side Question to titled RPC turns v
     const retried = sideQuestionState.retryTurn(tab.id, activeModel.turns[0].id);
     assert.ok(retried);
     assert.equal(sideQuestionState.getThread(tab.id)?.turns.length, 2);
+    assert.equal(sideQuestionState.submitPrompt(tab.id, "Avoid a competing turn"), null);
+    const pending = sendSideQuestionIpc({ ...request, turnId: retried.turn.id });
+    assert.equal((await cancelSideQuestionIpc(threadId, submitted.turn.id)).ok, false);
+    assert.equal((await cancelSideQuestionIpc(threadId, retried.turn.id)).ok, true);
+    assert.equal((await pending).cancelled, true);
+    sideQuestionState.cancelTurn(tab.id, retried.turn.id);
 
-    sideQuestionState.clearThread(tab.id);
-    const clearedModel = sideQuestionState.buildDisplayModel(
-      tab.id,
-      appState.getSelectedModel("work"),
-    );
-    assert.equal(clearedModel.hasPrompted, false);
-    assert.equal(clearedModel.turns.length, 0);
+    unsubscribe();
+    rightSidebarState.closeTab(tab.id);
+    assert.equal((await listSideChatsIpc()).chats[0].thread_id, threadId);
+    sideQuestionState.reset();
+    const { chat } = await getSideChatIpc(threadId);
+    sideQuestionState.restore(chat);
+    const reopened = rightSidebarState.openTab({
+      kind: "side-chat",
+      sideChatId: threadId,
+      title: chat.title,
+    });
+    assert.equal(reopened.id, tab.id);
+    assert.equal(sideQuestionState.getThread(reopened.id)?.turns.length, 2);
+    assert.ok((await deleteSideChatIpc(threadId)).ok);
+    assert.equal((await listSideChatsIpc()).chats.length, 0);
   } finally {
     sideQuestionState.reset();
     rightSidebarState.reset();
     resetRpcForTests(null);
     appState.resetForTests();
   }
+});
+
+test("the main composer recognizes only a leading /side-question token", () => {
+  assert.equal(parseSideQuestionPrompt(" /side-question  "), "");
+  assert.equal(
+    parseSideQuestionPrompt("/side-question\nExplain this\nsecond line"),
+    "Explain this\nsecond line",
+  );
+  assert.equal(parseSideQuestionPrompt("/side-questionnaires text"), null);
+  assert.equal(parseSideQuestionPrompt("Use /side-question to ask something"), null);
 });
 
 test("Artifacts tabs deduplicate and resolve Walkthrough and Implementation Plan markdown", async () => {
@@ -484,18 +515,82 @@ test("reviewState extracts edited file trees, full-file Myers diffs, search filt
     assert.equal(modalState.commitIncludeUnstaged, false);
 
     const commitRes = await commitReviewChangesIpc({
-      workspaceDir: res.session.workspace_dir,
+      sessionId: res.session.id,
       branch: modalState.commitBranch,
       message: modalState.commitMessage,
       includeUnstaged: modalState.commitIncludeUnstaged,
-      fileCount: scoped.allScopeFilesCount,
     });
     reviewState.finishCommit({ statusMessage: commitRes.summary, succeeded: commitRes.ok });
     modalState = reviewState.buildDisplayModel(uiItems);
     assert.equal(modalState.commitModalOpen, false);
-    assert.ok(modalState.lastCommitStatus?.includes("Implement review diff explorer"));
+    assert.match(modalState.lastCommitStatus ?? "", /Committed on main/);
+    const remaining = await listChanges(res.session.id, false);
+    assert.ok(remaining.files.some((file) => file.status === "untracked"));
+    assert.ok(remaining.files.every((file) => !file.staged));
   } finally {
     reviewState.reset();
     resetRpcForTests(null);
   }
+});
+
+test("Explorer save preserves a versioned draft and exposes the save in Git Review", async () => {
+  resetRpcForTests(new RpcClient(createMockTransport("desktop")));
+  try {
+    const sessionId = "wrk_01J9X9A1B2C3D4E5F6G7H8J9K0";
+    const target = { session_id: sessionId, path: "README.md", ranges: [] };
+    const original = await readFile(target);
+    assert.ok(original.revision);
+    const saved = await saveFile(
+      sessionId,
+      original.absolute_path,
+      original.revision,
+      "# Edited\r\n",
+    );
+    await assert.rejects(saveFile(sessionId, original.absolute_path, original.revision, "stale"));
+    assert.equal((await readFile(target)).text, "# Edited\r\n");
+    assert.equal((await readFile(target)).revision, saved.revision);
+    const changes = await listChanges(sessionId, false);
+    assert.equal(changes.files.find((file) => file.path === target.path)?.status, "modified");
+    assert.equal(editorLineEnding("first\r\nsecond\r\n"), "\r\n");
+    assert.equal(editorLineEnding("first\nsecond\n"), "\n");
+    assert.equal(editorLineEnding("first\r\nsecond\n"), null);
+  } finally {
+    resetRpcForTests(null);
+  }
+});
+
+test("Explorer keeps newer edits when an earlier save completes", () => {
+  const store = new ExplorerDraftStore();
+  const key = "session-a/project/README.md";
+  const draft: ExplorerDraft = {
+    path: "README.md",
+    revision: "first",
+    lineEnding: "\r\n",
+    saved: "original\n",
+    text: "original\n",
+    saving: false,
+    status: "",
+  };
+  assert.equal(store.update(key, draft), false);
+  draft.text = "submitted\n";
+  assert.equal(store.update(key, draft), true);
+  draft.saving = true;
+  assert.equal(store.update(key, draft), false);
+  assert.equal(store.discard(key), false);
+  draft.text = "typed during the save\n";
+  draft.revision = "second";
+  draft.saved = "submitted\n";
+  draft.saving = false;
+  assert.equal(store.update(key, draft), false);
+  assert.equal(store.get(key)?.text, "typed during the save\n");
+  assert.equal(store.get("session-b/project/README.md"), undefined);
+
+  // Undoing to the last persisted contents clears the indicator and draft cache.
+  draft.text = draft.saved;
+  assert.equal(store.update(key, draft), true);
+  assert.equal(store.get(key), undefined);
+  draft.text = "take another pass\n";
+  assert.equal(store.update(key, draft), true);
+  assert.equal(store.discard(key), true);
+  assert.equal(store.get(key), undefined);
 });

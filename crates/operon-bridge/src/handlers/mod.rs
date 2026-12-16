@@ -15,6 +15,7 @@ pub mod provider;
 pub mod remote;
 pub mod session;
 pub mod settings;
+mod side_chat;
 pub mod sync;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod viewer;
@@ -66,6 +67,8 @@ pub async fn dispatch_method(
         }
 
         m if m.starts_with("provider.") => provider::handle(state, m, params).await,
+
+        m if m.starts_with("side_chat.") => side_chat::handle(state, m, params).await,
 
         // The remote relay only permits selected namespaces. File viewing stays local.
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -1,4 +1,4 @@
-//! Read-only Explorer and Git Review operations. The bridge calls these on a blocking
+//! Explorer and Git Review operations. The bridge calls these on a blocking
 //! worker with the session's own workspace, never a root supplied by the viewer.
 
 use std::fs;
@@ -9,6 +9,9 @@ use std::process::Command;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::config::{
+    PathLockRegistry, atomic::atomic_write_with_permissions, schema::compute_content_hash,
+};
 use crate::error::{OperonError, Result};
 use crate::policy::path_guard::strip_windows_verbatim_prefix;
 use crate::tools::fs::shared::binary::is_binary_file_bytes;
@@ -117,6 +120,56 @@ pub fn read_text(path: &Path) -> Result<String> {
     decode(path, bytes)
 }
 
+/// Compare against the version the editor actually loaded, under the same lock
+/// used by agent file edits and other saves. External editors are checked at save time.
+pub fn save_text(
+    locks: &PathLockRegistry,
+    root: &Path,
+    path: &str,
+    revision: &str,
+    text: String,
+) -> Result<Value> {
+    let target = inside(root, path)?;
+    // The desktop editor saves against the canonical identity returned by read.
+    // If that path has since become a symlink, require a new read before editing.
+    if Path::new(path).is_absolute() && Path::new(path) != target {
+        return Err(OperonError::Validation(
+            "File location changed. Reopen the file.".into(),
+        ));
+    }
+    let lock = locks.lock_for(&target);
+    let _guard = lock.blocking_lock();
+    if inside(root, path)? != target {
+        return Err(OperonError::Validation(
+            "File location changed. Reopen the file.".into(),
+        ));
+    }
+    let current = read_text(&target)?;
+    if compute_content_hash(current.as_bytes()) != revision {
+        return Err(OperonError::Validation(
+            "The file changed on disk. Reload it before saving your edits.".into(),
+        ));
+    }
+    let permissions = fs::metadata(&target)
+        .map_err(|e| OperonError::io(&target, e))?
+        .permissions();
+    if permissions.readonly() {
+        return Err(OperonError::PermissionDenied(
+            "The file is read-only".into(),
+        ));
+    }
+    if text.contains('\0') {
+        return Err(OperonError::Validation(
+            "Text files cannot contain NUL bytes".into(),
+        ));
+    }
+    let text = decode(&target, text.into_bytes())?;
+    if text != current {
+        atomic_write_with_permissions(&target, text.as_bytes(), Some(permissions))?;
+    }
+    Ok(json!({"revision": compute_content_hash(text.as_bytes())}))
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let mut command = Command::new("git");
     #[cfg(windows)]
@@ -133,8 +186,14 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
         .output()
         .map_err(|e| OperonError::io(root, e))?;
     if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
         return Err(OperonError::Validation(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            [stderr.trim(), stdout.trim()]
+                .into_iter()
+                .find(|message| !message.is_empty())
+                .unwrap_or("Git command failed")
+                .to_owned(),
         ));
     }
     Ok(output.stdout)
@@ -208,8 +267,82 @@ fn status(root: &Path) -> Result<(String, Vec<Change>)> {
 }
 
 pub fn git_changes(root: &Path) -> Result<Value> {
-    let (_, files) = status(root)?;
-    Ok(json!({"files":files}))
+    let (prefix, files) = status(root)?;
+    // A repository-wide commit must match the set of changes Review can display.
+    let commit_branch = prefix
+        .is_empty()
+        .then(|| current_branch(root))
+        .transpose()?;
+    Ok(json!({"files": files, "commit_branch": commit_branch.flatten()}))
+}
+
+fn current_branch(root: &Path) -> Result<Option<String>> {
+    // This works for a first commit and returns an empty string on detached HEAD.
+    let branch = String::from_utf8(git(root, &["branch", "--show-current"])?)
+        .map_err(|_| OperonError::Validation("Git branch is not UTF-8".into()))?;
+    let branch = branch.trim_end_matches(['\r', '\n']);
+    Ok((!branch.is_empty()).then(|| branch.to_owned()))
+}
+
+/// Use Git's normal index, identity and hooks. When the user chooses Stage All,
+/// staging remains in the index if a later commit step fails.
+pub fn git_commit(
+    locks: &PathLockRegistry,
+    root: &Path,
+    branch: &str,
+    message: &str,
+    include_unstaged: bool,
+) -> Result<Value> {
+    let lock = locks.lock_for(root);
+    let _guard = lock.blocking_lock();
+    let message = message.trim();
+    if message.is_empty() || message.contains('\0') {
+        return Err(OperonError::Validation(
+            "Enter a valid commit message".into(),
+        ));
+    }
+    let (prefix, files) = status(root)?;
+    if !prefix.is_empty() {
+        return Err(OperonError::Validation(
+            "Open the repository root to commit from Review".into(),
+        ));
+    }
+    if current_branch(root)?.as_deref() != Some(branch) {
+        return Err(OperonError::Validation(
+            "Git branch changed. Refresh Review before committing.".into(),
+        ));
+    }
+    if files.iter().any(|file| file.status == "conflicted") {
+        return Err(OperonError::Validation(
+            "Resolve merge conflicts before committing".into(),
+        ));
+    }
+    if !files
+        .iter()
+        .any(|file| file.staged || include_unstaged && file.unstaged)
+    {
+        return Err(OperonError::Validation(
+            "No changes to commit in this mode".into(),
+        ));
+    }
+    if include_unstaged {
+        git(root, &["add", "-A", "--", "."])?;
+    }
+    let result = git(root, &["commit", "-m", message]);
+    if include_unstaged {
+        result.map_err(|error| {
+            OperonError::Validation(format!("{error}. Staged changes remain in the Git index."))
+        })?;
+    } else {
+        result?;
+    }
+    let sha = String::from_utf8_lossy(&git(root, &["rev-parse", "HEAD"])?)
+        .trim()
+        .to_owned();
+    let short = sha.get(..8).unwrap_or(&sha);
+    Ok(
+        json!({"ok": true, "branch": branch, "commit_sha": sha, "summary": format!("Committed on {branch} ({short}).")}),
+    )
 }
 
 /// Ask Git for size first so a large historical blob does not enter the preview.
@@ -306,6 +439,65 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn commit_modes_use_the_real_index_and_keep_partial_staging_intact() {
+        let fixture = Project::repo();
+        let root = &fixture.0;
+        let locks = PathLockRegistry::new();
+        let branch = current_branch(root).unwrap().unwrap();
+        let tracked = root.join("partially staged.txt");
+        fs::write(&tracked, "staged version\n").unwrap();
+        git(root, &["add", "--", "partially staged.txt"]).unwrap();
+        fs::write(&tracked, "working tree version\n").unwrap();
+        fs::write(root.join("new.txt"), "untracked\n").unwrap();
+
+        // A stale branch rejects the request before touching the index.
+        assert!(git_commit(&locks, root, "different-branch", "wrong branch", true).is_err());
+        let before = git_changes(root).unwrap();
+        assert_eq!(before["commit_branch"], branch);
+        assert!(
+            before["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|file| file["path"] == "new.txt" && file["staged"] == false)
+        );
+
+        let first = git_commit(&locks, root, &branch, "Commit staged", false).unwrap();
+        assert!(first["commit_sha"].is_string());
+        assert_eq!(
+            blob(root, "HEAD:partially staged.txt", "partially staged.txt").unwrap(),
+            "staged version\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&tracked).unwrap(),
+            "working tree version\n"
+        );
+        assert!(blob(root, "HEAD:new.txt", "new.txt").is_err());
+        assert!(git_commit(&locks, root, &branch, "Nothing staged", false).is_err());
+
+        let nested = root.join("subfolder");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("visible.txt"), "nested\n").unwrap();
+        assert!(git_changes(&nested).unwrap()["commit_branch"].is_null());
+        assert!(git_commit(&locks, &nested, &branch, "Nested", true).is_err());
+        git_commit(&locks, root, &branch, "Commit all", true).unwrap();
+        assert_eq!(
+            blob(root, "HEAD:new.txt", "new.txt").unwrap(),
+            "untracked\n"
+        );
+        assert_eq!(
+            blob(root, "HEAD:partially staged.txt", "partially staged.txt").unwrap(),
+            "working tree version\n"
+        );
+        assert!(
+            git_changes(root).unwrap()["files"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

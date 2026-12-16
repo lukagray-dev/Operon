@@ -16,15 +16,17 @@ import {
   formatReasoningLabel,
 } from "../../../main-content/input/state.js";
 import { WebViewVoiceController } from "../../../main-content/input/voice.js";
-import {
-  copyTextToClipboard,
-  renderMarkdownIntoElement,
-} from "../../../main-content/messages/markdown/markdown.js";
+import { copyTextToClipboard } from "../../../main-content/messages/markdown/markdown.js";
 import { appState } from "../../../shared/state.js";
 import type { ProviderInfo, ReasoningEffort } from "../../../shared/types.js";
-import { rightSidebarState } from "../../state.js";
-import { sendSideQuestionIpc } from "./ipc.js";
-import { formatRelativeAge, resolveProviderIconClass, sideQuestionState } from "./state.js";
+import { cancelSideQuestion, dispatchSideQuestionTurn, submitSideQuestion } from "./actions.js";
+import { renderSideReply, suspendSideChatWorkGroup } from "./reply.js";
+import {
+  formatRelativeAge,
+  isSideTurnActive,
+  resolveProviderIconClass,
+  sideQuestionState,
+} from "./state.js";
 import type { SideQuestionDisplayModel, SideQuestionTurn } from "./types.js";
 
 const sideVoiceController = new WebViewVoiceController();
@@ -60,46 +62,11 @@ function resizeSideTextarea(textarea: HTMLTextAreaElement): void {
   textarea.style.overflowY = shouldScroll ? "auto" : "hidden";
 }
 
-function dispatchSideQuestionTurn(
-  tabId: string,
-  submitted: { turn: SideQuestionTurn; threadTitle: string },
-): void {
-  rightSidebarState.updateTabTitle(tabId, submitted.threadTitle);
-  const selected = appState.getSelectedModel("work");
-  void sendSideQuestionIpc({
-    sessionId: appState.getActiveSessionId(),
-    prompt: submitted.turn.prompt,
-    provider: selected.provider,
-    model: selected.model,
-    reasoning: selected.reasoning,
-    contextExcerpt: submitted.turn.contextExcerpt,
-  })
-    .then((res) => {
-      sideQuestionState.completeTurn(tabId, submitted.turn.id, res.response_markdown, res.title);
-      if (res.title && res.title.trim()) {
-        rightSidebarState.updateTabTitle(tabId, res.title.trim());
-      }
-    })
-    .catch((err) => {
-      sideQuestionState.failTurn(
-        tabId,
-        submitted.turn.id,
-        err instanceof Error ? err.message : String(err),
-      );
-    });
-}
-
 function handleSubmitSideQuestion(tabId: string): void {
-  const thread = sideQuestionState.getThread(tabId);
-  const draft = thread?.draftText ?? "";
-  const submitted = sideQuestionState.submitPrompt(tabId, draft);
-  if (!submitted) {
-    return;
-  }
-  dispatchSideQuestionTurn(tabId, submitted);
+  submitSideQuestion(tabId, sideQuestionState.getThread(tabId)?.draftText ?? "");
 }
 
-async function openModelPickerPopover(anchorBtn: HTMLButtonElement): Promise<void> {
+async function openModelPickerPopover(anchorBtn: HTMLButtonElement, tabId: string): Promise<void> {
   if (modelPopoverEl) {
     dismissSideQuestionPopovers();
     return;
@@ -114,7 +81,8 @@ async function openModelPickerPopover(anchorBtn: HTMLButtonElement): Promise<voi
     }
   }
 
-  const selected = appState.getSelectedModel("work");
+  const mode = sideQuestionState.getMode(tabId) ?? appState.getActiveMode();
+  const selected = appState.getSelectedModel(mode);
   const pop = document.createElement("div");
   pop.className = "side-question-model-popover";
   pop.setAttribute("role", "listbox");
@@ -148,7 +116,7 @@ async function openModelPickerPopover(anchorBtn: HTMLButtonElement): Promise<voi
         opt.append(icon, label);
         opt.addEventListener("click", (event) => {
           event.stopPropagation();
-          appState.setSelectedModel("work", {
+          appState.setSelectedModel(mode, {
             provider: provider.id,
             model: modelInfo.id,
             modelLabel: modelInfo.label || modelInfo.id,
@@ -250,22 +218,9 @@ function buildTurnNodes(tabId: string, turns: readonly SideQuestionTurn[]): Docu
     const assistantWrap = document.createElement("div");
     assistantWrap.className = "side-question-assistant";
 
-    if (turn.status === "pending") {
-      const thinkingEl = document.createElement("div");
-      thinkingEl.className = "side-question-status-note";
-      thinkingEl.textContent = "Thinking...";
-      assistantWrap.appendChild(thinkingEl);
-    } else if (turn.status === "error") {
-      const errEl = document.createElement("div");
-      errEl.className = "side-question-error-note";
-      errEl.textContent = turn.responseMarkdown;
-      assistantWrap.appendChild(errEl);
-    } else {
-      const markdownEl = document.createElement("div");
-      markdownEl.className = "markdown-body side-question-markdown";
-      renderMarkdownIntoElement(markdownEl, turn.responseMarkdown, { renderMath: true });
-      assistantWrap.appendChild(markdownEl);
-    }
+    const answer = document.createElement("div");
+    answer.className = "side-question-answer";
+    assistantWrap.append(answer);
 
     turnWrap.appendChild(assistantWrap);
     frag.appendChild(turnWrap);
@@ -281,11 +236,12 @@ function buildTurnNodes(tabId: string, turns: readonly SideQuestionTurn[]): Docu
 export function renderSideQuestionView(container: HTMLElement, tabId: string): void {
   const model: SideQuestionDisplayModel = sideQuestionState.buildDisplayModel(
     tabId,
-    appState.getSelectedModel("work"),
+    appState.getSelectedModel(sideQuestionState.getMode(tabId) ?? appState.getActiveMode()),
   );
 
   let shell = container.querySelector<HTMLElement>(".side-question-shell");
   if (!shell || shell.dataset.tabId !== tabId) {
+    suspendSideChatWorkGroup();
     container.replaceChildren();
     shell = document.createElement("div");
     shell.className = "side-question-shell";
@@ -333,7 +289,7 @@ export function renderSideQuestionView(container: HTMLElement, tabId: string): v
     });
 
     textarea.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key === "Enter" && !event.shiftKey) {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         handleSubmitSideQuestion(tabId);
       }
@@ -379,7 +335,9 @@ export function renderSideQuestionView(container: HTMLElement, tabId: string): v
     sendBtn.setAttribute("aria-label", "Send side question");
     sendBtn.appendChild(createIcon("icon-input-send"));
     sendBtn.addEventListener("click", () => {
-      handleSubmitSideQuestion(tabId);
+      if (sideQuestionState.getThread(tabId)?.turns.some(isSideTurnActive)) {
+        cancelSideQuestion(tabId);
+      } else handleSubmitSideQuestion(tabId);
     });
 
     trailingActions.append(micBtn, sendBtn);
@@ -406,7 +364,7 @@ export function renderSideQuestionView(container: HTMLElement, tabId: string): v
     modelBtn.title = "Select model";
     modelBtn.addEventListener("click", (event) => {
       event.stopPropagation();
-      void openModelPickerPopover(modelBtn);
+      void openModelPickerPopover(modelBtn, tabId);
     });
     footerControls.appendChild(modelBtn);
 
@@ -421,10 +379,8 @@ export function renderSideQuestionView(container: HTMLElement, tabId: string): v
   // so typing inside the composer never interrupts text selection or scroll.
   const bodyEl = shell.querySelector<HTMLElement>(".side-question-body");
   if (bodyEl) {
-    const signature =
-      model.turns.length === 0
-        ? "empty"
-        : model.turns.map((t) => `${t.id}:${t.status}:${t.responseMarkdown.length}`).join("|");
+    const signature = model.turns.length === 0 ? "empty" : model.turns.map((t) => t.id).join("|");
+    const follow = bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight < 40;
     if (bodyEl.dataset.turnsSignature !== signature) {
       bodyEl.dataset.turnsSignature = signature;
       if (model.turns.length === 0) {
@@ -439,13 +395,16 @@ export function renderSideQuestionView(container: HTMLElement, tabId: string): v
 
         bodyEl.replaceChildren(emptyWrap);
       } else {
+        suspendSideChatWorkGroup();
         const threadList = document.createElement("div");
         threadList.className = "side-question-thread-list";
         threadList.appendChild(buildTurnNodes(tabId, model.turns));
         bodyEl.replaceChildren(threadList);
-        bodyEl.scrollTop = bodyEl.scrollHeight;
       }
     }
+    const replies = bodyEl.querySelectorAll<HTMLElement>(".side-question-assistant");
+    replies.forEach((reply, index) => renderSideReply(reply, model.turns[index]));
+    if (follow) bodyEl.scrollTop = bodyEl.scrollHeight;
   }
 
   // Sync Textarea value without clobbering active typing cursor unless reset
@@ -491,7 +450,14 @@ export function renderSideQuestionView(container: HTMLElement, tabId: string): v
 
   const sendBtn = shell.querySelector<HTMLButtonElement>("#btn-side-question-send");
   if (sendBtn) {
-    sendBtn.disabled = !model.canSend;
+    const pending = Boolean(model.pendingTurnId);
+    sendBtn.disabled = !model.canSend && !pending;
+    sendBtn.classList.toggle("is-streaming", pending);
+    sendBtn.title = pending ? "Stop side question" : "Send side question (Enter)";
+    sendBtn.setAttribute("aria-label", sendBtn.title);
+    const icon = sendBtn.firstElementChild;
+    icon?.classList.toggle("icon-input-stop", pending);
+    icon?.classList.toggle("icon-input-send", !pending);
     sendBtn.classList.toggle("is-ready", model.canSend);
   }
 }

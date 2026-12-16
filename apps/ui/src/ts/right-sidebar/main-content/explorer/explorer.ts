@@ -23,15 +23,23 @@ export function renderExplorerWorkspace(
   model: RightSidebarDisplayModel,
 ): void {
   const workspaceDir = appState.getActiveWorkspaceDir();
-  container.replaceChildren();
-
-  const split = document.createElement("div");
-  split.className = "explorer-workspace";
-
+  // Keep the editor connected while refreshing the tree, so a streaming
+  // conversation or directory response cannot interrupt typing or undo.
+  let split = container.querySelector<HTMLElement>(":scope > .explorer-workspace");
+  if (!split) {
+    split = document.createElement("div");
+    split.className = "explorer-workspace";
+    container.replaceChildren(split);
+  }
+  const previousTree = split.querySelector(".explorer-pane");
   if (model.explorerSidebarOpen) {
-    renderExplorerSidebar(split, workspaceDir, model.activeTab?.filePath);
+    const tree = document.createDocumentFragment();
+    renderExplorerSidebar(tree, workspaceDir, model.activeTab?.filePath);
+    if (previousTree) previousTree.replaceWith(tree);
+    else split.prepend(tree);
+  } else {
+    previousTree?.remove();
   }
 
   renderExplorerEditor(split, model.activeTab?.filePath);
-  container.appendChild(split);
 }

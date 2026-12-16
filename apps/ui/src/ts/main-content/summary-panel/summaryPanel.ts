@@ -14,6 +14,11 @@
  * interpolation) and derives Artifacts & Media purely from `messagesState`.
  */
 
+import { openSavedSideChat } from "../../right-sidebar/main-content/side-question/actions.js";
+import {
+  getSideChats,
+  onSideChatArchiveChange,
+} from "../../right-sidebar/main-content/side-question/archive.js";
 import { sidebarState } from "../../left-sidebar/state.js";
 import { mapTargetToTabKind, rightSidebarState } from "../../right-sidebar/state.js";
 import { appState } from "../../shared/state.js";
@@ -165,9 +170,15 @@ function openOverflowMenu(anchorBtn: HTMLButtonElement, model: SummaryPanelDispl
 }
 
 function handleNavActionClick(actionId: SummaryNavActionId): void {
-  if (appState.getHostKind() === "desktop" && (actionId === "files" || actionId === "review")) {
+  const desktop = appState.getHostKind() === "desktop";
+  if (desktop || (actionId === "side-chat" && isRightSidebarMounted())) {
     rightSidebarState.openTab({ kind: mapTargetToTabKind(actionId) });
     appState.openSummaryTarget(actionId);
+    return;
+  }
+  if (actionId === "terminal") {
+    currentSubView = { kind: "action", target: actionId };
+    renderSummaryPanel();
     return;
   }
   appState.openSummaryTarget(actionId);
@@ -232,6 +243,32 @@ function renderOverviewContent(body: HTMLElement, model: SummaryPanelDisplayMode
     }
   }
   body.appendChild(artifactsSection);
+
+  const chats = getSideChats().filter((chat) => chat.session_id === model.activeSession?.id);
+  const sideChats = createSectionContainer("Side Chats", chats.length);
+  for (const chat of chats) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "summary-row-btn summary-item-row";
+    row.dataset.sideChatId = chat.thread_id;
+    row.title = chat.title;
+    const left = document.createElement("span");
+    left.className = "summary-row-left";
+    const label = document.createElement("span");
+    label.className = "summary-row-label";
+    label.textContent = chat.title;
+    left.append(createIconSpan("icon-summary-side-chat"), label);
+    row.append(left);
+    row.onclick = () => void openSavedSideChat(chat);
+    sideChats.append(row);
+  }
+  if (!chats.length) {
+    const empty = document.createElement("div");
+    empty.className = "summary-section-empty";
+    empty.textContent = "No Side Chats in this session.";
+    sideChats.append(empty);
+  }
+  body.append(sideChats);
 
   // 3. Media section
   const mediaSection = createSectionContainer("Media", model.media.length);
@@ -522,7 +559,7 @@ function renderInlineSubView(
 
     const hint = document.createElement("div");
     hint.className = "summary-subview-hint";
-    hint.textContent = "Interactive terminal will open in the Right Sidebar once built.";
+    hint.textContent = "Interactive terminals are available in Operon Desktop.";
     content.appendChild(hint);
     body.appendChild(content);
     return;
@@ -656,6 +693,7 @@ export function renderSummaryPanel(): void {
  * Returns immediately with zero DOM hooks on VS Code and Chrome.
  */
 export function initSummaryPanel(host: HostKind): void {
+  onSideChatArchiveChange(renderSummaryPanel);
   if (host !== "desktop" && host !== "mobile") {
     return;
   }

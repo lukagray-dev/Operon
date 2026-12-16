@@ -9,6 +9,7 @@
  *   `sources`, `forked_from`, `ProviderInfo[]`) so feature UI code requires zero mock branches.
  */
 
+import type { SavedSideChat } from "../right-sidebar/main-content/side-question/types.js";
 import type { RawRpcTransport } from "./rpc.js";
 import {
   DEFAULT_PROVIDER_MODELS,
@@ -85,6 +86,24 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
   };
 
   const sessions = createInitialManifest();
+  // File content and the mock Git index persist across sidebar RPC requests.
+  const viewerFiles: Record<string, string> = {
+    "crates/operon-rs/src/config/atomic.rs":
+      "pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {\n    Ok(())\n}",
+    ".operon/SUMMARY.md": "# Walkthrough\n\nImplemented atomic writes and verified unit tests.",
+    "src/main.rs": 'fn main() {\n    println!("Operon");\n}',
+    "Cargo.toml": '[workspace]\nmembers = ["crates/operon-rs"]',
+    "README.md": "# Operon",
+  };
+  const viewerRevisions = new Map<string, string>();
+  const viewerHead: Record<string, string> = {
+    "crates/operon-rs/src/config/atomic.rs": "pub fn write_atomic() {}",
+    "src/main.rs": "",
+    "Cargo.toml": viewerFiles["Cargo.toml"],
+    "README.md": viewerFiles["README.md"],
+  };
+  const stagedPath = "crates/operon-rs/src/config/atomic.rs";
+  let stagedText: string | undefined = viewerFiles[stagedPath];
   const workspaceBranches = new Map<string, { current: string; branches: string[] }>([
     ["D:\\Operon", { current: "main", branches: ["main", "feat/input-panel", "fix/rpc-bridge"] }],
   ]);
@@ -115,6 +134,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     models: p.models.map((m) => ({ ...m })),
   }));
   let providerDefaults: ProviderListDefaults = { ...DEFAULT_PROVIDER_MODELS };
+  const mockTerminals = new Map<string, { cwd: string; line: string; prompt: string }>();
+  const pendingSideTurns = new Map<string, { id: string; cancel: () => void }>();
+  const mockSideChats = new Map<string, SavedSideChat>();
 
   const emitNotification = (method: string, params: Record<string, unknown>): void => {
     const raw = JSON.stringify({ jsonrpc: "2.0", method, params });
@@ -128,6 +150,12 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
   const emitSessionEvent = (sessionId: string, event: SessionEventPayload): void => {
     emitNotification("session.event", { session_id: sessionId, event });
   };
+
+  function emitTerminalOutput(id: string, text: string): void {
+    const bytes = new TextEncoder().encode(text);
+    const encoded = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+    emitNotification("terminal.output", { terminal_id: id, data_base64: encoded });
+  }
 
   const emitStorageChanged = (
     paths: string[],
@@ -513,7 +541,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     id: number | string | null,
     method: string,
     params: Record<string, unknown>,
-  ): string {
+  ): string | Promise<string> {
     switch (method) {
       case "system.ping":
         return okReply(id, { ok: true, version: "0.1.0" });
@@ -1034,20 +1062,13 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, { ok: true });
       case "viewer.list_directory":
       case "viewer.read_file":
+      case "viewer.save_file":
       case "viewer.agent_changes":
       case "viewer.git_changes":
       case "viewer.agent_diff":
       case "viewer.git_diff": {
         // Keep listing, disk reads, and both diff scopes consistent in browser previews.
-        const files: Record<string, string> = {
-          "crates/operon-rs/src/config/atomic.rs":
-            "pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {\n    Ok(())\n}",
-          ".operon/SUMMARY.md":
-            "# Walkthrough\n\nImplemented atomic writes and verified unit tests.",
-          "src/main.rs": 'fn main() {\n    println!("Operon");\n}',
-          "Cargo.toml": '[workspace]\nmembers = ["crates/operon-rs"]',
-          "README.md": "# Operon",
-        };
+        const files = viewerFiles;
         const path = String(params.path ?? "");
         if (method === "viewer.list_directory") {
           const prefix = path ? path + "/" : "";
@@ -1064,19 +1085,53 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
             next_offset: null,
           });
         }
-        if (method.endsWith("_changes"))
+        if (method === "viewer.git_changes")
+          return okReply(id, {
+            commit_branch: "main",
+            files: Object.keys(files)
+              .filter(
+                (path) =>
+                  files[path] !== viewerHead[path] ||
+                  (path === stagedPath && stagedText !== undefined),
+              )
+              .map((path) => ({
+                path,
+                status: Object.hasOwn(viewerHead, path) ? "modified" : "untracked",
+                staged: path === stagedPath && stagedText !== undefined,
+              })),
+          });
+        if (method === "viewer.agent_changes")
           return okReply(id, {
             files: Object.keys(files)
-              .slice(0, method === "viewer.git_changes" ? 3 : 2)
-              .map((path) => ({ path, status: path.endsWith(".md") ? "untracked" : "modified" })),
+              .slice(0, 2)
+              .map((path) => ({ path, status: "modified" })),
           });
         if (!Object.hasOwn(files, path)) return errReply(id, -32602, "File unavailable in preview");
+        const revision = viewerRevisions.get(path) ?? "mock-original";
         if (method === "viewer.read_file")
-          return okReply(id, { path, absolute_path: path, text: files[path] });
+          return okReply(id, { path, absolute_path: path, text: files[path], revision });
+        if (method === "viewer.save_file") {
+          if (params.revision !== revision || typeof params.text !== "string")
+            return errReply(id, -32602, "File changed on disk or save text is missing");
+          const nextRevision = `mock-${seq++}`;
+          viewerRevisions.set(path, nextRevision);
+          files[path] = params.text;
+          return okReply(id, { revision: nextRevision });
+        }
+        if (method === "viewer.git_diff") {
+          const before = viewerHead[path] ?? "";
+          const index = path === stagedPath ? (stagedText ?? before) : before;
+          return okReply(id, {
+            sections: [
+              { title: "Staged", before, after: index },
+              { title: "Unstaged", before: index, after: files[path] },
+            ].filter((section) => section.before !== section.after),
+          });
+        }
         return okReply(id, {
           sections: [
             {
-              title: method === "viewer.git_diff" ? "Unstaged" : "Agent edits",
+              title: "Agent edits",
               before: path.endsWith("atomic.rs") ? "pub fn write_atomic() {}" : "",
               after: files[path],
             },
@@ -1123,49 +1178,102 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       }
 
       case "terminal.spawn": {
+        const terminalId = String(params.terminal_id ?? "");
+        if (!terminalId || mockTerminals.has(terminalId)) {
+          return errReply(id, -32602, "Expected a new terminal ID");
+        }
         const workspaceDir =
           typeof params.workspace_dir === "string" && params.workspace_dir.trim()
             ? params.workspace_dir.trim()
             : "D:\\Operon";
         const isPosix = workspaceDir.startsWith("/") || workspaceDir.startsWith("~");
         const shell = isPosix ? "bash" : "powershell.exe";
-        const banner = isPosix
-          ? "Operon Interactive Shell (bash)"
-          : "Windows PowerShell 5.1\r\nCopyright (C) Microsoft Corporation. All rights reserved.";
-        const promptPrefix = isPosix ? `${workspaceDir} $ ` : `PS ${workspaceDir}> `;
+        const prompt = isPosix ? `${workspaceDir} $ ` : `PS ${workspaceDir}> `;
+        mockTerminals.set(terminalId, { cwd: workspaceDir, line: "", prompt });
+        emitTerminalOutput(terminalId, `${shell} (mock)\r\n${prompt}`);
         return okReply(id, {
-          terminal_id: `mock_term_${Date.now()}`,
+          terminal_id: terminalId,
           shell,
           cwd: workspaceDir,
-          banner,
-          prompt_prefix: promptPrefix,
         });
       }
 
-      case "terminal.exec": {
-        const cwd =
-          typeof params.cwd === "string" && params.cwd.trim() ? params.cwd.trim() : "D:\\Operon";
-        const command = typeof params.command === "string" ? params.command.trim() : "";
-        const lower = command.toLowerCase();
-        if (lower === "pwd") {
-          return okReply(id, { output: cwd, exit_code: 0, cwd });
+      case "terminal.write": {
+        const terminalId = String(params.terminal_id ?? "");
+        const terminal = mockTerminals.get(terminalId);
+        if (!terminal || typeof params.data !== "string")
+          return errReply(id, -32602, "Terminal is closed");
+        let output = "";
+        for (const character of params.data) {
+          if (character === "\r") {
+            const command = terminal.line.trim();
+            terminal.line = "";
+            if (command === "exit") {
+              emitTerminalOutput(terminalId, output + "\r\n");
+              mockTerminals.delete(terminalId);
+              emitNotification("terminal.exit", { terminal_id: terminalId, exit_code: 0 });
+              return okReply(id, { ok: true });
+            }
+            if (command === "clear" || command === "cls") output += "\u001b[2J\u001b[H";
+            else {
+              let result = "";
+              if (command === "pwd") result = terminal.cwd;
+              else if (/^echo\s+/i.test(command)) result = command.replace(/^echo\s+/i, "");
+              else if (command) result = `[mock] ${command}`;
+              output += "\r\n" + (result ? result + "\r\n" : "");
+            }
+            output += terminal.prompt;
+          } else if (character === "\u0003") {
+            terminal.line = "";
+            output += `^C\r\n${terminal.prompt}`;
+          } else if (character === "\u007f" && terminal.line) {
+            terminal.line = terminal.line.slice(0, -1);
+            output += "\b \b";
+          } else if (character >= " " && character !== "\u007f") {
+            terminal.line += character;
+            output += character;
+          }
         }
-        if (/^echo\s+/i.test(command)) {
-          return okReply(id, {
-            output: command.replace(/^echo\s+/i, "").replace(/^["']|["']$/g, ""),
-            exit_code: 0,
-            cwd,
-          });
-        }
+        if (output) emitTerminalOutput(terminalId, output);
+        return okReply(id, { ok: true });
+      }
+
+      case "terminal.resize":
+        return mockTerminals.has(String(params.terminal_id))
+          ? okReply(id, { ok: true })
+          : errReply(id, -32602, "Terminal is closed");
+
+      case "terminal.close":
+        mockTerminals.delete(String(params.terminal_id));
+        return okReply(id, { ok: true });
+
+      case "side_chat.list":
         return okReply(id, {
-          output: `[mock] Executed "${command}" in ${cwd} (exit 0)`,
-          exit_code: 0,
-          cwd,
+          chats: [...mockSideChats.values()].map(({ turns, ...summary }) => summary),
         });
+      case "side_chat.get": {
+        const chat = mockSideChats.get(String(params.thread_id));
+        return chat ? okReply(id, { chat }) : errReply(id, -32602, "Side Chat not found");
+      }
+      case "side_chat.delete": {
+        const threadId = String(params.thread_id);
+        pendingSideTurns.get(threadId)?.cancel();
+        return okReply(id, { ok: mockSideChats.delete(threadId) });
+      }
+      case "side_chat.cancel": {
+        const thread = pendingSideTurns.get(String(params.thread_id));
+        const matched = Boolean(thread && thread.id === params.turn_id);
+        if (matched) thread?.cancel();
+        return okReply(id, { ok: matched });
       }
 
       case "side_chat.send": {
+        const threadId = String(params.thread_id ?? "");
+        const turnId = String(params.turn_id ?? "");
         const prompt = typeof params.prompt === "string" ? params.prompt.trim() : "";
+        if (!threadId || !turnId || !prompt || pendingSideTurns.has(threadId)) {
+          return errReply(id, -32602, "Invalid or busy Side Question thread");
+        }
         const cleanLower = prompt.toLowerCase();
         const isGreeting = /^(hi|hello|hey|yo|good\s+(morning|afternoon|evening))[\s!?.]*$/i.test(
           cleanLower,
@@ -1178,27 +1286,87 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         const responseMarkdown = isGreeting
           ? "Hello! Ask any side question here without interrupting your main conversation."
           : `Here is a quick side note regarding **${title}**:\n\n- Mock Side Question response via \`side_chat.send\`.`;
-        return okReply(id, {
-          title: title.charAt(0).toUpperCase() + title.slice(1),
-          response_markdown: responseMarkdown,
+        const chat =
+          mockSideChats.get(threadId) ??
+          ({
+            thread_id: threadId,
+            session_id: typeof params.session_id === "string" ? params.session_id : null,
+            mode: params.mode === "research" ? "research" : "work",
+            title: title[0].toUpperCase() + title.slice(1),
+            updated_at_ms: Date.now(),
+            turns: [],
+          } satisfies SavedSideChat);
+        const turn: SavedSideChat["turns"][number] = {
+          turn_id: turnId,
+          prompt,
+          response_markdown: "",
+          thinking: "",
+          status: "cancelled",
+          created_at_ms: Date.now(),
+        };
+        chat.turns.push(turn);
+        chat.updated_at_ms = Date.now();
+        mockSideChats.set(threadId, chat);
+        return new Promise((resolve) => {
+          const thinkingTimer = setTimeout(() => {
+            turn.thinking = "Considering the side question.";
+            emitNotification("side_chat.delta", {
+              thread_id: threadId,
+              turn_id: turnId,
+              kind: "thinking",
+              delta: turn.thinking,
+            });
+          }, 25);
+          const textTimer = setTimeout(() => {
+            turn.response_markdown = responseMarkdown.slice(0, 30);
+            emitNotification("side_chat.delta", {
+              thread_id: threadId,
+              turn_id: turnId,
+              kind: "text",
+              delta: turn.response_markdown,
+            });
+          }, 85);
+          const timer = setTimeout(() => {
+            pendingSideTurns.delete(threadId);
+            emitNotification("side_chat.delta", {
+              thread_id: threadId,
+              turn_id: turnId,
+              kind: "text",
+              delta: responseMarkdown.slice(30),
+            });
+            turn.response_markdown = responseMarkdown;
+            turn.status = "completed";
+            resolve(okReply(id, { response_markdown: responseMarkdown, cancelled: false }));
+          }, 180);
+          pendingSideTurns.set(threadId, {
+            id: turnId,
+            cancel: () => {
+              clearTimeout(thinkingTimer);
+              clearTimeout(textTimer);
+              clearTimeout(timer);
+              pendingSideTurns.delete(threadId);
+              resolve(okReply(id, { response_markdown: "", cancelled: true }));
+            },
+          });
         });
       }
 
-      case "git.commit": {
-        const branch =
-          typeof params.branch === "string" && params.branch.trim() && params.branch !== "No repo"
-            ? params.branch.trim()
-            : "main";
-        const fileCount = typeof params.file_count === "number" ? params.file_count : 1;
-        const msg =
-          typeof params.message === "string" && params.message.trim()
-            ? params.message.trim()
-            : `chore: commit ${fileCount} modified file${fileCount === 1 ? "" : "s"}`;
+      case "viewer.git_commit": {
+        if (
+          params.branch !== "main" ||
+          typeof params.message !== "string" ||
+          !params.message.trim()
+        )
+          return errReply(id, -32602, "Expected the current branch and a commit message");
+        if (params.include_unstaged) Object.assign(viewerHead, viewerFiles);
+        else if (stagedText !== undefined) viewerHead[stagedPath] = stagedText;
+        else return errReply(id, -32602, "No staged changes");
+        stagedText = undefined;
         return okReply(id, {
           ok: true,
           commit_sha: "mock1a2b",
-          branch,
-          summary: `Committed "${msg}" on ${branch} (mock1a2b).`,
+          branch: "main",
+          summary: "Committed on main (mock1a2b).",
         });
       }
 

@@ -9,6 +9,8 @@
  * 4. `Modified Files` section with dev-tools file icons, basename, and directory path
  */
 
+import { openSavedSideChat } from "./side-question/actions.js";
+import { getSideChats } from "./side-question/archive.js";
 import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/work-group/tool-file-meta.js";
 import { appState } from "../../shared/state.js";
 import { mapTargetToTabKind, rightSidebarState } from "../state.js";
@@ -192,6 +194,36 @@ function buildDynamicSections(model: RightSidebarDisplayModel): DocumentFragment
     artifactsSection.appendChild(list);
   }
   frag.appendChild(artifactsSection);
+
+  const chats = getSideChats();
+  const query = model.searchQuery.trim().toLowerCase();
+  const visibleChats = chats.filter((chat) => chat.title.toLowerCase().includes(query));
+  const sideChatSection = document.createElement("section");
+  sideChatSection.className = "right-sidebar-section";
+  sideChatSection.append(createSectionHeader("Side Chats", chats.length));
+  const chatList = document.createElement("div");
+  chatList.className = "right-sidebar-section-list";
+  for (const chat of visibleChats) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "right-sidebar-item-row";
+    row.dataset.sideChatId = chat.thread_id;
+    row.title = chat.title;
+    const label = document.createElement("span");
+    label.className = "right-sidebar-item-title";
+    label.textContent = chat.title;
+    row.append(createIcon("icon-right-sidebar-side-question"), label);
+    row.onclick = () => void openSavedSideChat(chat);
+    chatList.append(row);
+  }
+  if (!visibleChats.length) {
+    const empty = document.createElement("div");
+    empty.className = "right-sidebar-empty-hint";
+    empty.textContent = query ? "No matching Side Chats." : "No saved Side Chats.";
+    chatList.append(empty);
+  }
+  sideChatSection.append(chatList);
+  frag.append(sideChatSection);
 
   // The extension already has native Source Control and Explorer views.
   if (model.hostKind === "vscode") return frag;

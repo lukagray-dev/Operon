@@ -197,7 +197,7 @@ function appendTreeNodes(
 
 /** Renders the left-hand Explorer Sidebar tree pane inside `parent`. */
 export function renderExplorerSidebar(
-  parent: HTMLElement,
+  parent: HTMLElement | DocumentFragment,
   workspaceDir: string | null,
   activeFilePath: string | undefined,
 ): void {
