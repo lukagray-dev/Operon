@@ -193,7 +193,7 @@ pub fn should_hide_on_close(cfg: &AppBehaviorConfig, window_label: &str) -> bool
 
 /// Unminimizes, shows, and focuses the `"main"` window (or recreates it if closed).
 pub fn restore_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();

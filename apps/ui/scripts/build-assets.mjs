@@ -112,7 +112,9 @@ if (isTestAssetsOnly) {
 mkdirSync(distDir, { recursive: true });
 
 // Copy static HTML shell
-cpSync(resolve(srcDir, "index.html"), resolve(distDir, "index.html"));
+for (const page of ["index.html", "browser-panel.html"]) {
+  cpSync(resolve(srcDir, page), resolve(distDir, page));
+}
 
 // Copy CSS tokens & stylesheets
 if (existsSync(resolve(srcDir, "css"))) {

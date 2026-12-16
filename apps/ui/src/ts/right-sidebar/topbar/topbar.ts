@@ -109,8 +109,8 @@ export function renderRightSidebarTopbar(
     addBtn.id = "btn-right-sidebar-new-tab";
     addBtn.type = "button";
     addBtn.className = `right-sidebar-tab-add ${model.isEmptyState ? "is-active" : ""}`;
-    addBtn.title = "Open new tab (Empty State)";
-    addBtn.setAttribute("aria-label", "Open new tab");
+    addBtn.title = "Open new tab";
+    addBtn.setAttribute("aria-label", addBtn.title);
     addBtn.appendChild(createIcon("icon-right-sidebar-plus"));
     addBtn.addEventListener("click", () => {
       rightSidebarState.showEmptyState();

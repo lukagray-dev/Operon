@@ -494,6 +494,39 @@ async function addFilesToDraft(files: FileList | File[]): Promise<void> {
   renderInputPanel();
 }
 
+/** Append browser context to the same editable draft used for regular prompts. */
+export function appendBrowserComment(comment: string): boolean {
+  if (isConnectorSession(getDisplayModel().activeSession)) return false;
+  const separator = localState.draftText.trim() ? "\n\n" : "";
+  localState.draftText += separator + comment;
+  const textarea = document.querySelector<HTMLTextAreaElement>("#prompt-textarea");
+  if (textarea) {
+    textarea.value = localState.draftText;
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }
+  renderInputPanel();
+  return true;
+}
+
+/** Queue an actual image attachment, so the normal send/remove flow owns it. */
+export function appendBrowserScreenshot(dataBase64: string, sizeBytes: number): boolean {
+  if (isConnectorSession(getDisplayModel().activeSession) ||
+      sizeBytes <= 0 || sizeBytes > 4 * 1024 * 1024) return false;
+  localState.attachments.push({
+    id: `att_${attachmentSeq++}`,
+    filename: "browser-screenshot.png",
+    mimeType: "image/png",
+    sizeBytes,
+    isImage: true,
+    dataBase64,
+  });
+  renderAttachments();
+  renderInputPanel();
+  document.querySelector<HTMLTextAreaElement>("#prompt-textarea")?.focus();
+  return true;
+}
+
 async function submitPrompt(): Promise<void> {
   const sidePrompt = parseSideQuestionPrompt(localState.draftText);
   if (sidePrompt !== null) {

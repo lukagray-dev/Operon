@@ -8,6 +8,7 @@
  * - `"side-chat"`, `"review"`, `"terminal"`, `"browser"`: Contextual heading/controls.
  */
 
+import { renderBrowserToolbar } from "../main-content/browser/toolbar.js";
 import { copyTextToClipboard } from "../../main-content/messages/markdown/markdown.js";
 import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/work-group/tool-file-meta.js";
 import { messagesState } from "../../main-content/messages/shared/state.js";
@@ -399,6 +400,11 @@ export function renderRightSidebarSecondTopbar(
   }
 
   container.hidden = false;
+  if (tab.kind === "browser") {
+    renderBrowserToolbar(container, tab.id);
+    return;
+  }
+
   container.replaceChildren();
 
   const left = document.createElement("div");

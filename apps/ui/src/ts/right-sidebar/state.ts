@@ -55,7 +55,7 @@ function fileKey(path: string): string {
  * tab operation and its display model so unsupported panels cannot render.
  */
 function allowsTab(host: HostKind, kind: RightSidebarTabKind): boolean {
-  if (kind === "terminal") return host === "desktop";
+  if (kind === "terminal" || kind === "browser") return host === "desktop";
   if (host !== "vscode") return kind !== "media";
   return kind === "side-chat" || kind === "artifacts" || kind === "media";
 }

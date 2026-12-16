@@ -2,6 +2,12 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for the main Operon window across Desktop and Mobile.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "allow-rpc-call"
+  ],
+  "webviews": [
+    "main",
+    "main-*"
+  ]
 }

@@ -9,6 +9,7 @@
  * 4. `Modified Files` section with dev-tools file icons, basename, and directory path
  */
 
+import { openBrowser } from "./browser/browser.js";
 import { openSavedSideChat } from "./side-question/actions.js";
 import { getSideChats } from "./side-question/archive.js";
 import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/work-group/tool-file-meta.js";
@@ -143,7 +144,8 @@ function buildDynamicSections(model: RightSidebarDisplayModel): DocumentFragment
     btn.appendChild(label);
 
     btn.addEventListener("click", () => {
-      rightSidebarState.openTab({ kind: mapTargetToTabKind(action.id) });
+      if (action.id === "browser") openBrowser();
+      else rightSidebarState.openTab({ kind: mapTargetToTabKind(action.id) });
     });
 
     actionsList.appendChild(btn);
@@ -320,7 +322,7 @@ export function renderRightSidebarEmptyState(
     inputEl.className = "right-sidebar-search-input";
     inputEl.type = "text";
     inputEl.placeholder =
-      model.hostKind === "vscode" ? "Search artifacts" : "Search or enter a URL";
+      model.hostKind === "desktop" ? "Search or enter a URL" : "Search artifacts";
     inputEl.setAttribute("aria-label", inputEl.placeholder);
     inputEl.autocomplete = "off";
     inputEl.spellcheck = false;
@@ -334,11 +336,9 @@ export function renderRightSidebarEmptyState(
         event.preventDefault();
         event.stopPropagation();
         rightSidebarState.setSearchQuery("");
-      } else if (model.hostKind !== "vscode" && event.key === "Enter" && inputEl) {
-        const value = inputEl.value.trim();
-        if (/^https?:\/\//i.test(value)) {
-          rightSidebarState.openTab({ kind: "browser", title: value });
-        }
+      } else if (model.hostKind === "desktop" && event.key === "Enter" && inputEl) {
+        event.preventDefault();
+        openBrowser(inputEl.value);
       }
     });
 

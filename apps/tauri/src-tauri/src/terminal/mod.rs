@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tauri::{Emitter, Manager, WebviewWindow};
+use tauri::{Emitter, Manager, Window};
 
 use pty::{Pty, lock, size};
 
@@ -58,7 +58,7 @@ impl Terminals {
     /// The caller runs this handler off the async IPC worker.
     pub(crate) fn dispatch(
         &self,
-        window: WebviewWindow,
+        window: Window,
         method: &str,
         params: Value,
     ) -> Result<Value, String> {
@@ -99,7 +99,7 @@ impl Terminals {
             .ok_or_else(|| "The terminal is closed".into())
     }
 
-    fn spawn(&self, window: WebviewWindow, request: Spawn) -> Result<Value, String> {
+    fn spawn(&self, window: Window, request: Spawn) -> Result<Value, String> {
         if request.terminal_id.is_empty()
             || request.terminal_id.len() > 80
             || !request
@@ -133,7 +133,7 @@ impl Terminals {
             return Err("The terminal workspace is not a directory".into());
         }
         let mut terminals = lock(&self.0);
-        if window.app_handle().get_webview_window(&key.0).is_none() {
+        if window.app_handle().get_window(&key.0).is_none() {
             return Err("The terminal window is closed".into());
         }
         if terminals.contains_key(&key) {
@@ -223,7 +223,7 @@ impl Terminals {
     }
 }
 
-fn emit(window: &WebviewWindow, method: &str, params: Value) {
+fn emit(window: &Window, method: &str, params: Value) {
     let frame = json!({"jsonrpc": "2.0", "method": method, "params": params});
     let _ = window.emit_to(window.label(), "operon:rpc", frame.to_string());
 }

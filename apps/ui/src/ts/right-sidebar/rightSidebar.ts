@@ -9,6 +9,7 @@
  * - Main Content (`main-content/`): Empty State or dedicated Explorer + Editor (and future tabs)
  */
 
+import { renderBrowser, suspendBrowser } from "./main-content/browser/browser.js";
 import { messagesState } from "../main-content/messages/shared/state.js";
 import { appState } from "../shared/state.js";
 import type { HostKind } from "../shared/types.js";
@@ -113,6 +114,7 @@ export function renderRightSidebar(): void {
     messagesState.getItems(),
     getViewportWidth(),
   );
+  if (!model.isOpen || model.activeTab?.kind !== "browser") suspendBrowser();
   if (!model.isOpen || model.activeTab?.kind !== "side-chat") suspendSideChatWorkGroup();
 
   if (!model.isOpen) {
@@ -198,6 +200,11 @@ export function renderRightSidebar(): void {
   }
 
   dismissSideQuestionPopovers();
+  if (model.activeTab.kind === "browser") {
+    renderBrowser(mainEl, model.activeTab.id);
+    return;
+  }
+
   renderPendingTabPlaceholder(mainEl, model.activeTab);
 }
 

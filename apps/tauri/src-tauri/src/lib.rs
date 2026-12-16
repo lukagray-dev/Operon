@@ -8,6 +8,8 @@
 //!   `WebviewWindow` / `AppHandle` and forwards all engine RPCs asynchronously to `operon --stdio`.
 
 #[cfg(not(mobile))]
+mod browser;
+#[cfg(not(mobile))]
 mod daemon;
 #[cfg(not(mobile))]
 mod desktop_behavior;
@@ -45,7 +47,8 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(not(mobile))]
 use tauri::{
-    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, State, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 
 #[cfg(not(mobile))]
@@ -354,11 +357,7 @@ $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
 /// Handles Desktop-only window chrome and OS shell JSON-RPC requests locally.
 /// Returns `None` for all engine/domain RPC methods so they pass straight to `DaemonBridge`.
 #[cfg(not(mobile))]
-fn try_handle_desktop_shell_rpc(
-    window: &WebviewWindow,
-    app: &AppHandle,
-    payload: &str,
-) -> Option<String> {
+fn try_handle_desktop_shell_rpc(window: &Window, app: &AppHandle, payload: &str) -> Option<String> {
     let parsed: Value = serde_json::from_str(payload).ok()?;
     let method = parsed.get("method").and_then(Value::as_str)?;
     let id = parsed.get("id").cloned().unwrap_or(Value::Null);
@@ -873,13 +872,32 @@ async fn fetch_google_avatar_data_url(raw_url: &str) -> Result<String, String> {
 #[cfg(not(mobile))]
 #[tauri::command]
 async fn rpc_call(
-    window: WebviewWindow,
+    webview: Webview,
     app: AppHandle,
     bridge: State<'_, DaemonBridge>,
     terminals: State<'_, terminal::Terminals>,
+    browsers: State<'_, browser::Browsers>,
     payload: String,
 ) -> Result<String, String> {
+    // Adding a browser child makes this a multi-WebView window. Resolve the
+    // native window from the caller so the shared command still works there.
+    let window = webview.window();
+    if window.label() != webview.label() {
+        return Err("Operon IPC is restricted to the application WebView.".to_owned());
+    }
     if let Ok(parsed) = serde_json::from_str::<Value>(&payload) {
+        if let Some(method) = parsed
+            .get("method")
+            .and_then(Value::as_str)
+            .filter(|method| method.starts_with("browser."))
+        {
+            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
+            let params = parsed.get("params").unwrap_or(&Value::Null);
+            return Ok(match browsers.dispatch(&window, method, params).await {
+                Ok(result) => rpc_ok(id, result),
+                Err(error) => rpc_err(id, -32602, error),
+            });
+        }
         if let Some(method) = parsed
             .get("method")
             .and_then(Value::as_str)
@@ -1058,6 +1076,25 @@ async fn rpc_call(
     Ok(reply)
 }
 
+/// The trusted overlay can relay a small list of UI actions to its owning app
+/// window. It has no direct access to the general Operon RPC command.
+#[tauri::command]
+fn browser_panel_action(
+    webview: tauri::Webview,
+    action: String,
+    id: Option<u64>,
+    token: u64,
+) -> Result<(), String> {
+    #[cfg(not(mobile))]
+    return browser::panel::action(&webview, &action, id, token);
+
+    #[cfg(mobile)]
+    {
+        let _ = (webview, action, id, token);
+        Err("Browser panels are only available on Desktop.".into())
+    }
+}
+
 /// Forces sharp rectangular corners and removes the Windows 11 outline border on Desktop.
 #[cfg(not(mobile))]
 fn apply_window_dwm_styling(window: &WebviewWindow) {
@@ -1171,6 +1208,7 @@ pub fn run() {
     let builder = builder
         .manage(DaemonBridge::new())
         .manage(terminal::Terminals::default())
+        .manage(browser::Browsers::default())
         .manage(updater::UpdaterState::default())
         .setup(|app| {
             let bridge = app.state::<DaemonBridge>();
@@ -1192,6 +1230,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
+                window
+                    .state::<browser::Browsers>()
+                    .close_window(window.label());
                 let terminals = window.state::<terminal::Terminals>().inner().clone();
                 let label = window.label().to_owned();
                 tauri::async_runtime::spawn_blocking(move || terminals.close_window(&label));
@@ -1216,7 +1257,7 @@ pub fn run() {
         });
 
     let app = builder
-        .invoke_handler(tauri::generate_handler![rpc_call])
+        .invoke_handler(tauri::generate_handler![rpc_call, browser_panel_action])
         .build(tauri::generate_context!())
         .expect("error while building Operon Tauri application");
 

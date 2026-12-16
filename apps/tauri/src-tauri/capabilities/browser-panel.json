@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "browser-panel",
+  "description": "Allow the local browser overlay to relay panel actions to its parent.",
+  "platforms": ["windows", "macOS", "linux"],
+  "webviews": ["browser-panel-*"],
+  "permissions": ["allow-browser-panel-action"]
+}

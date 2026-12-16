@@ -1,0 +1,474 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { execFile, spawn } from "node:child_process";
+import path from "node:path";
+import os from "node:os";
+import { readFileSync, mkdtempSync, mkdirSync, existsSync, realpathSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+// Run on Windows after building the UI and operon-tauri + operon-bridge:
+// node tests/browser-desktop-smoke.mjs [path/to/operon-desktop.exe]
+if (process.platform !== "win32") {
+  console.log("SKIP: the native folder picker automation requires Windows.");
+  process.exit(0);
+}
+const executable = path.resolve(process.argv[2] ?? "target/debug/operon-desktop.exe");
+assert.ok(existsSync(executable), "Build operon-desktop before running this smoke test.");
+async function run(scenario) {
+  const temporary = mkdtempSync(path.join(os.tmpdir(), "operon-browser-test-"));
+  const downloadFolder = path.join(temporary, "downloads");
+  mkdirSync(downloadFolder);
+  const debugListener = http.createServer();
+  await new Promise((resolve) => debugListener.listen(0, "127.0.0.1", resolve));
+  const debugPort = debugListener.address().port;
+  await new Promise((resolve) => debugListener.close(resolve));
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/download") {
+      res.setHeader("Content-Disposition", 'attachment; filename="browser-check.txt"');
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.end("Browser download test");
+      return;
+    }
+    res.setHeader("Content-Type", "text/html");
+    const title = req.url === "/second" ? "Second page" : "Browser fixture";
+    res.end(
+      `<title>${title}</title><style>body{background:#103b83;color:#fff;margin:20px}button,a{display:block;margin:12px}</style><h1>${title}</h1><button onclick="window.clicked=true">Inspect me</button><a href="/second">Second page</a><a href="/download">Download fixture</a><a href="/second" target="_blank">Open new tab</a>`,
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const fixture = `http://127.0.0.1:${server.address().port}`;
+  const desktop = spawn(executable, [], {
+    windowsHide: true,
+    stdio: "ignore",
+    env: {
+      ...process.env,
+      OPERON_HOME: path.join(temporary, "operon"),
+      WEBVIEW2_USER_DATA_FOLDER: path.join(temporary, "webview"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort} --remote-debugging-address=127.0.0.1`,
+    },
+  });
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function until(fn, label) {
+    for (let i = 0; i < 70; i++) {
+      const result = await fn();
+      if (result) return result;
+      await sleep(150);
+    }
+    throw Error("Timed out: " + label);
+  }
+
+  async function pages() {
+    return fetch(`http://127.0.0.1:${debugPort}/json/list`).then((res) => res.json());
+  }
+  async function connect(target) {
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", reject, { once: true });
+    });
+    let seq = 0;
+    const waiters = new Map();
+    ws.addEventListener("message", ({ data }) => {
+      const frame = JSON.parse(data);
+      const cb = waiters.get(frame.id);
+      if (cb) {
+        waiters.delete(frame.id);
+        cb(frame);
+      }
+    });
+    const call = (method, params) =>
+      new Promise((resolve, reject) => {
+        const id = ++seq;
+        const timer = setTimeout(() => {
+          waiters.delete(id);
+          reject(Error("Timed out: " + method));
+        }, 12000);
+        waiters.set(id, (frame) => {
+          clearTimeout(timer);
+          frame.error ? reject(Error(JSON.stringify(frame.error))) : resolve(frame.result);
+        });
+        ws.send(JSON.stringify({ method, id, params }));
+      });
+    const evaluate = async (expression) => {
+      const result = await call("Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+      });
+      if (result.exceptionDetails)
+        throw Error(result.result.description ?? JSON.stringify(result.exceptionDetails));
+      return result.result.value;
+    };
+    return { ws, call, evaluate };
+  }
+  const clients = [];
+  try {
+    const target = await until(
+      async () =>
+        (await pages().catch(() => [])).find((page) => page.url.includes("tauri.localhost")),
+      "app WebView",
+    );
+    const app = await connect(target);
+    clients.push(app);
+    const ev = app.evaluate;
+    const rpc = (method, params) =>
+      ev(`(async () => {
+    const result = JSON.parse(await window.__TAURI_INTERNALS__.invoke('rpc_call', {
+      payload: JSON.stringify({jsonrpc:'2.0',id:76,method:${JSON.stringify(method)},params:${JSON.stringify(params)}})
+    }));
+    if (result.error) throw Error(result.error.message);
+    return result.result;
+  })()`);
+    await until(
+      () =>
+        ev(`(async () => {
+    try {
+      const {getRpc} = await import('/js/shared/rpc.js');
+      return !!getRpc();
+    } catch { return false; }
+  })()`),
+      "shared UI startup",
+    );
+    await rpc("system.ping", {});
+    await ev(`(async () => {
+    const {appState} = await import('/js/shared/state.js');
+    appState.setRightSidebarOpen(true);
+    const {openBrowser} = await import('/js/right-sidebar/main-content/browser/browser.js');
+    openBrowser('${fixture}/');
+  })()`);
+    await until(
+      () =>
+        ev(
+          `document.querySelector('.browser-address input')?.value.startsWith('${fixture}') && Array.from(document.querySelectorAll('[role=tab]')).some(e=>e.innerText.includes('Browser fixture'))`,
+        ),
+      "toolbar committed URL and page title",
+    );
+    const active = await ev(`document.querySelector('.browser-toolbar').dataset.browserTab`);
+    const page = await until(
+      async () => (await pages()).find((page) => page.url.startsWith(fixture + "/")),
+      "child engine target",
+    );
+    const child = await connect(page);
+    clients.push(child);
+    await until(async () => {
+      const size = await child.evaluate("[innerWidth,innerHeight]");
+      return size[0] > 100 && size[1] > 100;
+    }, "native bounds");
+    if (scenario === "panels") {
+      await until(
+        () => child.evaluate("document.visibilityState === 'visible'"),
+        "fixture tab visible",
+      );
+      // Check the overlays with the original fixture tab active.
+      {
+        const size = await child.evaluate("[innerWidth,innerHeight]");
+        const popup = async (button) => {
+          await ev(
+            `document.querySelector(${JSON.stringify('[aria-label="' + button + '"]')}).click()`,
+          );
+          const item = await until(
+            async () => (await pages()).find((page) => page.url.includes("browser-panel.html")),
+            button + " native overlay",
+          );
+          const panel = await connect(item);
+          clients.push(panel);
+          await until(
+            () => panel.evaluate(`!!document.querySelector('#browser-panel h1')`),
+            button + " renderer",
+          );
+          assert.deepEqual(await child.evaluate("[innerWidth,innerHeight]"), size);
+          assert.equal(await child.evaluate("document.visibilityState"), "visible");
+          return panel;
+        };
+        const closePopup = async (panel) => {
+          await panel
+            .evaluate(`document.querySelector('[aria-label="Close"]').click(); true`)
+            .catch(() => {});
+          await until(
+            async () => !(await pages()).some((page) => page.url.includes("browser-panel.html")),
+            "native overlay dismissed",
+          );
+        };
+        const download = await popup("Downloads");
+        await until(
+          () =>
+            download.evaluate("/Downloads.*No recent downloads/s.test(document.body.innerText)"),
+          "download history in overlay",
+        );
+        await closePopup(download);
+        console.log(
+          "PASS: Downloads is a separate overlay and the page stays live at its original bounds",
+        );
+        await child.evaluate(
+          `localStorage.setItem('operon-fixture','a'); document.cookie='operon-fixture=a; path=/'; true`,
+        );
+        const site = await popup("View site information");
+        assert.match(
+          await site.evaluate("document.body.innerText"),
+          /Cookies and site data.*Site permissions/s,
+        );
+        await site.evaluate(
+          `document.querySelector('[aria-label="Site permissions"]').click(); true`,
+        );
+        await until(
+          () => site.evaluate(`document.body.innerText.includes('Location')`),
+          "actual site permissions",
+        );
+        await site.evaluate(`document.querySelector('[aria-label="Back"]').click(); true`);
+        await until(
+          () => site.evaluate(`!!document.querySelector('[aria-label="Cookies and site data"]')`),
+          "site menu restored",
+        );
+        await site.evaluate(
+          `document.querySelector('[aria-label="Cookies and site data"]').click(); true`,
+        );
+        await until(
+          () =>
+            site.evaluate(`!!document.querySelector('[aria-label="Clear cookies and site data"]')`),
+          "site-data action",
+        );
+        await site.evaluate(
+          `document.querySelector('[aria-label="Clear cookies and site data"]').click(); true`,
+        );
+        await until(
+          () =>
+            site.evaluate(`document.body.innerText.includes('data cleared')`).catch(() => false),
+          "clear result",
+        );
+        await until(
+          () =>
+            child
+              .evaluate(
+                `!document.cookie.includes('operon-fixture') && localStorage.getItem('operon-fixture') === null`,
+              )
+              .catch(() => false),
+          "site cookie and local storage removed",
+        );
+        await closePopup(site);
+        console.log(
+          "PASS: Site information shows permissions and clears the fixture cookie and local storage",
+        );
+        await ev(`document.querySelector('#btn-right-sidebar-new-tab').click()`);
+        assert.equal(await ev(`!!document.querySelector('.browser-toolbar')`), false);
+        await ev(`document.querySelector('[data-right-sidebar-action="browser"]').click()`);
+        const next = await until(
+          () => ev(`document.querySelector('.browser-toolbar')?.dataset.browserTab`),
+          "new Browser tab",
+        );
+        assert.notEqual(next, active);
+        await until(
+          () =>
+            ev(
+              `document.querySelector('.browser-address input')?.value.includes('www.google.com')`,
+            ),
+          "Google homepage URL",
+        );
+        assert.equal((await rpc("browser.state", { tabId: active })).title, "Browser fixture");
+        console.log(
+          "PASS: plus opens the chooser and a new Browser starts at Google without replacing the prior tab",
+        );
+      }
+      return;
+    }
+    console.log("PASS: embedded fixture and native viewport dimensions");
+    assert.equal(
+      await child.evaluate(`(async()=> {
+    try {
+      await window.__TAURI_INTERNALS__.invoke('rpc_call',{payload:'{"jsonrpc":"2.0","method":"system.ping","id":1}'});
+      return 'allowed';
+    } catch {
+      return 'denied';
+    }
+  })()`),
+      "denied",
+    );
+    console.log("PASS: embedded web content cannot invoke Operon IPC");
+    await ev(`document.querySelector('[aria-label="Add screenshot to conversation"]').click()`);
+    await until(
+      () =>
+        ev(
+          `document.querySelector('#input-attachments')?.textContent.includes('browser-screenshot.png')`,
+        ),
+      "browser screenshot added to composer",
+    );
+    console.log("PASS: native viewport capture in conversation draft");
+    await ev(`document.querySelector('[aria-label="Inspect element to comment"]').click()`);
+    await sleep(650);
+    const rect = await child.evaluate(`(() => {
+    const rect = document.querySelector("button").getBoundingClientRect();
+    return {x:rect.x + 5,y:rect.y + 5};
+  })()`);
+    await child.call("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      button: "left",
+      clickCount: 1,
+      ...rect,
+    });
+    await child.call("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      button: "left",
+      clickCount: 1,
+      ...rect,
+    });
+    await until(
+      () => ev(`document.querySelector('#prompt-textarea')?.value.includes('Inspect me')`),
+      "element comment",
+    );
+    assert.equal(await child.evaluate("window.clicked === true"), false);
+    console.log("PASS: picker drafts a comment without clicking the page button");
+    await child.evaluate(`document.querySelector('a').click(); true`).catch(() => {});
+    await until(
+      async () => (await rpc("browser.state", { tabId: active })).url.endsWith("/second"),
+      "in-page navigation",
+    );
+    await until(
+      () => ev(`document.querySelector('[aria-label="Back"]').disabled === false`),
+      "back toolbar enabled",
+    );
+    await ev(`document.querySelector('[aria-label="Back"]').click()`);
+    await until(
+      async () => (await rpc("browser.state", { tabId: active })).url === fixture + "/",
+      "back history",
+    );
+    console.log("PASS: page navigation and back history");
+    await ev(`(async () => {
+    const {openBrowser} = await import('/js/right-sidebar/main-content/browser/browser.js');
+    openBrowser('${fixture}/second');
+  })()`);
+    const next = await ev(`document.querySelector('.browser-toolbar').dataset.browserTab`);
+    assert.notEqual(next, active);
+    const nextState = await until(async () => {
+      const state = await rpc("browser.state", { tabId: next }).catch(() => null);
+      return state?.title === "Second page" && state;
+    }, "second browser tab");
+    assert.equal(nextState.back, false);
+    assert.equal((await rpc("browser.state", { tabId: active })).forward, true);
+    assert.equal(typeof (await rpc("window.is_maximized", {})).maximized, "boolean");
+    console.log("PASS: browser tabs keep independent native history and application window IPC");
+
+    await ev(`(async () => {
+    const {rightSidebarState} = await import('/js/right-sidebar/state.js');
+    rightSidebarState.selectTab(${JSON.stringify(active)});
+  })()`);
+    const triggerDownload = async () => {
+      const point = await child.evaluate(`(() => {
+      const rect = document.querySelector('a[href="/download"]').getBoundingClientRect();
+      return { x:rect.x+8,y:rect.y+rect.height/2 };
+    })()`);
+      await child.call("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        button: "left",
+        clickCount: 1,
+        ...point,
+      });
+      await child.call("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        button: "left",
+        clickCount: 1,
+        ...point,
+      });
+    };
+    const pickerCheck = new Promise((resolve, reject) =>
+      execFile(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          readFileSync(
+            path.join(path.dirname(fileURLToPath(import.meta.url)), "browser-cancel-picker.ps1"),
+            "utf8",
+          ).trimStart(),
+        ],
+        {
+          env: {
+            ...process.env,
+            OPERON_BROWSER_SMOKE_PID: String(desktop.pid),
+            OPERON_BROWSER_TEST_DOWNLOAD_DIR: downloadFolder,
+          },
+        },
+        (error, stdout) => (error ? reject(Error(stdout + error.message)) : resolve(stdout.trim())),
+      ),
+    );
+    pickerCheck.catch(console.error);
+    await triggerDownload();
+    console.log("DOWNLOAD_PICKER_PENDING");
+    assert.match(await pickerCheck, /dismissed native picker/);
+    const result = await until(async () => {
+      const list = await rpc("browser.downloads", {});
+      return list.at(0);
+    }, "native download choice");
+    assert.equal(result.status, "cancelled");
+    console.log("PASS: download record after native folder picker", result.status);
+    const choose = new Promise((resolve, reject) =>
+      execFile(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          readFileSync(
+            path.join(path.dirname(fileURLToPath(import.meta.url)), "browser-save-picker.ps1"),
+            "utf8",
+          ).trimStart(),
+        ],
+        {
+          env: {
+            ...process.env,
+            OPERON_BROWSER_SMOKE_PID: String(desktop.pid),
+            OPERON_BROWSER_TEST_DOWNLOAD_DIR: downloadFolder,
+          },
+        },
+        (error, stdout) =>
+          error ? reject(Error(error.stderr ?? error.message)) : resolve(stdout.trim()),
+      ),
+    );
+    choose.catch(() => {});
+    await triggerDownload();
+    assert.match(await choose, /selected temporary download folder/);
+    await until(
+      async () =>
+        (await rpc("browser.downloads", {})).find(
+          (download) => download.id !== result.id && download.status === "completed",
+        ),
+      "second download completion",
+    );
+    assert.equal(
+      readFileSync(path.join(downloadFolder, "browser-check.txt"), "utf8"),
+      "Browser download test",
+    );
+    console.log("PASS: the second download prompts again and saves into the selected folder");
+  } finally {
+    const host = clients[0];
+    if (host)
+      await Promise.race([
+        host
+          .evaluate(
+            `window.__TAURI_INTERNALS__.invoke('rpc_call', {
+    payload: JSON.stringify({jsonrpc:'2.0',id:77,method:'window.exit',params:{}})
+  })`,
+          )
+          .catch(() => {}),
+        sleep(1000),
+      ]);
+    for (const client of clients) client.ws.close();
+    server.close();
+    if (desktop.exitCode === null) desktop.kill();
+    try {
+      const resolved = realpathSync(temporary);
+      if (
+        path.dirname(resolved) === realpathSync(os.tmpdir()) &&
+        path.basename(resolved).startsWith("operon-browser-test-")
+      ) {
+        rmSync(resolved, { recursive: true, force: true });
+      }
+    } catch {
+      /* WebView2 can briefly retain profile files. */
+    }
+  }
+}
+
+await run("panels");
+await run("browser");
