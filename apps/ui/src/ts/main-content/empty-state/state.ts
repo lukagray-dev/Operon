@@ -2,7 +2,7 @@
  * Pure state, quote selection, and visibility logic for the Empty State
  * (`apps/ui/src/ts/main-content/empty-state/state.ts`).
  *
- * Kept 100% DOM-free so random quote selection and session-visibility rules
+ * Kept 100% DOM-free so daily quote selection and session-visibility rules
  * are deterministically unit-tested in Node.
  */
 
@@ -17,34 +17,16 @@ const FALLBACK_QUOTE: EmptyStateQuote = {
   body: "Nobody is coming to rescue the potential you keep postponing. Pick up the hard problem in front of you and build until your output leaves no room for doubt.",
 };
 
-/**
- * Selects a quote uniformly at random from `quotes`.
- * Uses `crypto.getRandomValues` when available so every app launch surfaces a fresh quote.
- */
-export function pickRandomQuote(
+/** Pick one quote per local calendar day, even across reloads and app restarts. */
+export function pickDailyQuote(
   quotes: readonly EmptyStateQuote[],
-  randomFraction?: () => number,
+  date = new Date(),
 ): EmptyStateQuote {
-  if (quotes.length === 0) {
-    return { ...FALLBACK_QUOTE };
-  }
-
-  let fraction: number;
-  if (randomFraction) {
-    fraction = randomFraction();
-  } else if (
-    typeof globalThis.crypto !== "undefined" &&
-    typeof globalThis.crypto.getRandomValues === "function"
-  ) {
-    const buf = new Uint32Array(1);
-    globalThis.crypto.getRandomValues(buf);
-    fraction = buf[0] / 0x1_0000_0000;
-  } else {
-    fraction = Math.random();
-  }
-
-  const clamped = Math.max(0, Math.min(0.999999999, fraction));
-  const index = Math.floor(clamped * quotes.length);
+  if (!quotes.length) return { ...FALLBACK_QUOTE };
+  // Convert the local date to a calendar day number. Local days can be
+  // 23 or 25 hours long when daylight saving time changes.
+  const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+  const index = ((day % quotes.length) + quotes.length) % quotes.length;
   return quotes[index];
 }
 

@@ -1,20 +1,9 @@
-/**
- * Cross-Surface Main Content Empty State Controller
- * (`apps/ui/src/ts/main-content/empty-state/emptyState.ts`).
- *
- * Selects a random quote from `quote.json` (compiled via `quoteData.js` for strict
- * CSP compatibility across Tauri, VS Code, and Chrome) once on app launch and renders
- * it vertically centered inside `#main-messages-area` using `--assistant-font`.
- */
-
+/** Renders the current local day?s quote on the main empty state. */
 import { sidebarState } from "../../left-sidebar/state.js";
 import { appState } from "../../shared/state.js";
-import type { HostKind } from "../../shared/types.js";
 import rawQuotes from "./quoteData.js";
-import { buildEmptyStateDisplayModel, pickRandomQuote } from "./state.js";
+import { buildEmptyStateDisplayModel, pickDailyQuote } from "./state.js";
 import type { EmptyStateQuote } from "./types.js";
-
-let sessionQuote: EmptyStateQuote | null = null;
 
 function renderEmptyState(quote: EmptyStateQuote): void {
   const model = buildEmptyStateDisplayModel(
@@ -39,22 +28,23 @@ function renderEmptyState(quote: EmptyStateQuote): void {
   }
 }
 
-/** Initializes the Empty State quote view and subscribes to session state changes. */
-export function initEmptyState(_host: HostKind): EmptyStateQuote {
-  sessionQuote = pickRandomQuote(rawQuotes);
-  renderEmptyState(sessionQuote);
+/** Update at local midnight and when a suspended or backgrounded window returns. */
+export function initEmptyState(): void {
+  const render = () => renderEmptyState(pickDailyQuote(rawQuotes));
+  let midnightTimer: number | undefined;
+  const refreshDailyQuote = () => {
+    const now = new Date();
+    renderEmptyState(pickDailyQuote(rawQuotes, now));
+    window.clearTimeout(midnightTimer);
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    midnightTimer = window.setTimeout(refreshDailyQuote, midnight.getTime() - now.getTime());
+  };
 
-  appState.subscribe(() => {
-    if (sessionQuote) {
-      renderEmptyState(sessionQuote);
-    }
+  appState.subscribe(render);
+  sidebarState.subscribe(render);
+  window.addEventListener("focus", refreshDailyQuote);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshDailyQuote();
   });
-
-  sidebarState.subscribe(() => {
-    if (sessionQuote) {
-      renderEmptyState(sessionQuote);
-    }
-  });
-
-  return sessionQuote;
+  refreshDailyQuote();
 }

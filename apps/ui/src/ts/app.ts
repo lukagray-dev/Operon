@@ -62,7 +62,7 @@ function bootstrap(): void {
   initTitlebar(host);
   initLeftSidebar(host);
   initTopbar(host);
-  initEmptyState(host);
+  initEmptyState();
   initMessages(host);
   initInputPanel(host);
   initSummaryPanel();

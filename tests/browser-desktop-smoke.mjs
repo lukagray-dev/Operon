@@ -136,15 +136,28 @@ async function run(scenario) {
       const mockUrl = new URL(target.url);
       mockUrl.searchParams.set("mock", "1");
       await app.call("Page.navigate", { url: mockUrl.href });
-      await until(
-        () =>
-          ev(`(async () => {
+      const waitForWorkspace = () =>
+        until(
+          () =>
+            ev(`(async () => {
         if (!location.search.includes('mock=1')) return false;
         try { return !!(await import('/js/shared/rpc.js')).getRpc(); }
         catch { return false; }
       })()`).catch(() => false),
-        "mock workspace ready",
+          "mock workspace ready",
+        );
+      await waitForWorkspace();
+      const quote = () => ev("document.getElementById('empty-state-body')?.textContent");
+      const firstQuote = await until(quote, "daily quote");
+      const initialNavigation = await ev("performance.timeOrigin");
+      await app.call("Page.reload");
+      await until(
+        () => ev(`performance.timeOrigin !== ${initialNavigation}`).catch(() => false),
+        "quote page reloaded",
       );
+      await waitForWorkspace();
+      assert.equal(await until(quote, "daily quote after reload"), firstQuote);
+
       const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
       const exists = (selector) => ev(`Boolean(${query(selector)})`);
       const click = (selector) => ev(`${query(selector)}.click()`);
@@ -158,16 +171,38 @@ async function run(scenario) {
         const { sessions } = await getRpc().call('session.list', { mode: 'research' });
         appState.setActiveMode('research');
         appState.selectSession(sessions[0].id, null);
-        appState.setOverviewOpen(true);
         appState.setRightSidebarOpen(true);
       })()`);
       await until(
         () => exists('#summary-panel section button[data-tooltip^="http"]'),
         "Research sources",
       );
-      const research = ["Browser", "Side Chat", "Sources", "Artifacts", "Media", "Side Chat"];
+      assert.equal(await ev("document.getElementById('summary-panel').hidden"), false);
+      const research = ["Browser", "Side Chat", "Sources"];
       assert.deepEqual(await labels("#summary-panel"), research);
       assert.deepEqual(await labels("#right-sidebar-main"), research);
+      // Inject four source rows into the loaded fixture to exercise the
+      // compact cap and independent expansion in both navigation surfaces.
+      await ev(`(async () => {
+        const { appState } = await import('/js/shared/state.js');
+        const { getRpc } = await import('/js/shared/rpc.js');
+        const { messagesState } = await import('/js/main-content/messages/shared/state.js');
+        const { session } = await getRpc().call('session.get', { session_id: appState.getActiveSessionId() });
+        const source = session.sources[0];
+        session.sources = Array.from({ length: 4 }, (_, i) => ({
+          ...source, index: i + 1, title: 'Fixture source ' + (i + 1),
+        }));
+        messagesState.loadBundle(session);
+      })()`);
+      const countSources = (surface) =>
+        ev(`document.querySelectorAll('${surface} section button.right-sidebar-item-row').length`);
+      for (const surface of ["#summary-panel", "#right-sidebar-main"]) {
+        assert.equal(await countSources(surface), 3);
+        await click(`${surface} [aria-label="Show more in Sources"]`);
+        assert.equal(await countSources(surface), 4);
+        await click(`${surface} [aria-label="Show less in Sources"]`);
+        assert.equal(await countSources(surface), 3);
+      }
       assert.equal(await exists(".assistant-sources-strip"), false);
       await click("#btn-topbar-more");
       assert.equal(
@@ -180,7 +215,6 @@ async function run(scenario) {
         const { appState } = await import('/js/shared/state.js');
         appState.setActiveMode('work');
         appState.selectSession('wrk_01J9X9A1B2C3D4E5F6G7H8J9K0', null);
-        appState.setOverviewOpen(true);
         appState.setRightSidebarOpen(true);
       })()`);
       const mediaRow = '.session-media-row [aria-label="Preview architecture-wireframe.png"]';
@@ -191,9 +225,7 @@ async function run(scenario) {
         "Terminal",
         "Browser",
         "Side Question",
-        "Sub Agents",
         "Artifacts",
-        "Side Chats",
         "Media",
         "Modified Files",
       ];
@@ -202,6 +234,10 @@ async function run(scenario) {
       const sidebarGlyph = () =>
         ev(`getComputedStyle(${query("#btn-topbar-right-sidebar .ui-icon")}).maskImage`);
       const openGlyph = await sidebarGlyph();
+      assert.equal(
+        await ev(`getComputedStyle(${query("#btn-topbar-right-sidebar")}).backgroundColor`),
+        "rgba(0, 0, 0, 0)",
+      );
       await click("#btn-topbar-right-sidebar");
       assert.notEqual(await sidebarGlyph(), openGlyph);
 

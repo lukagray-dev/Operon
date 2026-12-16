@@ -2,7 +2,7 @@
  * Unit tests for the Main Content Empty State (`apps/ui/src/ts/main-content/empty-state/`):
  * - Validates `quote.json` schema, uniqueness, minimum length, and zero-emoji UI rule
  * - Verifies `quoteData.js` runtime module sync matches `quote.json`
- * - Verifies `pickRandomQuote` uniformity and empty-array fallback
+ * - Verifies `pickDailyQuote` daily rollover and empty-array fallback
  * - Verifies `shouldShowEmptyState` & `buildEmptyStateDisplayModel` visibility rules
  */
 
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import quoteData from "../src/ts/main-content/empty-state/quoteData.js";
 import {
   buildEmptyStateDisplayModel,
-  pickRandomQuote,
+  pickDailyQuote,
   shouldShowEmptyState,
 } from "../src/ts/main-content/empty-state/state.js";
 import type { EmptyStateQuote } from "../src/ts/main-content/empty-state/types.js";
@@ -88,24 +88,20 @@ test("quote.json contains well-formed, unique, substantial quotes and syncs into
   }
 });
 
-test("pickRandomQuote selects across indices deterministically and handles empty input", () => {
-  const sample: EmptyStateQuote[] = [
-    { id: "q1", title: "First", body: "First body text" },
-    { id: "q2", title: "Second", body: "Second body text" },
-    { id: "q3", title: "Third", body: "Third body text" },
-  ];
-
-  assert.equal(pickRandomQuote(sample, () => 0).id, "q1");
-  assert.equal(pickRandomQuote(sample, () => 0.45).id, "q2");
-  assert.equal(pickRandomQuote(sample, () => 0.999).id, "q3");
-  assert.equal(pickRandomQuote(sample, () => 1.5).id, "q3");
-
-  const fallback = pickRandomQuote([]);
-  assert.ok(fallback.title.length > 0);
-  assert.ok(fallback.body.length > 0);
-
-  const livePick = pickRandomQuote(quoteData);
-  assert.ok(quoteData.some((q) => q.id === livePick.id));
+test("daily quotes stay fixed until local midnight and cycle without repeats", () => {
+  const sample = quoteData.slice(0, 3);
+  const morning = pickDailyQuote(sample, new Date(2026, 11, 31, 0, 0));
+  const evening = pickDailyQuote(sample, new Date(2026, 11, 31, 23, 59, 59, 999));
+  const tomorrow = pickDailyQuote(sample, new Date(2027, 0, 1, 0, 0));
+  assert.equal(morning.id, evening.id);
+  assert.notEqual(morning.id, tomorrow.id);
+  assert.notEqual(tomorrow.id, pickDailyQuote(sample, new Date(2027, 0, 2)).id);
+  assert.equal(morning.id, pickDailyQuote(sample, new Date(2027, 0, 3)).id);
+  assert.notEqual(
+    pickDailyQuote(sample, new Date(2027, 2, 14, 23)).id,
+    pickDailyQuote(sample, new Date(2027, 2, 15, 0)).id,
+  );
+  assert.ok(pickDailyQuote([]).body.length > 0);
 });
 
 test("shouldShowEmptyState & buildEmptyStateDisplayModel hide quote once messages or streaming begin", () => {

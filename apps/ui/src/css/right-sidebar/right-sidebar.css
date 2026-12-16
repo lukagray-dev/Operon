@@ -346,3 +346,14 @@ html[data-host="mobile"] .right-sidebar[data-layout="overlay"] {
 .ui-icon.icon-sidebar-state-right {
   transform: scaleX(-1);
 }
+
+/* Sidebar glyphs communicate open/closed state. Keep the full click target
+ * and keyboard focus treatment while dropping its circular fill and border. */
+.topbar-btn:has(> .icon-sidebar-state),
+.right-sidebar-topbar-btn:has(> .icon-sidebar-state),
+html .main-sidebar-toggle-btn,
+html[data-host="mobile"] .main-sidebar-toggle-btn,
+html[data-host="mobile"] .main-sidebar-toggle-btn:hover {
+  background: transparent;
+  border-color: transparent;
+}

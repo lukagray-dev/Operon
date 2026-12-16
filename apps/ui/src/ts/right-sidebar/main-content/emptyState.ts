@@ -116,8 +116,27 @@ function openEmptyOverflowMenu(anchorBtn: HTMLButtonElement): void {
   menu.style.top = `${Math.round(top)}px`;
 }
 
+const SECTION_PREVIEW_SIZE = 3;
+type SessionSurface = "summary" | "sidebar";
+
+// Expansion persists through transcript refreshes. Each surface starts compact
+// when the user switches conversations or modes.
+const sectionViews: Record<SessionSurface, { key: string; expanded: Set<string> }> = {
+  summary: { key: "", expanded: new Set() },
+  sidebar: { key: "", expanded: new Set() },
+};
+
 /** Every section and action is rendered here for both navigation surfaces. */
-export function buildSessionSections(model: RightSidebarDisplayModel): DocumentFragment {
+export function buildSessionSections(
+  model: RightSidebarDisplayModel,
+  surface: SessionSurface,
+): DocumentFragment {
+  const view = sectionViews[surface];
+  const key = JSON.stringify([model.mode, model.sessionId]);
+  if (key !== view.key) {
+    view.key = key;
+    view.expanded.clear();
+  }
   const sections = document.createDocumentFragment();
   const query = model.searchQuery.trim().toLowerCase();
   const isResearch = model.mode === "research";
@@ -155,20 +174,49 @@ export function buildSessionSections(model: RightSidebarDisplayModel): DocumentF
   }
   sections.append(actions);
 
-  function section(title: string, count: number, rows: HTMLElement[], empty: string): void {
+  function section<T>(
+    title: string,
+    count: number,
+    items: readonly T[],
+    renderRow: (item: T) => HTMLElement,
+  ): void {
+    if (!items.length) return;
+
     const container = document.createElement("section");
     container.className = "right-sidebar-section";
-    container.append(createSectionHeader(title, count));
     const list = document.createElement("div");
     list.className = "right-sidebar-section-list";
-    if (rows.length) list.append(...rows);
-    else {
-      const hint = document.createElement("div");
-      hint.className = "right-sidebar-empty-hint";
-      hint.textContent = query ? "No matches." : empty;
-      list.append(hint);
+    container.append(createSectionHeader(title, count), list);
+
+    if (items.length <= SECTION_PREVIEW_SIZE) {
+      list.append(...items.map(renderRow));
+    } else {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "right-sidebar-section-toggle";
+
+      // Preserve the first three rows and focus on the toggle while lazily
+      // adding the rest. Hidden media rows never request thumbnail bytes.
+      list.append(...items.slice(0, SECTION_PREVIEW_SIZE).map(renderRow));
+      const extra = document.createElement("div");
+      extra.className = "right-sidebar-section-list";
+      const renderExpansion = () => {
+        const expanded = view.expanded.has(title);
+        toggle.textContent = expanded ? "Show less" : "Show more";
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.setAttribute("aria-label", `${toggle.textContent} in ${title}`);
+        extra.hidden = !expanded;
+        if (expanded) extra.replaceChildren(...items.slice(SECTION_PREVIEW_SIZE).map(renderRow));
+        else extra.replaceChildren();
+      };
+      toggle.onclick = () => {
+        if (view.expanded.has(title)) view.expanded.delete(title);
+        else view.expanded.add(title);
+        renderExpansion();
+      };
+      renderExpansion();
+      container.append(extra, toggle);
     }
-    container.append(list);
     sections.append(container);
   }
 
@@ -176,121 +224,104 @@ export function buildSessionSections(model: RightSidebarDisplayModel): DocumentF
     section(
       "Sources",
       sources.length,
-      sources
-        .filter((source) =>
-          [source.title, source.url].some((value) => value.toLowerCase().includes(query)),
-        )
-        .map((source) => {
-          const row = itemButton(source.title || source.url, "icon-right-sidebar-browser");
-          row.title = source.url;
-          row.onclick = () => {
-            leaveFloatingSummary(row);
-            openAppLink(source.url);
-          };
-          return row;
-        }),
-      "No sources in this session.",
+      sources.filter((source) =>
+        [source.title, source.url].some((value) => value.toLowerCase().includes(query)),
+      ),
+      (source) => {
+        const row = itemButton(source.title || source.url, "icon-right-sidebar-browser");
+        row.title = source.url;
+        row.onclick = () => {
+          leaveFloatingSummary(row);
+          openAppLink(source.url);
+        };
+        return row;
+      },
     );
   } else {
     section(
       "Sub Agents",
       model.subAgents.length,
-      model.subAgents
-        .filter((agent) =>
-          [agent.tool_title, agent.tool_args].some((value) => value?.toLowerCase().includes(query)),
-        )
-        .map(renderSubagentCard),
-      "No sub agents in this session.",
+      model.subAgents.filter((agent) =>
+        [agent.tool_title, agent.tool_args].some((value) => value?.toLowerCase().includes(query)),
+      ),
+      renderSubagentCard,
     );
   }
 
-  section(
-    "Artifacts",
-    model.totalArtifactCount,
-    model.artifacts.map((artifact) => {
-      const row = itemButton(
-        artifact.title,
-        artifact.kind === "walkthrough"
-          ? "icon-right-sidebar-walkthrough"
-          : "icon-right-sidebar-plan",
-      );
-      row.title = artifact.path;
-      row.onclick = () => {
-        leaveFloatingSummary(row);
-        rightSidebarState.openTab({
-          kind: "artifacts",
-          title: artifact.title,
-          filePath: artifact.path,
-        });
-        appState.setRightSidebarOpen(true);
-      };
-      return row;
-    }),
-    "No artifacts in this session.",
-  );
+  section("Artifacts", model.totalArtifactCount, model.artifacts, (artifact) => {
+    const row = itemButton(
+      artifact.title,
+      artifact.kind === "walkthrough"
+        ? "icon-right-sidebar-walkthrough"
+        : "icon-right-sidebar-plan",
+    );
+    row.title = artifact.path;
+    row.onclick = () => {
+      leaveFloatingSummary(row);
+      rightSidebarState.openTab({
+        kind: "artifacts",
+        title: artifact.title,
+        filePath: artifact.path,
+      });
+      appState.setRightSidebarOpen(true);
+    };
+    return row;
+  });
 
   function appendChats(): void {
     section(
       isResearch ? "Side Chat" : "Side Chats",
       chats.length,
-      chats
-        .filter((chat) => chat.title.toLowerCase().includes(query))
-        .map((chat) => {
-          const row = itemButton(chat.title, "icon-right-sidebar-side-question");
-          row.dataset.sideChatId = chat.thread_id;
-          row.onclick = () => {
-            leaveFloatingSummary(row);
-            void openSavedSideChat(chat);
-          };
-          return row;
-        }),
-      "No saved side chats.",
+      chats.filter((chat) => chat.title.toLowerCase().includes(query)),
+      (chat) => {
+        const row = itemButton(chat.title, "icon-right-sidebar-side-question");
+        row.dataset.sideChatId = chat.thread_id;
+        row.onclick = () => {
+          leaveFloatingSummary(row);
+          void openSavedSideChat(chat);
+        };
+        return row;
+      },
     );
   }
 
   if (!isResearch) appendChats();
   const sessionId = model.sessionId;
-  section(
-    "Media",
-    model.totalMediaCount,
-    sessionId ? model.media.map((item) => createSessionMediaRow(sessionId, item)) : [],
-    "No media in this session.",
-  );
+  if (sessionId) {
+    section("Media", model.totalMediaCount, model.media, (item) =>
+      createSessionMediaRow(sessionId, item),
+    );
+  }
   if (isResearch) appendChats();
 
   if (!isResearch && model.hostKind !== "vscode") {
-    section(
-      "Modified Files",
-      model.totalModifiedCount,
-      model.modifiedFiles.map((file) => {
-        const row = itemButton(file.fileName, "icon-right-sidebar-open-file");
-        row.className = "right-sidebar-modified-row";
-        row.title = file.path;
-        const name = row.querySelector(".right-sidebar-item-title");
-        name?.classList.replace("right-sidebar-item-title", "right-sidebar-modified-name");
-        const iconSrc = resolveDevToolFileIcon(file.path);
-        if (iconSrc) {
-          const icon = document.createElement("img");
-          icon.className = "right-sidebar-file-icon";
-          icon.src = iconSrc;
-          icon.alt = "";
-          row.firstElementChild?.replaceWith(icon);
-        }
-        if (file.dirPath) {
-          const directory = document.createElement("span");
-          directory.className = "right-sidebar-modified-dir";
-          directory.textContent = file.dirPath;
-          row.append(directory);
-        }
-        row.onclick = () => {
-          leaveFloatingSummary(row);
-          rightSidebarState.openTab({ kind: "explorer", filePath: file.path });
-          appState.openSummaryTarget("files");
-        };
-        return row;
-      }),
-      "No modified files in this session.",
-    );
+    section("Modified Files", model.totalModifiedCount, model.modifiedFiles, (file) => {
+      const row = itemButton(file.fileName, "icon-right-sidebar-open-file");
+      row.className = "right-sidebar-modified-row";
+      row.title = file.path;
+      const name = row.querySelector(".right-sidebar-item-title");
+      name?.classList.replace("right-sidebar-item-title", "right-sidebar-modified-name");
+      const iconSrc = resolveDevToolFileIcon(file.path);
+      if (iconSrc) {
+        const icon = document.createElement("img");
+        icon.className = "right-sidebar-file-icon";
+        icon.src = iconSrc;
+        icon.alt = "";
+        row.firstElementChild?.replaceWith(icon);
+      }
+      if (file.dirPath) {
+        const directory = document.createElement("span");
+        directory.className = "right-sidebar-modified-dir";
+        directory.textContent = file.dirPath;
+        row.append(directory);
+      }
+      row.onclick = () => {
+        leaveFloatingSummary(row);
+        rightSidebarState.openTab({ kind: "explorer", filePath: file.path });
+        appState.openSummaryTarget("files");
+      };
+      return row;
+    });
   }
 
   return sections;
@@ -405,5 +436,5 @@ export function renderRightSidebarEmptyState(
     clearBtn.hidden = model.searchQuery.length === 0;
   }
 
-  sectionsWrap.replaceChildren(buildSessionSections(model));
+  sectionsWrap.replaceChildren(buildSessionSections(model, "sidebar"));
 }

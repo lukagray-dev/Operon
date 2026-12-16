@@ -239,6 +239,7 @@ export function renderSummaryPanel(): void {
         width,
         "",
       ),
+      "summary",
     ),
   );
   panel.appendChild(body);

@@ -228,15 +228,24 @@ test("buildTopbarDisplayModel enforces VS Code & Chrome surface rules", () => {
   appState.resetForTests();
 });
 
-test("appState.overviewOpen toggles cleanly and resets when clearing active session", () => {
+test("the summary opens by default per session and respects an explicit dismissal", () => {
   appState.resetForTests();
-  appState.selectSession("wrk_01", "D:\\Operon");
-  assert.equal(appState.toggleOverview(), true);
-  assert.equal(appState.getOverviewOpen(), true);
+  try {
+    assert.equal(appState.getOverviewOpen(), false);
+    appState.selectSession("wrk_01", "D:\\Operon");
+    assert.equal(appState.getOverviewOpen(), true);
+    assert.equal(appState.toggleOverview(), false);
+    appState.selectSession("wrk_01", "D:\\Other");
+    assert.equal(appState.getOverviewOpen(), false);
 
-  appState.selectSession(null, null);
-  assert.equal(appState.getOverviewOpen(), false);
-  appState.resetForTests();
+    appState.setActiveMode("research");
+    appState.selectSession("res_01", null);
+    assert.equal(appState.getOverviewOpen(), true);
+    appState.selectSession(null, null);
+    assert.equal(appState.getOverviewOpen(), false);
+  } finally {
+    appState.resetForTests();
+  }
 });
 
 test("formatSessionAsMarkdown and buildSessionDeeplink produce spec-compliant output", () => {

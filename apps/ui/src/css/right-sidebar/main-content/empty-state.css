@@ -285,3 +285,24 @@
 .right-sidebar-media > * {
   padding: 8px;
 }
+
+/* Expand only sections that have more rows than the compact preview. */
+.right-sidebar-section-list[hidden] {
+  display: none;
+}
+
+.right-sidebar-section-toggle {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.right-sidebar-section-toggle:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}

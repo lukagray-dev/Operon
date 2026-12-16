@@ -660,8 +660,12 @@ export class AppStateManager {
       activeSessionId: sessionId,
       activeWorkspaceDir: workspaceDir,
       activeBranchName: workspaceDir ? this.state.activeBranchName : null,
-      // Closing the active conversation clears its overview.
-      overviewOpen: sessionId !== null && this.state.overviewOpen,
+      // A new conversation starts with its overview open. Re-selecting the
+      // current conversation preserves the user's choice, including a dismissal.
+      overviewOpen:
+        sessionId !== null &&
+        (this.state.hostKind !== "mobile" || this.state.remoteStatus.connected) &&
+        (sessionId !== this.state.activeSessionId || this.state.overviewOpen),
     });
   }
 
