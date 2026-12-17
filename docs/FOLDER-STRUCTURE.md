@@ -337,8 +337,12 @@ crates/operon-rs/
     │   │       ├── output.rs
     │   │       ├── error.rs
     │   │       └── tests.rs
-    │   ├── session_tools/                  # Built-in exempt conversational & task-tracking tools
+    │   ├── session_tools/                  # Built-in conversational, task-tracking & MCP discovery tools
     │   │   ├── mod.rs
+    │   │   ├── mcp/                        # On-demand MCP catalog and tool loading (MCP-capable runners)
+    │   │   │   ├── mod.rs
+    │   │   │   ├── list_mcp/                # List available servers and short descriptions
+    │   │   │   └── load_mcp_tools/          # Load one server's eligible tool schemas into the active turn
     │   │   ├── todo/
     │   │   │   ├── mod.rs
     │   │   │   ├── store.rs                # Session-scoped `todos` state backing `todo_*`

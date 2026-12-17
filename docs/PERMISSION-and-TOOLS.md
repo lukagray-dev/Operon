@@ -195,10 +195,11 @@ Browser automation tools executed through `BrowserHost` via Chrome Native Messag
 
 ### MCP Connectors (`mcp_tools`)
 
-When a prebuilt MCP connector is configured in `~/.operon/config/mcp.json` and connected in Settings, `operon-rs` discovers its available tools via the MCP `tools/list` handshake and automatically registers the server under `mcp_tools.servers.<mcp_id>`.
+When a prebuilt MCP connector is configured in `~/.operon/config/mcp.json`, `operon-rs` registers the server under `mcp_tools.servers.<mcp_id>`. Settings can discover its available tools via `tools/list` for per-tool permission setup. Model-facing tool definitions are loaded on demand through [`load_mcp_tools`](TOOLS-AND-RESEARCH.md#39-on-demand-mcp-session-tools-session_toolsmcp).
 
 * **Initial Defaults:** Newly registered MCP servers initialize with `"mode": "ask_all"`, with all discovered tool keys populated underneath.
 * **Granular Per-Tool Control:** Each exposed tool appears grouped under its MCP server in the Permissions UI; toggling an individual tool automatically switches that server's `mode` to `"custom"` so the user can independently set `"allow"`, `"ask"`, or `"deny"` per tool.
+* **Loading & Execution:** Both the model's loader and the input panel's MCP slash selection omit tools that resolve to `"deny"`. Before `tools/call`, `PermissionEvaluator` uses the original server ID and tool name behind the namespaced identifier and applies the existing approval flow for `"ask"`.
 
 ### Built-in Session Tools (Exempt from Per-Tool Rules)
 

@@ -951,6 +951,28 @@ Only injected into the active turn's tool list when the user triggers `/plan` (P
     Note: Please ensure `.operon/` is added to `.gitignore` if this workspace is a git repository, then continue with your tasks. Use standard filesystem tools (`read_files`, `edit_file`, `write_file`) to update this plan or write `SUMMARY.md` inside `.operon/` on subsequent turns.
     ```
 
+### 3.9 On-Demand MCP Session Tools (`session_tools::mcp`)
+
+In Work and allowlisted Connector sessions (`tools_enabled == true`), Operon exposes two built-in tools for discovering installed MCP servers and loading their tools on demand. The initial tool list contains only the two built-in MCP tool schemas. Each external server's tool definitions enter the model context only when that server is selected.
+
+#### `list_mcp`
+
+* **LLM Tool Description (`description`):**
+  > List available MCP servers with a short description of each. Use the server ID with `load_mcp_tools` to load the tools you need.
+* **Input Schema:** `{"type":"object","properties":{},"additionalProperties":false}`.
+* **Execution & Raw-Text Output:** Lists enabled, configured servers available to the session. Each row contains the configured server ID and a short, server-provided description when available. Servers without a description appear by ID alone. The catalog omits tool names and schemas, and discovery does not require `tools/list` on every server.
+
+#### `load_mcp_tools`
+
+* **LLM Tool Description (`description`):**
+  > Load the available tools for one MCP server by its configured server ID. Use `list_mcp` to find a server for the task.
+* **Input Schema:** `{"type":"object","properties":{"server_id":{"type":"string"}},"required":["server_id"],"additionalProperties":false}`.
+* **Execution & Raw-Text Output:**
+  * Resolves the selected server and obtains its tool definitions via `tools/list`. Applies [MCP tool permissions](PERMISSION-and-TOOLS.md#mcp-connectors-mcp_tools) before registering eligible descriptions and input schemas for the next model request in the active turn.
+  * Returns a short summary naming the loaded tools. Repeated loads of the same server in a turn do not duplicate definitions. An unknown, disabled, or unreachable server returns an actionable error without changing the active tool list.
+  * Uses `mcp__<mcp_name>__<tool_name>` as the model-facing identifier. The configured server ID supplies `<mcp_name>`, so two instances of the same server can expose the same tool without a collision. The registry preserves the original server ID and tool name for permission checks and dispatches the original tool name to that server through `tools/call`.
+  * The Work input panel's [MCP slash commands](ui/INPUT-PANEL.md#34-mcp-slash-commands) use the same loading path before the turn's first model request.
+
 ---
 
 ## 4. Browser Tools (`browser_tools`, `crates/operon-rs`)

@@ -199,6 +199,7 @@ All RPC methods use **lowercase `domain.action`** naming with typed `serde` para
 * `session.get` — Loads full `<session-id>.json` (or `<subagent-session-id>.json`) bundle for rendering.
 * `session.create` — Creates a new `res_<ULID>` (Research) or `wrk_<ULID>` (Work) bundle with `host`, optional `workspace_dir`, `provider`, `model`, and captures `initial_snapshot`.
 * `session.send` — Appends user message (plus uploaded `.media` attachments, optional `provider`, `model`, `reasoning_effort`, and `auto_approve`), spawns turn execution on `operon-rs::session::runner`, and registers `cmd_tx` in `BridgeState`.
+  * **Planned MCP Slash Selection:** Optional `mcp_server_id` requests loading that server's tools for the active Work turn. The executing host resolves the ID and applies the same eligibility checks as `load_mcp_tools` before the first model request.
 * `session.cancel` — Sends `SessionCommand::Cancel` to the specified `session_id`.
 * `session.rollback` — Truncates `session.messages` to target `message_id` (supporting `inclusive` flag), reconciles `active_from_message_index`, prunes orphaned sidecars/sources, and updates `index.json`.
 * `session.fork` — Clones a sibling session bundle from a target assistant `message_id` (`forked_from`).
@@ -222,6 +223,7 @@ All RPC methods use **lowercase `domain.action`** naming with typed `serde` para
 * `settings.save_app` / `settings.save_profile` / `settings.save_permissions` / `settings.save_mcp` / `settings.save_cron` — Validates and atomically writes the corresponding `~/.operon/config/*.json` file (preserving cross-OS `allowed_directories`).
 * `settings.memory_list` / `settings.memory_read` / `settings.memory_write` / `settings.memory_delete` — Persistent memory inspection & editing scoped to `~/.operon/memory/` for the Settings Memory tab.
 * `mcp.test` — Connects to a configured MCP server (`server_id`), runs `initialize` + `tools/list`, and returns `{ ok, message, tools }`.
+* `mcp.list` (planned) — Returns the executing host's enabled server catalog as `{ servers: [{ server_id, description }] }` for the Work input panel's slash drop-up. `description` is nullable and comes from the server when available. Uses the same catalog as the model's `list_mcp` tool.
 
 ### 5.6 Providers & Discovery (`handlers/provider.rs`)
 
