@@ -220,6 +220,9 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
 
     // Start background periodic Drive sync and (for Desktop/VS Code `--stdio`) outbound Remote Control host.
     let sync_handle = spawn_periodic_drive_sync(Arc::clone(router.state()));
+    let inbound_handle = (mode == FramingMode::StdioLines
+        && env::var("OPERON_ENABLE_INBOUND").as_deref() == Ok("1"))
+    .then(|| tokio::spawn(operon_bridge::inbound::run(Arc::clone(router.state()))));
     let remote_host_handle = if mode == FramingMode::StdioLines {
         Some(spawn_remote_host_loop(router.clone(), HostKind::Desktop))
     } else {
@@ -237,6 +240,9 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
     };
 
     sync_handle.abort();
+    if let Some(handle) = inbound_handle {
+        handle.abort();
+    }
     if let Some(handle) = remote_host_handle {
         handle.abort();
     }

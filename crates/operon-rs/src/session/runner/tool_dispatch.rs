@@ -35,6 +35,9 @@ use super::subagent::{SubagentRunOutcome, SubagentRunParams, run_subagent_turn};
 
 /// Runtime context shared across all tool calls in a single assistant turn batch.
 pub struct ToolBatchContext<'a> {
+    /// MCP connections and tool definitions shared between batches of this turn.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub mcp: &'a mut crate::tools::session_tools::mcp::TurnMcp,
     /// Persistence store (`ConfigStore`, `OperonPaths`, locks).
     pub store: &'a SessionStore,
     /// Shared HTTP client.
@@ -138,7 +141,27 @@ where
             });
         }
 
-        if let Some(banner) = check_malformed_tool_args(name, input) {
+        let validation_error = check_malformed_tool_args(name, input);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let validation_error = validation_error.or_else(|| {
+            if bundle.mode == SessionMode::Work
+                && name.starts_with("mcp__")
+                && ctx.mcp.route(name).is_none()
+            {
+                // An old tool name can still appear in the transcript after a
+                // reconnect fails. Report the missing route before evaluating permissions.
+                Some(format_tool_error(
+                    "MCP Tool Unavailable",
+                    name,
+                    "This MCP tool is not loaded in this Work session.",
+                    "No action ran.",
+                    "Use list_mcp and load_mcp_tools to load its server, then use a tool name returned by the load.",
+                ))
+            } else {
+                None
+            }
+        });
+        if let Some(banner) = validation_error {
             if emit_parent_tool_events {
                 let _ = event_tx
                     .send(SessionEvent::ToolCallResult {
@@ -385,7 +408,23 @@ where
             update_tool_use_metadata(bundle, asst_msg_idx, call_id, permission_record, None);
         }
 
-        let outcome = execute_single_non_interactive(dispatcher, bundle, &ctx, name, input).await;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let mcp_outcome = if bundle.mode == SessionMode::Work
+            && crate::tools::dispatcher::mcp::handles(name)
+        {
+            Some(
+                crate::tools::dispatcher::mcp::execute(ctx.mcp, ctx.store.config(), name, input)
+                    .await,
+            )
+        } else {
+            None
+        };
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let mcp_outcome = None;
+        let outcome = match mcp_outcome {
+            Some(outcome) => outcome,
+            None => execute_single_non_interactive(dispatcher, bundle, &ctx, name, input).await,
+        };
 
         if !outcome.media_refs.is_empty() {
             media_refs.extend(outcome.media_refs);
@@ -401,7 +440,16 @@ where
             assigned_source_indices: outcome.assigned_source_indices.clone(),
         });
 
-        let checkpoint = emit_parent_tool_events && !outcome.file_outcomes.is_empty();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let loaded_mcp = emit_parent_tool_events && bundle.mode == SessionMode::Work
+            && name == "load_mcp_tools" && !outcome.is_error;
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let loaded_mcp = false;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if loaded_mcp {
+            ctx.mcp.remember_in(&mut bundle.mcp_server_ids);
+        }
+        let checkpoint = loaded_mcp || (emit_parent_tool_events && !outcome.file_outcomes.is_empty());
         results.push(ContentBlock::ToolResult {
             tool_use_id: call_id.clone(),
             name: name.clone(),
@@ -412,16 +460,15 @@ where
             assigned_source_indices: outcome.assigned_source_indices,
         });
         if checkpoint {
-            // A click can arrive while a later call awaits approval. Persist the
-            // completed prefix before publishing the event. The normal batch save
-            // replaces this transient message, so history never contains duplicates.
+            // Save MCP selections and file activity before publishing. A later
+            // call in this batch may wait for approval or be cancelled.
             ToolBatchCompleted {
                 tool_results: results.clone(),
                 media_refs: media_refs.clone(),
             }
             .append_to(bundle);
             if let Err(error) = ctx.store.save_bundle_and_sync_index(bundle).await {
-                tracing::warn!(%error,"Unable to checkpoint file activity before the batch completes");
+                tracing::warn!(%error, "Unable to checkpoint tool activity before the batch completes");
             }
             bundle.messages.pop();
         }
@@ -489,6 +536,13 @@ where
         tool_name,
         input,
     );
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let eval = if tool_name.starts_with("mcp__") {
+        crate::policy::evaluator::evaluate_mcp_call(&perms, tool_name, ctx.mcp.route(tool_name))
+    } else {
+        eval
+    };
 
     let after_oob = match eval {
         PolicyEvaluation::Allow { scope } => {

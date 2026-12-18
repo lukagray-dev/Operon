@@ -515,12 +515,16 @@ export function renderPermissionsPanel(
     appendGroupsDiv();
     const mcpTools: ToolDescriptor[] = Object.keys(serverPolicy)
       .filter((k) => k !== "mode")
-      .map((toolName) => ({
-        key: toolName,
-        label: formatFriendlyToolName(toolName),
-        description: `MCP tool exposed by ${serverId}`,
-        highRisk: HIGH_RISK_TOOL_KEYS.has(toolName) || isDestructiveMcpTool(toolName),
-      }));
+      .map((key) => {
+        // Registry escapes keys that would conflict with the group's mode field.
+        const toolName = key.startsWith("mcp:") ? key.slice(4) : key;
+        return {
+          key,
+          label: formatFriendlyToolName(toolName),
+          description: `MCP tool exposed by ${serverId}`,
+          highRisk: HIGH_RISK_TOOL_KEYS.has(toolName) || isDestructiveMcpTool(toolName),
+        };
+      });
 
     renderGroupSection({
       groupKey: `mcp:${serverId}`,

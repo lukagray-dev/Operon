@@ -525,6 +525,7 @@ function isValidMemoryFilename(filename: string): boolean {
  * and Markdown Memory RPCs inside `mockTransport.ts`.
  */
 export class MockSettingsStore {
+  private signedInMcpServers = new Set<string>();
   private appConfig: AppConfig = createInitialAppConfig();
   private profileConfig: ProfileConfig;
   private permissionsConfig: PermissionsConfig = createInitialPermissionsConfig();
@@ -823,6 +824,92 @@ export class MockSettingsStore {
         return { handled: true, result: { ok: true } };
       }
 
+      case "mcp.marketplace": {
+        const saved = this.mcpConfig.marketplaces?.find(
+          (entry) => entry.source === params.source && entry.ref === params.ref,
+        );
+        if (!saved) {
+          return { handled: true, error: { code: -32602, message: "Save this marketplace before browsing it." } };
+        }
+        if (params.plugin) {
+          return {
+            handled: true,
+            result: { servers: [{
+              name: "example-marketplace/external", title: "External reference", description: "Search external reference material.",
+              remotes: [{ type: "streamable-http", url: "https://external.example.com/mcp", headers: [] }],
+              packages: [],
+            }], next_cursor: null },
+          };
+        }
+        return {
+          handled: true,
+          result: {
+            servers: [
+              { name: "example-marketplace/reference", title: "Reference",
+                description: "Browse project reference material.",
+                remotes: [{ type: "streamable-http", url: "https://reference.example.com/mcp", headers: [] }], packages: [] },
+              { name: "example-marketplace/workflow", title: "Workflow Skills", description: "A skills-only plugin.",
+                remotes: [], packages: [], setup: "No bundled MCP configuration" },
+              { name: "example-marketplace/external", title: "External reference", description: "Search external reference material.",
+                remotes: [], packages: [], external_git: "https://example.com/plugins.git" },
+            ],
+            next_cursor: null,
+          },
+        };
+      }
+      case "mcp.browse": {
+        // Mock previews exercise pagination without calling the public Registry.
+        const fixtures = [
+          { name: "example/calendar", title: "Calendar", description: "Look up calendar events.",
+            remotes: [{ type: "streamable-http", url: "https://calendar.example.com/mcp", headers: [] }], packages: [] },
+          { name: "example/documents", title: "Documents", description: "Search a document library.",
+            remotes: [{ type: "streamable-http", url: "https://documents.example.com/mcp",
+              headers: [{ name: "Authorization", required: true }] }], packages: [] },
+          { name: "example/files", title: "Files", description: "Work with files on a local machine.",
+            remotes: [], packages: [{ registry_type: "npm", identifier: "@example/files", version: "1.0.0", installable: true }] },
+        ];
+        const search = typeof params.search === "string" ? params.search.trim().toLowerCase() : "";
+        const matching = fixtures.filter((entry) => entry.name.includes(search));
+        const offset = params.cursor === "mock-second-page" ? 2 : 0;
+        return {
+          handled: true,
+          result: {
+            servers: matching.slice(offset, offset + 2),
+            next_cursor: offset + 2 < matching.length ? "mock-second-page" : null,
+          },
+        };
+      }
+      case "mcp.install_npm":
+      case "mcp.import_archive": {
+        // Browser previews simulate the profile update. Archive validation and
+        // package downloading belong to the daemon and are covered there.
+        const base = method === "mcp.install_npm" ? "example_files" : "example_archive";
+        let id = base;
+        for (let suffix = 2; Object.hasOwn(this.mcpConfig.servers, id); suffix++) id = `${base}_${suffix}`;
+        this.mcpConfig.servers[id] = { enabled: false, transport: "stdio", command: "node", args: ["fixture.js"] };
+        this.ctx.emitStorageChanged(["~/.operon/config/mcp.json"], ["config"]);
+        return { handled: true, result: { id, mcp: structuredClone(this.mcpConfig) } };
+      }
+      case "mcp.list":
+        return {
+          handled: true,
+          result: {
+            servers: this.permissionsConfig.tools_enabled
+              ? Object.entries(this.mcpConfig.servers)
+                .filter(([, server]) => server.enabled)
+                .map(([server_id]) => ({ server_id, description: null }))
+              : [],
+          },
+        };
+
+      case "mcp.signin": {
+        const id = typeof params.server_id === "string" ? params.server_id : "";
+        if (this.mcpConfig.servers[id]?.transport !== "http") {
+          return { handled: true, error: { code: -32602, message: "Save an HTTP connector before signing in." } };
+        }
+        this.signedInMcpServers.add(id);
+        return { handled: true, result: { ok: true } };
+      }
       case "mcp.test": {
         const serverId = typeof params.server_id === "string" ? params.server_id.trim() : "";
         if (!serverId || !this.mcpConfig.servers[serverId]) {
@@ -831,16 +918,26 @@ export class MockSettingsStore {
             error: { code: -32602, message: "mcp.test requires a configured server_id" },
           };
         }
-        const permTools = Object.keys(
-          this.permissionsConfig.mcp_tools.servers[serverId] ?? {},
-        ).filter((k) => k !== "mode");
+        if (this.mcpConfig.servers[serverId]?.url === "https://documents.example.com/mcp"
+          && !this.signedInMcpServers.has(serverId)) {
+          return {
+            handled: true,
+            result: { ok: false, server_id: serverId, tools: [], requires_sign_in: true, message: "Sign in to test this connector." },
+          };
+        }
+        const group = this.permissionsConfig.mcp_tools.servers[serverId] ??= { mode: "ask_all" };
+        const permTools = Object.keys(group).filter((k) => k !== "mode");
         const tools = permTools.length > 0 ? permTools : ["send_message", "list_items"];
+        // Mirror the real probe's visible permission rows in browser previews.
+        for (const tool of tools) group[tool] ??= group.mode === "allow_all"
+          ? "allow" : group.mode === "ask_all" ? "ask" : "deny";
         return {
           handled: true,
           result: {
             ok: true,
             server_id: serverId,
             tools,
+            permissions: structuredClone(this.permissionsConfig),
             message: `Connected to ${serverId} (${tools.length} tool(s) discovered).`,
           },
         };

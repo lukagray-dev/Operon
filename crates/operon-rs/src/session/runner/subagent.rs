@@ -127,6 +127,7 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
         host: params.parent_bundle.host,
         connector_id: params.parent_bundle.connector_id.clone(),
         connector_peer_id: params.parent_bundle.connector_peer_id.clone(),
+        mcp_server_ids: Default::default(),
         parent_session_id: Some(params.parent_bundle.id.clone()),
         forked_from: None,
         workspace_dir: params.parent_bundle.workspace_dir.clone(),
@@ -174,6 +175,8 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
         })
         .await;
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let mut mcp = crate::tools::session_tools::mcp::TurnMcp::default();
     let mut dispatcher = ToolDispatcher::new(params.http.clone());
     let empty_media = HashMap::new();
 
@@ -215,13 +218,16 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let browser_host_available = false;
 
-        let turn_tools = build_turn_tools_with_host(
+        #[allow(unused_mut)]
+        let mut turn_tools = build_turn_tools_with_host(
             base_tools,
             sub_bundle.mode,
             &perms,
             false,
             browser_host_available,
         );
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        turn_tools.extend(mcp.definitions(&perms));
 
         let sanitized = sanitize_for_provider(&sub_bundle.messages, params.provider);
         let chat_req = match build_chat_request(&ChatRequestParams {
@@ -357,6 +363,8 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
             &mut sub_bundle,
             &tool_uses,
             ToolBatchContext {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                mcp: &mut mcp,
                 store: params.store,
                 http: params.http,
                 session_dir: params.parent_session_dir,

@@ -28,6 +28,7 @@ import {
   computeInputPopoverCoordinates,
   computeTextareaAutoHeight,
   detectInputTrigger,
+  parseMcpSlashPrompt,
   formatFileSize,
   formatReasoningLabel,
   getMentionCategoriesForMode,
@@ -529,6 +530,16 @@ test("switching active model mid-session immediately updates context window limi
   assert.ok(after.contextMetrics.tooltipText.includes("64,000 / 200,000 tokens (32%)"));
 
   appState.resetForTests();
+});
+
+test("MCP slash commands extract the selected server without editing the prompt body", () => {
+  assert.deepEqual(parseMcpSlashPrompt(" /mcp:my%20calendar Check today\nand tomorrow"), {
+    serverId: "my calendar",
+    text: "Check today\nand tomorrow",
+  });
+  assert.equal(parseMcpSlashPrompt("explain /mcp:calendar"), null);
+  assert.equal(parseMcpSlashPrompt("/mcp:invalid%"), null);
+  assert.equal(parseMcpSlashPrompt("/plan Add calendar support"), null);
 });
 
 test("detectInputTrigger triggers at start or after whitespace and filters slash/mention options by mode", () => {

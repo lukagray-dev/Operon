@@ -28,7 +28,6 @@ pub mod workspace_browser;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod cron;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod mcp;
 
 /// Commonly imported Phase 1+ primitives re-exported for `operon-bridge` and integration tests.

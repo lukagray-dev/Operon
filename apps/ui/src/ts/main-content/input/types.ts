@@ -46,6 +46,12 @@ export interface MentionCategoryDescriptor {
   directToken?: string;
 }
 
+/** Compact MCP catalog entry returned by the host executing Work. */
+export interface McpSlashServer {
+  server_id: string;
+  description: string | null;
+}
+
 /** Parsed `/` or `@` trigger query at the current textarea cursor. */
 export interface InputTriggerMatch {
   trigger: "/" | "@";

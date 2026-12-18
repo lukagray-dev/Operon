@@ -20,11 +20,14 @@ import {
   isMissingGoogleClientIdError,
 } from "../src/ts/shared/authError.js";
 import { SETTINGS_CATEGORIES } from "../src/ts/settings/left-sidebar/categories.js";
-import { testMcpConnectionIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
+import { browseMcpCatalogIpc, browseMcpMarketplaceIpc, importMcpArchiveIpc, installMcpNpmIpc, signInMcpIpc, testMcpConnectionIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
+import { catalogConnector, isImportableRemote } from "../src/ts/settings/main-content/connectors/browse.js";
+import { parseMarketplaceSource } from "../src/ts/settings/main-content/connectors/marketplace.js";
 import {
   addAllowlistEntry,
   createDefaultMcpServer,
   formatCommandArgs,
+  isRetiredMcpEndpoint,
   normalizeConnectorId,
   parseCommandArgs,
 } from "../src/ts/settings/main-content/connectors/types.js";
@@ -141,6 +144,17 @@ test("collectHighRiskPermissionWarnings detects Allow on sensitive built-in and 
   assert.equal(formatFriendlyToolName("create-event"), "Create Event");
 });
 
+test("marketplace sources preserve refs and deduplicate repository paths", () => {
+  assert.deepEqual(parseMarketplaceSource(" owner/repo ", " main ", "plugins/tools\r\n\nplugins/tools\n.agents/plugins"), {
+    source: "owner/repo",
+    ref: "main",
+    sparse_paths: ["plugins/tools", ".agents/plugins"],
+  });
+  assert.deepEqual(parseMarketplaceSource("D:\\My Catalog", "", ""), { source: "D:\\My Catalog" });
+  assert.throws(() => parseMarketplaceSource(" ", "", ""), /source/);
+  assert.throws(() => parseMarketplaceSource("owner/repo", "", "plugins/../outside"), /relative/);
+});
+
 test("MCP connector helpers and pure memory/allowlist validators behave deterministically", () => {
   assert.equal(normalizeConnectorId("  MCP Telegram  "), "mcp_telegram");
   assert.equal(normalizeConnectorId("!!!"), null);
@@ -204,10 +218,70 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
       allowlist: ["99887766"],
       workspace_dir: "~/.operon/workspace",
     };
+    bundle.mcp.marketplaces = [parseMarketplaceSource("owner/repo", "main", ".agents/plugins")];
     await saveMcpConfigIpc(bundle.mcp);
+    assert.deepEqual((await getSettingsBundleIpc()).mcp.marketplaces, bundle.mcp.marketplaces);
+    const marketplace = await browseMcpMarketplaceIpc(bundle.mcp.marketplaces[0]!);
+    assert.equal(marketplace.servers[0]?.remotes[0]?.url, "https://reference.example.com/mcp");
+    assert.equal(marketplace.servers[1]?.setup, "No bundled MCP configuration");
+    const external = marketplace.servers[2]!;
+    const resolved = await browseMcpMarketplaceIpc(bundle.mcp.marketplaces[0]!, {
+      name: external.name, url: external.external_git!,
+    });
+    assert.equal(resolved.servers[0]?.remotes[0]?.url, "https://external.example.com/mcp");
+    assert.equal(marketplace.next_cursor, null);
+    await assert.rejects(() => browseMcpMarketplaceIpc({ source: "unsaved/repo" }), /Save this marketplace/);
+    const firstPage = await browseMcpCatalogIpc("");
+    assert.ok(firstPage.next_cursor);
+    const secondPage = await browseMcpCatalogIpc("", firstPage.next_cursor);
+    assert.equal(secondPage.servers[0]?.packages[0]?.identifier, "@example/files");
+    const local = secondPage.servers[0]!;
+    const installed = await installMcpNpmIpc(local.name, local.packages[0]!);
+    assert.equal(installed.mcp.servers[installed.id]?.enabled, false);
+    const imported = await importMcpArchiveIpc("fixture");
+    assert.equal(imported.mcp.servers[imported.id]?.enabled, false);
+    assert.ok(imported.mcp.servers[installed.id]);
+    assert.deepEqual(imported.mcp.marketplaces, bundle.mcp.marketplaces);
+    assert.equal(secondPage.next_cursor, null);
+    const searchPage = await browseMcpCatalogIpc("documents");
+    assert.equal(searchPage.servers.length, 1);
+    const listing = searchPage.servers[0]!;
+    const remote = listing.remotes[0]!;
+    assert.equal(isImportableRemote(remote), true);
+    assert.equal(isImportableRemote({ ...remote, url: "https://example.com/{account}/mcp" }), false);
+    for (const url of [
+      "https://SERVER.SMITHERY.AI./@faithk7/gmail-mcp/mcp",
+      "https://gmail.run.tools/mcp",
+      "https://run.tools/mcp",
+    ]) {
+      assert.equal(isRetiredMcpEndpoint(url), true);
+      assert.equal(isImportableRemote({ ...remote, url }), false);
+    }
+    for (const url of [
+      "https://www.smithery.ai/mcp",
+      "https://fake.run.tools.example/mcp?url=server.smithery.ai",
+    ]) {
+      assert.equal(isRetiredMcpEndpoint(url), false);
+      assert.equal(isImportableRemote({ ...remote, url }), true);
+    }
+    const entry = catalogConnector(bundle.mcp, listing, remote);
+    assert.equal(entry.config?.enabled, false);
+    assert.deepEqual(entry.config?.headers, { Authorization: "" });
+    const authConfig = { ...bundle.mcp, servers: { ...bundle.mcp.servers, [entry.id]: entry.config! } };
+    await saveMcpConfigIpc(authConfig);
+    assert.equal((await testMcpConnectionIpc(entry.id)).requires_sign_in, true);
+    assert.equal((await signInMcpIpc(entry.id)).ok, true);
+    assert.equal((await testMcpConnectionIpc(entry.id)).ok, true);
+    assert.deepEqual(catalogConnector({
+      ...bundle.mcp,
+      servers: { ...bundle.mcp.servers, [entry.id]: entry.config! },
+    }, listing, remote), { id: entry.id });
     const testRes = await testMcpConnectionIpc("mcp_telegram");
     assert.equal(testRes.ok, true);
     assert.ok(testRes.tools.length > 0);
+    for (const tool of testRes.tools) {
+      assert.ok(testRes.permissions?.mcp_tools.servers.mcp_telegram?.[tool]);
+    }
 
     // Markdown memory CRUD & protected core file guard
     const memList = await listMemoryFilesIpc();

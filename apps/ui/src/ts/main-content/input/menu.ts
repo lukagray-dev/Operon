@@ -22,6 +22,7 @@ import type {
   InputDisplayModel,
   InputPopoverKind,
   InputTriggerMatch,
+  McpSlashServer,
   MentionCategoryDescriptor,
 } from "./types.js";
 
@@ -440,6 +441,7 @@ function buildSlashPopover(
   model: InputDisplayModel,
   match: InputTriggerMatch,
   callbacks: InputPopoverCallbacks,
+  mcpServers: readonly McpSlashServer[],
 ): { menu: HTMLElement; items: HTMLButtonElement[] } {
   const menu = document.createElement("div");
   menu.className = "input-popover input-popover--slash";
@@ -458,6 +460,16 @@ function buildSlashPopover(
         callbacks.onApplyTriggerCompletion(match, `${cmd.command} `);
       },
     );
+    items.push(row);
+    menu.appendChild(row);
+  }
+
+  const query = match.query.toLowerCase();
+  for (const server of mcpServers) {
+    if (!server.server_id.toLowerCase().includes(query)) continue;
+    const row = createTriggerRow(server.server_id, server.description ?? "", "icon-sidebar-connectors", () => {
+      callbacks.onApplyTriggerCompletion(match, `/mcp:${encodeURIComponent(server.server_id)} `);
+    });
     items.push(row);
     menu.appendChild(row);
   }
@@ -654,12 +666,13 @@ export function showTriggerPopover(
   model: InputDisplayModel,
   match: InputTriggerMatch,
   callbacks: InputPopoverCallbacks,
+  mcpServers: readonly McpSlashServer[] = [],
 ): void {
   dismissInputPopovers();
 
   const built =
     kind === "slash"
-      ? buildSlashPopover(model, match, callbacks)
+      ? buildSlashPopover(model, match, callbacks, mcpServers)
       : buildMentionPopover(model, match, callbacks);
 
   activePopoverEl = built.menu;

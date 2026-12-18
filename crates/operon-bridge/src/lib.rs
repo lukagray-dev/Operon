@@ -16,6 +16,8 @@
 
 pub mod handlers;
 pub mod host;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod inbound;
 pub mod protocol;
 pub mod remote;
 pub mod transport;

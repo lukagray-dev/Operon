@@ -374,6 +374,9 @@ pub struct SessionBundle {
     /// Originating peer sender ID for connector sessions, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector_peer_id: Option<String>,
+    /// Connector IDs selected for this Work session. Connections stay on the host.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub mcp_server_ids: std::collections::BTreeSet<String>,
     /// Parent session ID when this bundle represents a `sub_<ULID>` subagent trace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_session_id: Option<String>,
@@ -427,6 +430,7 @@ mod tests {
             host: Some(HostKind::Desktop),
             connector_id: None,
             connector_peer_id: None,
+            mcp_server_ids: Default::default(),
             parent_session_id: None,
             forked_from: None,
             workspace_dir: Some("D:\\Operon".into()),

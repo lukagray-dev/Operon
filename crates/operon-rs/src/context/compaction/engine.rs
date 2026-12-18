@@ -199,6 +199,7 @@ mod tests {
             host: Some(HostKind::Desktop),
             connector_id: None,
             connector_peer_id: None,
+            mcp_server_ids: Default::default(),
             parent_session_id: None,
             forked_from: None,
             workspace_dir: None,

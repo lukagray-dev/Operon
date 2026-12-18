@@ -5,6 +5,19 @@
 
 import type { McpServerConfig } from "../../../shared/types.js";
 
+/** Match the retired Smithery proxy hosts rather than substrings in a URL. */
+export function isRetiredMcpEndpoint(raw?: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.replace(/\.+$/, "");
+    return (url.protocol === "http:" || url.protocol === "https:")
+      && (host === "server.smithery.ai" || host === "run.tools" || host.endsWith(".run.tools"));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Normalizes a user-entered MCP connector ID into a safe identifier
  * (lowercase alphanumeric, underscores, and hyphens). Returns `null` if invalid.

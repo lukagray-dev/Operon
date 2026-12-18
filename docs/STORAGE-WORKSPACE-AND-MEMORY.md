@@ -258,6 +258,8 @@ Stores all Model Context Protocol connector definitions (both outbound tool serv
   * If the normalized sender ID matches `inbound.allowlist`, `operon-rs` routes the message to `~/.operon/sessions/connectors/<connector-id>/<session-id>/` and executes the turn with the user's normal Work capabilities.
   * If no match is found (or `allowlist` is empty), the message is **silently dropped**—unlisted senders never create sessions or execute tools.
 
+Connector bundles also contain `inbound.json` alongside the transcript. It binds the bundle to the bridge's exact conversation ID and records up to 256 recent message IDs for replay protection. Conversation IDs never become file or directory names. Connector forks omit this routing sidecar so future incoming messages continue to reach the original conversation. [Inbound messaging contract](MCP-CONNECTORS.md#inbound-messaging-connectors)
+
 ### `config/cron.json` (Scheduled Jobs & Heartbeats)
 
 Stores recurring agent tasks and heartbeats separately from static app preferences so runtime execution timestamps do not churn `config.json`.

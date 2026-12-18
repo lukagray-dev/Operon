@@ -265,7 +265,15 @@ pub fn build_loaded_tools_for_session(
             web_fetch_loaded_tool(PermissionPolicyDecision::Allow),
             ask_question_loaded_tool(),
         ],
-        SessionMode::Work => work_catalog(permissions),
+        SessionMode::Work => {
+            #[allow(unused_mut)]
+            let mut tools = work_catalog(permissions);
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if permissions.tools_enabled {
+                tools.extend(mcp_builtin_tools());
+            }
+            tools
+        }
     }
 }
 
@@ -280,7 +288,16 @@ pub fn build_turn_tools_with_host(
     plan_mode: bool,
     browser_host_available: bool,
 ) -> Vec<LoadedTool> {
+    // Older sessions also receive the current MCP built-ins when resumed.
     let mut tools = base_loaded_tools.to_vec();
+    tools.retain(|tool| {
+        !matches!(tool.name.as_str(), "list_mcp" | "load_mcp_tools")
+            && !tool.name.starts_with("mcp__")
+    });
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if mode == SessionMode::Work && permissions.tools_enabled {
+        tools.extend(mcp_builtin_tools());
+    }
 
     if mode == SessionMode::Work {
         if !browser_host_available || !permissions.tools_enabled {
@@ -432,4 +449,30 @@ mod tests {
         assert!(plan_turn.iter().any(|t| t.name == "create_plan"));
         assert!(plan_turn.iter().any(|t| t.name == "browser_snapshot"));
     }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn mcp_builtin_tools() -> impl Iterator<Item = LoadedTool> {
+    use crate::tools::session_tools::mcp::{list_mcp, load_mcp_tools};
+
+    [
+        (
+            "list_mcp",
+            list_mcp::args::DESCRIPTION,
+            list_mcp::args::schema(),
+        ),
+        (
+            "load_mcp_tools",
+            load_mcp_tools::args::DESCRIPTION,
+            load_mcp_tools::args::schema(),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, description, input_schema)| LoadedTool {
+        name: name.into(),
+        description: description.into(),
+        input_schema,
+        source: "builtin".into(),
+        permission: PermissionPolicyDecision::Allow,
+    })
 }

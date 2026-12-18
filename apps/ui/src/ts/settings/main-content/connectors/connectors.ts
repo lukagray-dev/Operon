@@ -7,10 +7,12 @@
  * for event-pushing connectors. Operon ships zero hardcoded channel SDKs.
  */
 
+import { formatRpcErrorMessage } from "../../../shared/authError.js";
 import { showConfirmDialog, showPromptDialog } from "../../../shared/dialog.js";
 import type {
   HostKind,
   McpConfig,
+  McpMarketplaceSource,
   McpServerConfig,
   SettingsBundle,
 } from "../../../shared/types.js";
@@ -24,16 +26,27 @@ import {
 } from "../../dom.js";
 import { pickDirectoryWithFallback } from "../../ipc.js";
 import { settingsState } from "../../state.js";
-import { persistMcpConfigIpc, testMcpConnectionIpc } from "./ipc.js";
+import { catalogConnector, renderMcpCatalog } from "./browse.js";
+import { importConnectorArchive, installCatalogPackage } from "./install.js";
+import { persistMcpConfigIpc, signInMcpIpc, testMcpConnectionIpc, type InstalledMcpConnector } from "./ipc.js";
+import { showMarketplaceDialog } from "./marketplace.js";
 import {
   addAllowlistEntry,
   createDefaultMcpServer,
   formatCommandArgs,
+  isRetiredMcpEndpoint,
   normalizeConnectorId,
   parseCommandArgs,
 } from "./types.js";
 
 let activeConnectorId: string | null = null;
+let connectorTab: "browse" | "installed" | null = null;
+let marketplaceView = "registry";
+const marketplaceKey = (source: McpMarketplaceSource) => JSON.stringify([source.source, source.ref ?? null]);
+let disposeCatalog: (() => void) | undefined;
+// A successful probe can trigger a Settings refresh while its RPC is still pending.
+// Keep the message and in-flight state across that rerender.
+const connectorTests = new Map<string, { message: string; pending: boolean }>();
 
 /** Returns whether an individual MCP connector subview is currently open. */
 export function isConnectorsSubViewOpen(): boolean {
@@ -43,11 +56,14 @@ export function isConnectorsSubViewOpen(): boolean {
 /** Resets drill-down back to the connectors list when leaving the tab. */
 export function resetConnectorsSubView(): void {
   activeConnectorId = null;
+  disposeCatalog?.();
+  disposeCatalog = undefined;
 }
 
 /** Formats a short one-line summary of transport + endpoint/command for list cards. */
 function summarizeServer(server: McpServerConfig): string {
   if (server.transport === "http") {
+    if (isRetiredMcpEndpoint(server.url)) return "This Smithery endpoint has been retired.";
     return `HTTP: ${server.url?.trim() || "(no URL configured)"}`;
   }
   const cmd = server.command?.trim() || "(no command)";
@@ -305,6 +321,9 @@ function renderConnectorDetailView(opts: {
     );
   } else {
     appendDivider();
+    const describeEndpoint = () => isRetiredMcpEndpoint(server.url)
+      ? "This Smithery endpoint has been retired. Enter the publisher’s current MCP URL and save."
+      : "HTTP / Streamable MCP server URL";
     const urlField = createTextField({
       value: server.url ?? "",
       placeholder: "http://localhost:3333/mcp",
@@ -312,15 +331,16 @@ function renderConnectorDetailView(opts: {
       ariaLabel: "MCP HTTP URL",
       onInput: (val) => {
         server.url = val.trim();
+        const description = endpointRow.querySelector(".settings-row-desc");
+        if (description) description.textContent = describeEndpoint();
       },
     });
-    card.appendChild(
-      createSettingsRow({
-        title: "Endpoint URL",
-        description: "HTTP / Streamable MCP server URL",
-        control: urlField.wrapper,
-      }),
-    );
+    const endpointRow = createSettingsRow({
+      title: "Endpoint URL",
+      description: describeEndpoint(),
+      control: urlField.wrapper,
+    });
+    card.appendChild(endpointRow);
 
     appendDivider();
     card.appendChild(
@@ -503,6 +523,9 @@ function renderConnectorDetailView(opts: {
 
   const statusMsg = document.createElement("div");
   statusMsg.className = "settings-status-note";
+  statusMsg.dataset.mcpTestStatus = serverId;
+  statusMsg.setAttribute("role", "status");
+  statusMsg.textContent = connectorTests.get(serverId)?.message ?? "";
   card.appendChild(statusMsg);
 
   appendDivider();
@@ -523,6 +546,7 @@ function renderConnectorDetailView(opts: {
       icon: "trash",
     }).then(async (confirmed) => {
       if (!confirmed) return;
+      connectorTests.delete(serverId);
       delete mcp.servers[serverId];
       const res = await persistMcpConfigIpc(mcp);
       const current = settingsState.getBundle();
@@ -537,16 +561,55 @@ function renderConnectorDetailView(opts: {
   testBtn.type = "button";
   testBtn.className = "settings-btn-secondary";
   testBtn.textContent = "Test Connection";
-  testBtn.addEventListener("click", () => {
-    statusMsg.textContent = `Probing ${serverId}...`;
-    void testMcpConnectionIpc(serverId)
-      .then((res) => {
-        statusMsg.textContent = res.message;
-      })
-      .catch((err) => {
-        statusMsg.textContent = `Test failed: ${err instanceof Error ? err.message : String(err)}`;
-      });
-  });
+  testBtn.dataset.mcpTestButton = serverId;
+  const retiredEndpoint = server.transport === "http" && isRetiredMcpEndpoint(server.url);
+  testBtn.disabled = retiredEndpoint || (connectorTests.get(serverId)?.pending ?? false);
+  const signInBtn = document.createElement("button");
+  signInBtn.type = "button";
+  signInBtn.className = "settings-btn-secondary";
+  signInBtn.textContent = "Sign in";
+  signInBtn.dataset.mcpSignInButton = serverId;
+  signInBtn.disabled = testBtn.disabled;
+
+  const runConnectionAction = async (signIn: boolean) => {
+    if (connectorTests.get(serverId)?.pending) return;
+    const saved = settingsState.getBundle()?.mcp.servers[serverId];
+    if (JSON.stringify(saved) !== JSON.stringify(server)) {
+      statusMsg.textContent = "Save Connector before testing or signing in.";
+      return;
+    }
+    const updateStatus = (message: string, pending: boolean) => {
+      connectorTests.set(serverId, { message, pending });
+      // Find the current elements in case the config watcher replaced the panel.
+      const key = CSS.escape(serverId);
+      const note = container.querySelector<HTMLElement>(`[data-mcp-test-status="${key}"]`);
+      const button = container.querySelector<HTMLButtonElement>(`[data-mcp-test-button="${key}"]`);
+      const signInButton = container.querySelector<HTMLButtonElement>(`[data-mcp-sign-in-button="${key}"]`);
+      if (note) note.textContent = message;
+      if (button) button.disabled = pending;
+      if (signInButton) signInButton.disabled = pending;
+    };
+    let authorized = false;
+    try {
+      if (signIn) {
+        updateStatus("Waiting for sign-in in your browser…", true);
+        await signInMcpIpc(serverId);
+        authorized = true;
+      }
+      updateStatus(`Probing ${serverId}…`, true);
+      const res = await testMcpConnectionIpc(serverId);
+      updateStatus(authorized && !res.ok ? `Signed in. ${res.message}` : res.message, false);
+      const current = settingsState.getBundle();
+      if (current && res.permissions) {
+        settingsState.setBundle({ ...current, permissions: res.permissions });
+      }
+    } catch (err) {
+      const label = authorized ? "Signed in. Test failed" : signIn ? "Sign-in failed" : "Test failed";
+      updateStatus(`${label}: ${formatRpcErrorMessage(err)}`, false);
+    }
+  };
+  testBtn.onclick = () => { void runConnectionAction(false); };
+  signInBtn.onclick = () => { void runConnectionAction(true); };
 
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
@@ -555,6 +618,7 @@ function renderConnectorDetailView(opts: {
   saveBtn.addEventListener("click", () => {
     void persistMcpConfigIpc(mcp)
       .then((res) => {
+        if (!connectorTests.get(serverId)?.pending) connectorTests.delete(serverId);
         const current = settingsState.getBundle();
         if (current) {
           settingsState.setBundle({ ...current, mcp: res.mcp });
@@ -568,6 +632,9 @@ function renderConnectorDetailView(opts: {
 
   actionsRow.appendChild(deleteBtn);
   actionsRow.appendChild(testBtn);
+  if (host !== "mobile" && server.transport === "http" && server.url?.startsWith("https://")) {
+    actionsRow.appendChild(signInBtn);
+  }
   actionsRow.appendChild(saveBtn);
   card.appendChild(actionsRow);
 
@@ -580,6 +647,8 @@ export function renderConnectorsPanel(
   bundle: SettingsBundle,
   host: HostKind,
 ): void {
+  disposeCatalog?.();
+  disposeCatalog = undefined;
   container.replaceChildren();
 
   const mcp: McpConfig = structuredClone(bundle.mcp);
@@ -623,23 +692,112 @@ export function renderConnectorsPanel(
     return;
   }
 
-  // Top toolbar with `+ Add Connector`
   const toolbar = document.createElement("div");
   toolbar.className = "connectors-toolbar";
+  const tab = connectorTab ?? (Object.keys(mcp.servers).length ? "installed" : "browse");
+  toolbar.append(createSegmentedControl<"browse" | "installed">({
+    options: [{ value: "browse", label: "Browse" }, { value: "installed", label: "Installed" }],
+    selectedValue: tab,
+    ariaLabel: "Connector views",
+    onSelect: (selection) => {
+      connectorTab = selection;
+      renderConnectorsPanel(container, settingsState.getBundle() ?? bundle, host);
+      container.querySelector<HTMLElement>(".settings-segmented-btn.is-active")?.focus();
+    },
+  }));
 
-  const addBtn = document.createElement("button");
+  const addMenu = document.createElement("details");
+  addMenu.className = "connectors-add-menu";
+  const addBtn = document.createElement("summary");
   addBtn.id = "btn-add-connector";
-  addBtn.type = "button";
   addBtn.className = "settings-btn-primary";
-  const plusIcon = document.createElement("span");
-  plusIcon.className = "ui-icon icon-settings-plus";
-  plusIcon.setAttribute("aria-hidden", "true");
-  const addLabel = document.createElement("span");
-  addLabel.textContent = "Add Connector";
-  addBtn.appendChild(plusIcon);
-  addBtn.appendChild(addLabel);
+  const chevron = document.createElement("span");
+  chevron.className = "ui-icon icon-settings-chevron-right";
+  chevron.setAttribute("aria-hidden", "true");
+  addBtn.append("Add", chevron);
+  const actions = document.createElement("div");
+  actions.className = "connectors-add-actions";
 
-  addBtn.addEventListener("click", () => {
+  const marketplace = document.createElement("button");
+  marketplace.type = "button";
+  const plus = document.createElement("span");
+  plus.className = "ui-icon icon-settings-plus";
+  plus.setAttribute("aria-hidden", "true");
+  marketplace.append(plus, "Add a marketplace");
+  marketplace.onclick = () => {
+    addMenu.open = false;
+    addBtn.focus();
+    showMarketplaceDialog(async (source) => {
+      const current = settingsState.getBundle() ?? bundle;
+      const sources = current.mcp.marketplaces ?? [];
+      if (sources.some((entry) => entry.source === source.source && entry.ref === source.ref)) {
+        throw new Error("This marketplace source is already added.");
+      }
+      const result = await persistMcpConfigIpc({
+        ...current.mcp,
+        marketplaces: [...sources, source],
+      });
+      connectorTab = "browse";
+      if (host !== "mobile") marketplaceView = marketplaceKey(source);
+      settingsState.setBundle({ ...(settingsState.getBundle() ?? current), mcp: result.mcp });
+    });
+  };
+
+  const archive = document.createElement("button");
+  archive.type = "button";
+  archive.textContent = "Connect archive";
+  const canInstall = host === "desktop";
+  archive.disabled = !canInstall;
+  if (!canInstall) archive.title = "Import from the desktop host running Work.";
+  const archivePicker = document.createElement("input");
+  archivePicker.type = "file";
+  archivePicker.accept = ".mcpb,.dxt,.zip";
+  archivePicker.hidden = true;
+  function showInstalled(result: InstalledMcpConnector): void {
+    const stillOnConnectors = container.isConnected && settingsState.getActiveTab() === "connectors";
+    if (stillOnConnectors) {
+      activeConnectorId = result.id;
+      connectorTab = "installed";
+    }
+    const next = { ...(settingsState.getBundle() ?? bundle), mcp: result.mcp };
+    settingsState.setBundle(next);
+    if (stillOnConnectors) renderConnectorsPanel(container, next, host);
+  }
+  archive.onclick = () => {
+    addMenu.open = false;
+    addBtn.focus();
+    archivePicker.click();
+  };
+  archivePicker.onchange = async () => {
+    const file = archivePicker.files?.[0];
+    archivePicker.value = "";
+    if (!file) return;
+    archive.disabled = true;
+    addBtn.setAttribute("aria-busy", "true");
+    const originalLabel = addBtn.firstChild;
+    if (originalLabel) originalLabel.textContent = "Importing…";
+    try {
+      const result = await importConnectorArchive(file);
+      if (result) showInstalled(result);
+    } catch (error) {
+      await showConfirmDialog({
+        title: "Couldn’t import archive",
+        message: error instanceof Error ? error.message : "Choose a valid MCP bundle and try again.",
+        confirmText: "Close",
+        hideCancel: true,
+      });
+    } finally {
+      archive.disabled = false;
+      addBtn.removeAttribute("aria-busy");
+      if (originalLabel) originalLabel.textContent = "Add";
+    }
+  };
+  const custom = document.createElement("button");
+  custom.type = "button";
+  custom.textContent = "Add custom MCP";
+  custom.onclick = () => {
+    addMenu.open = false;
+    addBtn.focus();
     void showPromptDialog({
       title: "Add MCP Connector",
       message: "Enter a unique identifier for this MCP connector (e.g. mcp_telegram, mcp_slack):",
@@ -650,21 +808,81 @@ export function renderConnectorsPanel(
       if (!raw) return;
       const serverId = normalizeConnectorId(raw);
       if (!serverId) return;
-      if (!mcp.servers[serverId]) {
-        mcp.servers[serverId] = createDefaultMcpServer("stdio");
-        const res = await persistMcpConfigIpc(mcp);
+      const latest = structuredClone(settingsState.getBundle()?.mcp ?? mcp);
+      if (!latest.servers[serverId]) {
+        latest.servers[serverId] = createDefaultMcpServer("stdio");
+        const res = await persistMcpConfigIpc(latest);
         const current = settingsState.getBundle();
         if (current) {
           settingsState.setBundle({ ...current, mcp: res.mcp });
         }
       }
+      connectorTab = "installed";
       activeConnectorId = serverId;
       renderConnectorsPanel(container, settingsState.getBundle() ?? { ...bundle, mcp }, host);
     });
+  };
+  actions.append(marketplace, archive, custom);
+  addMenu.append(addBtn, actions);
+  // Close when focus leaves the menu or Escape returns focus to its trigger.
+  addMenu.addEventListener("focusout", (event) => {
+    if (!addMenu.contains(event.relatedTarget as Node | null)) addMenu.open = false;
   });
-
-  toolbar.appendChild(addBtn);
+  addMenu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !addMenu.open) return;
+    event.stopPropagation();
+    addMenu.open = false;
+    addBtn.focus();
+  });
+  toolbar.append(addMenu, archivePicker);
   container.appendChild(toolbar);
+
+  if (tab === "browse") {
+    const sources = mcp.marketplaces ?? [];
+    const selected = host !== "mobile"
+      ? sources.find((source) => marketplaceKey(source) === marketplaceView)
+      : undefined;
+    if (sources.length && host !== "mobile") {
+      const sourcePicker = document.createElement("select");
+      sourcePicker.className = "settings-input connector-catalog-search";
+      sourcePicker.setAttribute("aria-label", "Marketplace source");
+      sourcePicker.add(new Option("Official MCP Registry", "registry"));
+      for (const source of sources) {
+        const title = source.ref ? `${source.source} (${source.ref})` : source.source;
+        sourcePicker.add(new Option(title, marketplaceKey(source)));
+      }
+      sourcePicker.value = selected ? marketplaceView : "registry";
+      sourcePicker.onchange = () => {
+        marketplaceView = sourcePicker.value;
+        renderConnectorsPanel(container, settingsState.getBundle() ?? bundle, host);
+        container.querySelector<HTMLSelectElement>('[aria-label="Marketplace source"]')?.focus();
+      };
+      container.appendChild(sourcePicker);
+    }
+    disposeCatalog = renderMcpCatalog(container, mcp, async (listing, remote) => {
+      const current = settingsState.getBundle() ?? bundle;
+      const { id, config } = catalogConnector(current.mcp, listing, remote);
+      const updated = config
+        ? await persistMcpConfigIpc({
+            ...current.mcp,
+            servers: { ...current.mcp.servers, [id]: config },
+          })
+        : { mcp: current.mcp };
+      // A save can finish after the user switches Settings tabs.
+      const stillBrowsing = container.isConnected && Boolean(container.querySelector(".connector-catalog"));
+      if (stillBrowsing) {
+        activeConnectorId = id;
+        connectorTab = "installed";
+      }
+      const next = { ...(settingsState.getBundle() ?? current), mcp: updated.mcp };
+      settingsState.setBundle(next);
+      if (stillBrowsing) renderConnectorsPanel(container, next, host);
+    }, selected, canInstall ? async (listing, pkg) => {
+      const result = await installCatalogPackage(listing, pkg);
+      if (result) showInstalled(result);
+    } : undefined);
+    return;
+  }
 
   const listWrap = document.createElement("div");
   listWrap.className = "connectors-cards-list";
@@ -673,7 +891,7 @@ export function renderConnectorsPanel(
   if (entries.length === 0) {
     const empty = document.createElement("div");
     empty.className = "settings-empty-inline";
-    empty.textContent = "No MCP connectors configured. Click Add Connector to register one.";
+    empty.textContent = "No MCP connectors installed.";
     listWrap.appendChild(empty);
   } else {
     for (const [serverId, cfg] of entries) {

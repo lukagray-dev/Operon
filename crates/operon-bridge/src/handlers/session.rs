@@ -74,6 +74,7 @@ struct SessionSendParams {
     auto_approve: Option<bool>,
     #[serde(default)]
     plan_mode: Option<bool>,
+    mcp_server_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -242,6 +243,38 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         ));
     }
 
+    // Load the selected server before acknowledging the send. Network I/O stays
+    // outside the active-session lock, and failures leave the draft unpersisted.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let mut mcp = operon_rs::tools::session_tools::mcp::TurnMcp::default();
+    if let Some(server_id) = req.mcp_server_id.as_deref() {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let bundle = state
+                .session_store
+                .load_bundle(&session_id)
+                .await
+                .map_err(|e| RpcError::from_operon(&e))?;
+            if bundle.mode != operon_rs::config::schema::SessionMode::Work {
+                return Err(RpcError::new(
+                    ERR_INVALID_PARAMS,
+                    "MCP slash commands require Work mode.",
+                ));
+            }
+            if let Ok(cached) = state.session_store.session_mcp(&session_id).try_lock() {
+                mcp = cached.selected(server_id);
+            }
+            mcp.load(state.session_store.config(), server_id)
+                .await
+                .map_err(|message| RpcError::new(ERR_INVALID_PARAMS, message))?;
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            format!("MCP server '{server_id}' requires a Work host."),
+        ));
+    }
+
     // Serialize turn registration with media deletion. Editing an active turn
     // would let its runner save over the replacement, so wait for it to finish.
     let mut active = state.active_sessions.write().await;
@@ -256,10 +289,10 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         .load_bundle(&session_id)
         .await
         .map_err(|e| RpcError::from_operon(&e))?;
-    if req.edit.is_some() && _bundle.connector_id.is_some() {
+    if _bundle.connector_id.is_some() {
         return Err(RpcError::new(
             ERR_INVALID_PARAMS,
-            "Connector sessions cannot be edited",
+            "Connector sessions receive prompts from their inbound connector",
         ));
     }
     if let Some(prev_tx) = active.remove(&session_id) {
@@ -269,7 +302,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
     let runner = SessionRunner::new(state.session_store.clone(), state.provider_http.clone());
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let runner = runner.with_browser_host(state.browser_host_for_session(_bundle.host));
-    let (mut ev_rx, cmd_tx, runner_handle) = runner.spawn_turn(TurnRequest {
+    let turn = TurnRequest {
         session_id: session_id.clone(),
         text: req.text,
         attachments: req.attachments,
@@ -279,7 +312,11 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         reasoning_effort: req.reasoning_effort,
         auto_approve: req.auto_approve,
         plan_mode: req.plan_mode,
-    });
+    };
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let (mut ev_rx, cmd_tx, runner_handle) = runner.spawn_turn_with_mcp(turn, mcp);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let (mut ev_rx, cmd_tx, runner_handle) = runner.spawn_turn(turn);
 
     active.insert(session_id.clone(), cmd_tx.clone());
     drop(active);

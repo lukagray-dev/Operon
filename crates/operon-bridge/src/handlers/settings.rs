@@ -193,6 +193,122 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
             Ok(json!({ "ok": true }))
         }
 
+        "mcp.install_npm" | "mcp.import_archive" => {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let installed = if method == "mcp.install_npm" {
+                    #[derive(Deserialize)]
+                    struct PackageParams {
+                        name: String,
+                        identifier: String,
+                        version: String,
+                    }
+                    let req: PackageParams = parse_params(method, params)?;
+                    operon_rs::mcp::install::install_npm(
+                        &state.config, state.provider_http.client(), &req.name, &req.identifier, &req.version,
+                    ).await
+                } else {
+                    #[derive(Deserialize)]
+                    struct ArchiveParams {
+                        data: String,
+                    }
+                    let req: ArchiveParams = parse_params(method, params)?;
+                    operon_rs::mcp::install::import_archive(&state.config, req.data).await
+                }.map_err(|err| RpcError::from_operon(&err))?;
+                return Ok(json!(installed));
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            Err(RpcError::new(ERR_INVALID_PARAMS, "Install this MCP server from the desktop host."))
+        }
+        "mcp.marketplace" => {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                #[derive(Deserialize)]
+                struct MarketplaceParams {
+                    source: String,
+                    #[serde(rename = "ref")]
+                    git_ref: Option<String>,
+                    plugin: Option<MarketplacePlugin>,
+                }
+                #[derive(Deserialize)]
+                struct MarketplacePlugin {
+                    name: String,
+                    url: String,
+                }
+                let req: MarketplaceParams = parse_params(method, params)?;
+                let page = if let Some(plugin) = req.plugin {
+                    operon_rs::mcp::marketplace::resolve(
+                        &state.config, &req.source, req.git_ref.as_deref(), &plugin.name, &plugin.url,
+                    ).await
+                } else {
+                    operon_rs::mcp::marketplace::browse(
+                    &state.config,
+                    &req.source,
+                    req.git_ref.as_deref(),
+                    ).await
+                }
+                .map_err(|err| RpcError::from_operon(&err))?;
+                return Ok(json!(page));
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            Err(RpcError::new(
+                ERR_INVALID_PARAMS,
+                "Browse Git and local marketplaces from a desktop host.",
+            ))
+        }
+        "mcp.browse" => {
+            #[derive(Deserialize)]
+            struct BrowseParams {
+                #[serde(default)]
+                search: String,
+                cursor: Option<String>,
+            }
+            let req: BrowseParams = parse_params(method, params)?;
+            let page = operon_rs::mcp::catalog::browse(
+                state.provider_http.client(),
+                &req.search,
+                req.cursor.as_deref(),
+            )
+            .await
+            .map_err(|err| RpcError::from_operon(&err))?;
+            Ok(json!(page))
+        }
+        "mcp.list" => {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let config = state.session_store.config();
+                if config
+                    .load_permissions()
+                    .await
+                    .map_err(|e| RpcError::from_operon(&e))?
+                    .tools_enabled
+                {
+                    let servers = operon_rs::tools::session_tools::mcp::list_mcp::catalog(config)
+                        .await
+                        .map_err(|e| RpcError::from_operon(&e))?;
+                    return Ok(json!({ "servers": servers }));
+                }
+            }
+            Ok(json!({ "servers": [] }))
+        }
+        "mcp.signin" => {
+            let req: McpTestParams = parse_params(method, params)?;
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                operon_rs::mcp::oauth::sign_in(&state.config, req.server_id.trim())
+                    .await
+                    .map_err(|message| RpcError::new(ERR_INVALID_PARAMS, message))?;
+                return Ok(json!({ "ok": true }));
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            Err(RpcError::new(
+                ERR_INVALID_PARAMS,
+                format!(
+                    "Sign in to '{}' from the desktop host running Work.",
+                    req.server_id
+                ),
+            ))
+        }
         "mcp.test" => {
             let req: McpTestParams = parse_params(method, params)?;
             let server_id = req.server_id.trim();
@@ -213,9 +329,35 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                     format!("mcp.test unknown server_id: '{server_id}'"),
                 ));
             }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            return Ok(
+                match operon_rs::mcp::registry::test_connection(&state.config, server_id).await {
+                    Ok(tools) => {
+                        let permissions = state
+                            .config
+                            .load_permissions()
+                            .await
+                            .map_err(|err| RpcError::from_operon(&err))?;
+                        json!({
+                            "ok": true,
+                            "server_id": server_id,
+                            "message": format!("Connected to {server_id}. Discovered {} tool(s).", tools.len()),
+                            "tools": tools,
+                            "permissions": permissions
+                        })
+                    }
+                    Err(message) => json!({
+                        "ok": false, "server_id": server_id,
+                        "requires_sign_in": message == operon_rs::mcp::oauth::SIGN_IN_REQUIRED,
+                        "message": message, "tools": []
+                    }),
+                },
+            );
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             Ok(json!({
                 "ok": false,
-                "message": "MCP client transport and tools/list probing activate in Phase 8.",
+                "server_id": server_id,
+                "message": "Test this connector from the host running Work.",
                 "tools": []
             }))
         }

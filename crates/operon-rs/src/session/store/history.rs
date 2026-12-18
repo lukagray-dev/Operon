@@ -226,6 +226,7 @@ pub async fn fork_session(
         host: source.host,
         connector_id: source.connector_id.clone(),
         connector_peer_id: source.connector_peer_id.clone(),
+        mcp_server_ids: Default::default(),
         parent_session_id: None,
         forked_from: lineage_msg_id.map(|msg_id| ForkedFromMetadata {
             session_id: source.id.clone(),

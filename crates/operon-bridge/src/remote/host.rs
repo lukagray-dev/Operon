@@ -40,6 +40,7 @@ pub fn is_allowed_remote_method(method: &str) -> bool {
         "system.ping"
             | "system.info"
             | "settings.get"
+            | "mcp.list"
             | "provider.list"
             | "provider.model_metadata"
             | "approval.respond"

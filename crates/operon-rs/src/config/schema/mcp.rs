@@ -59,6 +59,19 @@ pub struct McpServerConfig {
     pub inbound: Option<McpInboundConfig>,
 }
 
+/// A configured plugin catalog source. This records preferences only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpMarketplaceSource {
+    /// GitHub shorthand, a Git URL, or a local marketplace root.
+    pub source: String,
+    /// Optional branch, tag, or commit for a Git-backed source.
+    #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+    pub git_ref: Option<String>,
+    /// Optional repo-relative paths that limit plugin metadata inspection.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sparse_paths: Vec<String>,
+}
+
 /// Root `~/.operon/config/mcp.json` schema.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpConfig {
@@ -66,6 +79,9 @@ pub struct McpConfig {
     pub version: u32,
     /// Configured MCP servers keyed by server ID (e.g., `"mcp_github"`).
     pub servers: BTreeMap<String, McpServerConfig>,
+    /// Catalog sources are stored alongside servers so connector edits preserve them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marketplaces: Vec<McpMarketplaceSource>,
 }
 
 impl Default for McpConfig {
@@ -73,6 +89,7 @@ impl Default for McpConfig {
         Self {
             version: MCP_SCHEMA_VERSION,
             servers: BTreeMap::new(),
+            marketplaces: Vec::new(),
         }
     }
 }
@@ -80,6 +97,21 @@ impl Default for McpConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marketplace_sources_roundtrip_and_are_optional_for_existing_configs() {
+        let mut config: McpConfig =
+            serde_json::from_value(serde_json::json!({"version": 1, "servers": {}})).unwrap();
+        assert!(config.marketplaces.is_empty());
+        config.marketplaces.push(McpMarketplaceSource {
+            source: "owner/repo".into(),
+            git_ref: Some("main".into()),
+            sparse_paths: vec![".agents/plugins".into(), "plugins/example".into()],
+        });
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["marketplaces"][0]["ref"], "main");
+        assert_eq!(serde_json::from_value::<McpConfig>(json).unwrap(), config);
+    }
 
     #[test]
     fn mcp_config_roundtrips_stdio_and_http_entries() {

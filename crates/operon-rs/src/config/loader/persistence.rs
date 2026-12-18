@@ -52,6 +52,8 @@ pub struct SettingsBundle {
 pub struct ConfigStore {
     paths: OperonPaths,
     locks: Arc<PathLockRegistry>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    mcp_descriptions: Arc<crate::tools::session_tools::mcp::list_mcp::Descriptions>,
 }
 
 impl ConfigStore {
@@ -61,13 +63,28 @@ impl ConfigStore {
         Self {
             paths,
             locks: Arc::new(PathLockRegistry::new()),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            mcp_descriptions: Arc::default(),
         }
     }
 
     /// Creates a `ConfigStore` sharing an existing [`PathLockRegistry`] (e.g. with `SessionStore`).
     #[must_use]
     pub fn with_locks(paths: OperonPaths, locks: Arc<PathLockRegistry>) -> Self {
-        Self { paths, locks }
+        Self {
+            paths,
+            locks,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            mcp_descriptions: Arc::default(),
+        }
+    }
+
+    /// Shares server descriptions between catalog requests and Work turns.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) fn mcp_descriptions(
+        &self,
+    ) -> &crate::tools::session_tools::mcp::list_mcp::Descriptions {
+        &self.mcp_descriptions
     }
 
     /// Returns the underlying [`OperonPaths`].
@@ -207,40 +224,87 @@ impl ConfigStore {
     /// so newly added servers initialize with `ask_all` and removed servers are cleaned up.
     pub async fn save_mcp(&self, next: McpConfig) -> Result<McpConfig> {
         validate_version("config/mcp.json", next.version, MCP_SCHEMA_VERSION)?;
-        write_json_locked(&self.locks, &self.paths.mcp_json(), &next).await?;
+        self.update_mcp(false, move |_| Ok((next, ()))).await.map(|(config, ())| config)
+    }
 
-        if self.paths.permissions_json().exists() {
-            let mut perms = self.load_permissions().await?;
-            let mut changed = false;
+    /// Merge new connectors into current settings under the same lock used
+    /// by manual saves. Each installed connector gets its own stable ID.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn add_mcp_servers(
+        &self,
+        servers: Vec<(String, super::super::schema::McpServerConfig)>,
+    ) -> Result<(McpConfig, Vec<String>)> {
+        self.update_mcp(true, move |mut config| {
+            let mut ids = Vec::with_capacity(servers.len());
+            for (base, server) in servers {
+                let mut id = base.clone();
+                for suffix in 2.. {
+                    let Some(existing) = config.servers.get(&id) else { break };
+                    if existing == &server || (server.url.is_some() && existing.url == server.url) {
+                        break;
+                    }
+                    id = format!("{base}_{suffix}");
+                }
+                config.servers.entry(id.clone()).or_insert(server);
+                ids.push(id);
+            }
+            Ok((config, ids))
+        }).await
+    }
 
-            for server_id in next.servers.keys() {
-                if !perms.mcp_tools.servers.contains_key(server_id) {
-                    perms.mcp_tools.servers.insert(
-                        server_id.clone(),
-                        ToolGroupPolicy {
+    async fn update_mcp<T: Send + 'static>(
+        &self,
+        append: bool,
+        edit: impl FnOnce(McpConfig) -> Result<(McpConfig, T)> + Send + 'static,
+    ) -> Result<(McpConfig, T)> {
+        let mcp_path = self.paths.mcp_json();
+        let permissions_path = self.paths.permissions_json();
+        // Share the registry's lock order so connector saves cannot overwrite
+        // tool rules discovered concurrently or resurrect a deleted connector.
+        let mcp_guard = self.locks.lock_for(&mcp_path).lock_owned().await;
+        let permissions_guard = self.locks.lock_for(&permissions_path).lock_owned().await;
+        tokio::task::spawn_blocking(move || {
+            use super::super::atomic::{atomic_write_json, read_json_sync};
+
+            let (_mcp_guard, _permissions_guard) = (mcp_guard, permissions_guard);
+            let current = if append { read_json_sync(&mcp_path)? } else { McpConfig::default() };
+            let (next, output) = edit(current)?;
+            validate_version("config/mcp.json", next.version, MCP_SCHEMA_VERSION)?;
+            let mut permission_update = None;
+            if permissions_path.exists() {
+                let mut permissions: PermissionsConfig = read_json_sync(&permissions_path)?;
+                let servers = &mut permissions.mcp_tools.servers;
+                let mut changed = false;
+                for server_id in next.servers.keys() {
+                    if let std::collections::btree_map::Entry::Vacant(entry) =
+                        servers.entry(server_id.clone())
+                    {
+                        entry.insert(ToolGroupPolicy {
                             mode: PermissionGroupMode::AskAll,
                             tools: Default::default(),
-                        },
-                    );
-                    changed = true;
+                        });
+                        changed = true;
+                    }
+                }
+                let before = servers.len();
+                servers.retain(|server_id, _| next.servers.contains_key(server_id));
+                if changed || servers.len() != before {
+                    permission_update = Some(permissions);
                 }
             }
-
-            let before_len = perms.mcp_tools.servers.len();
-            perms
-                .mcp_tools
-                .servers
-                .retain(|server_id, _| next.servers.contains_key(server_id));
-            if perms.mcp_tools.servers.len() != before_len {
-                changed = true;
+            // On install, write permission defaults before committing the
+            // connector so a failed write cannot leave it pointing at a rolled-back install.
+            if append && let Some(permissions) = &permission_update {
+                atomic_write_json(&permissions_path, permissions)?;
             }
-
-            if changed {
-                let _ = self.save_permissions(perms).await?;
+            atomic_write_json(&mcp_path, &next)?;
+            if !append && let Some(permissions) = permission_update {
+                atomic_write_json(&permissions_path, &permissions)?;
             }
-        }
-
-        Ok(next)
+            Ok((next, output))
+        })
+        .await
+        .map_err(|error| OperonError::Session(format!("MCP configuration save failed: {error}")))?
     }
 
     /// Loads `config/cron.json`.

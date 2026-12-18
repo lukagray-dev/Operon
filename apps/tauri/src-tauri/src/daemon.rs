@@ -37,6 +37,7 @@ impl DaemonProcess {
     pub fn spawn(binary_path: &Path, app_handle: Option<AppHandle>) -> Result<Self, String> {
         let mut child = Command::new(binary_path)
             .arg("--stdio")
+            .env("OPERON_ENABLE_INBOUND", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

@@ -101,9 +101,10 @@ export function handleMobileSystemBack(): boolean {
     return false;
   }
 
-  const preview = document.querySelector<HTMLDialogElement>(".attachment-preview-dialog[open]");
-  if (preview) {
-    preview.close();
+  const nativeDialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+  if (nativeDialog) {
+    // Match native Escape semantics so a form may keep its dialog open while saving.
+    if (nativeDialog.dispatchEvent(new Event("cancel", { cancelable: true }))) nativeDialog.close();
     return true;
   }
 

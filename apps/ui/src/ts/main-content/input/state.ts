@@ -398,6 +398,17 @@ const SLASH_COMMANDS: ReadonlyArray<SlashCommandDescriptor> = [
   },
 ];
 
+/** Extract the composer command while keeping its server ID out of the prompt. */
+export function parseMcpSlashPrompt(text: string): { serverId: string; text: string } | null {
+  const match = /^\/mcp:([^\s]+)(?=\s|$)([\s\S]*)$/.exec(text.trimStart());
+  if (!match) return null;
+  try {
+    return { serverId: decodeURIComponent(match[1]!), text: match[2]!.trim() };
+  } catch {
+    return null;
+  }
+}
+
 /** Only a leading, complete slash command should leave the main conversation. */
 export function parseSideQuestionPrompt(text: string): string | null {
   const match = /^\/side-question(?=\s|$)([\s\S]*)$/.exec(text.trimStart());

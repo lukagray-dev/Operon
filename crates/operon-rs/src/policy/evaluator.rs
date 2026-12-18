@@ -153,6 +153,13 @@ pub fn evaluate_tool_call(
         };
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if matches!(tool_name, "list_mcp" | "load_mcp_tools") && permissions.tools_enabled {
+        return PolicyEvaluation::Allow {
+            scope: "session_builtin",
+        };
+    }
+
     if tool_name == "create_plan" {
         if !permissions.tools_enabled {
             return PolicyEvaluation::Deny {
@@ -260,7 +267,50 @@ pub fn evaluate_step_3_and_4(
         };
     }
 
-    let decision = static_tool_decision(permissions, tool_name);
+    evaluate_decision(
+        static_tool_decision(permissions, tool_name),
+        tool_name,
+        display_path,
+    )
+}
+
+/// Resolve the permission using the original server and tool IDs from the turn registry.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn mcp_tool_decision(
+    permissions: &PermissionsConfig,
+    server: &str,
+    tool: &str,
+) -> PermissionPolicyDecision {
+    if permissions.tools_enabled {
+        permissions
+            .mcp_tools
+            .servers
+            .get(server)
+            .map_or(PermissionPolicyDecision::Deny, |group| {
+                group.effective_decision(&crate::mcp::registry::permission_key(tool))
+            })
+    } else {
+        PermissionPolicyDecision::Deny
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn evaluate_mcp_call(
+    permissions: &PermissionsConfig,
+    name: &str,
+    route: Option<(&str, &str)>,
+) -> PolicyEvaluation {
+    let decision = route.map_or(PermissionPolicyDecision::Deny, |(server, tool)| {
+        mcp_tool_decision(permissions, server, tool)
+    });
+    evaluate_decision(decision, name, None)
+}
+
+fn evaluate_decision(
+    decision: PermissionPolicyDecision,
+    tool_name: &str,
+    display_path: Option<String>,
+) -> PolicyEvaluation {
     match decision {
         PermissionPolicyDecision::Allow => PolicyEvaluation::Allow {
             scope: if is_fs_tool(tool_name) {

@@ -431,7 +431,9 @@ crates/operon-rs/
     │   ├── mod.rs
     │   ├── client.rs                       # MCP `initialize`, `tools/list` & `tools/call` session handshake
     │   ├── transport.rs                    # `stdio` subprocess & HTTP transports
-    │   ├── inbound.rs                      # Allowlist sender verification & inbound `chn_<ULID>` routing
+    │   ├── inbound/                        # Messaging notifications, allowlists & inbound `chn_<ULID>` routing
+    │   │   ├── mod.rs                      # Inbound MCP listener and reserved reply tool
+    │   │   └── routing.rs                  # Durable conversation binding and message deduplication
     │   └── registry.rs                     # Auto-registration into `mcp_tools.servers.<mcp_id>`
     │
     ├── session/                            # Core agent runner & session bundle persistence (Work, Connector & AI Research modes)

@@ -3,7 +3,7 @@
  */
 
 import { getRpc } from "../../../shared/rpc.js";
-import type { McpConfig } from "../../../shared/types.js";
+import type { McpConfig, McpMarketplaceSource, PermissionsConfig } from "../../../shared/types.js";
 import { saveMcpConfigIpc } from "../../ipc.js";
 
 /** Result returned by `mcp.test`. */
@@ -12,6 +12,64 @@ export interface McpTestResult {
   server_id: string;
   tools: string[];
   message: string;
+  permissions?: PermissionsConfig;
+  requires_sign_in?: boolean;
+}
+
+export interface McpCatalogRemote {
+  type: string;
+  url: string;
+  headers: { name: string; required: boolean }[];
+}
+
+export interface McpCatalogServer {
+  name: string;
+  title: string | null;
+  description: string;
+  remotes: McpCatalogRemote[];
+  packages: McpCatalogPackage[];
+  setup?: string;
+  external_git?: string;
+}
+
+export interface McpCatalogPackage {
+  registry_type: string;
+  identifier: string;
+  version?: string | null;
+  installable?: boolean;
+}
+
+export interface InstalledMcpConnector {
+  id: string;
+  mcp: McpConfig;
+}
+
+export interface McpCatalogPage {
+  servers: McpCatalogServer[];
+  next_cursor: string | null;
+}
+
+/** Search the public Registry with the same filter for each subsequent page. */
+export function browseMcpCatalogIpc(search: string, cursor?: string): Promise<McpCatalogPage> {
+  return getRpc().call<McpCatalogPage>("mcp.browse", { search, cursor });
+}
+
+/** Resolve a saved catalog by identity. Checkout options come from the daemon's settings. */
+export function browseMcpMarketplaceIpc(
+  source: McpMarketplaceSource,
+  plugin?: { name: string; url: string },
+): Promise<McpCatalogPage> {
+  return getRpc().call<McpCatalogPage>("mcp.marketplace", { source: source.source, ref: source.ref, plugin });
+}
+
+export function installMcpNpmIpc(name: string, pkg: McpCatalogPackage): Promise<InstalledMcpConnector> {
+  return getRpc().call<InstalledMcpConnector>("mcp.install_npm", {
+    name, identifier: pkg.identifier, version: pkg.version,
+  });
+}
+
+export function importMcpArchiveIpc(data: string): Promise<InstalledMcpConnector> {
+  return getRpc().call<InstalledMcpConnector>("mcp.import_archive", { data });
 }
 
 /** Persists `config/mcp.json` atomically via `settings.save_mcp`. */
@@ -22,4 +80,9 @@ export function persistMcpConfigIpc(mcp: McpConfig): Promise<{ ok: boolean; mcp:
 /** Probes a configured MCP connector (`initialize` + `tools/list`) via `mcp.test`. */
 export function testMcpConnectionIpc(serverId: string): Promise<McpTestResult> {
   return getRpc().call<McpTestResult>("mcp.test", { server_id: serverId });
+}
+
+/** The desktop daemon opens the browser and completes the loopback callback. */
+export function signInMcpIpc(serverId: string): Promise<{ ok: boolean }> {
+  return getRpc().call<{ ok: boolean }>("mcp.signin", { server_id: serverId });
 }

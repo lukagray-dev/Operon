@@ -23,7 +23,8 @@ import {
   readDraftAttachment,
 } from "../../shared/attachmentPreview.js";
 import { appState } from "../../shared/state.js";
-import { notifyUserPromptSubmitted } from "../messages/messages.js";
+import { showActionDialog } from "../../shared/dialog.js";
+import { notifyUserPromptSubmitted, refreshSessionMessages } from "../messages/messages.js";
 import type {
   HostKind,
   ReasoningEffort,
@@ -38,6 +39,7 @@ import {
   createSessionIpc,
   fetchModelMetadataIpc,
   getSessionContextIpc,
+  listMcpServersIpc,
   listProvidersIpc,
   listWorkspaceBranchesIpc,
   moveSessionIpc,
@@ -59,6 +61,7 @@ import {
   detectInputTrigger,
   isConnectorSession,
   parseSideQuestionPrompt,
+  parseMcpSlashPrompt,
 } from "./state.js";
 import type { InputDisplayModel, InputLocalState, InputTriggerMatch } from "./types.js";
 import { WebViewVoiceController } from "./voice.js";
@@ -523,7 +526,10 @@ async function submitPrompt(): Promise<void> {
     return;
   }
 
-  const text = localState.draftText.trim();
+  const draftText = localState.draftText;
+  const draftAttachments = localState.attachments.slice();
+  const mcp = model.activeMode === "work" ? parseMcpSlashPrompt(draftText) : null;
+  const text = mcp?.text ?? draftText.trim();
   const attachments: SessionSendAttachment[] = localState.attachments.map((item) => ({
     filename: item.filename,
     mime_type: item.mimeType,
@@ -611,11 +617,24 @@ async function submitPrompt(): Promise<void> {
         model: model.modelId,
         reasoning_effort: model.reasoningEffort,
         auto_approve: model.autoApproveEnabled,
+        mcp_server_id: mcp?.serverId,
       });
       await refreshSidebarContent();
     } catch (err) {
       console.warn("[InputPanel] Send message failed:", err);
       appState.setActiveStreamingSessionId(null);
+      if (mcp && appState.getActiveSessionId() === sessionId) {
+        // The host rejected this selection before recording the message.
+        localState.draftText ||= draftText;
+        localState.attachments = [...draftAttachments, ...localState.attachments];
+        renderAttachments();
+        void refreshSessionMessages(sessionId);
+        void showActionDialog({
+          title: "Couldn't load MCP tools",
+          message: err instanceof Error ? err.message : String(err),
+          options: [],
+        });
+      }
       renderInputPanel();
     }
   } finally {
@@ -736,7 +755,11 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
   };
 }
 
-function syncTriggerPopoverFromTextarea(textarea: HTMLTextAreaElement): void {
+// Keep the existing command menu interactive while the host gathers descriptions.
+let slashCatalog: Awaited<ReturnType<typeof listMcpServersIpc>> = [];
+let slashCatalogRequest: Promise<void> | null = null;
+
+function syncTriggerPopoverFromTextarea(textarea: HTMLTextAreaElement, refreshCatalog = true): void {
   const cursor = textarea.selectionStart ?? textarea.value.length;
   const match = detectInputTrigger(textarea.value, cursor);
   if (!match) {
@@ -746,13 +769,29 @@ function syncTriggerPopoverFromTextarea(textarea: HTMLTextAreaElement): void {
     return;
   }
   const anchor = document.getElementById("input-pill") ?? textarea;
+  const model = getDisplayModel();
+  const includeMcp = model.activeMode === "work" && match.trigger === "/" && !textarea.value.slice(0, match.startIndex).trim();
+  const opening = !isTriggerPopoverOpen();
+  if (includeMcp && opening) slashCatalog = [];
   showTriggerPopover(
     match.trigger === "/" ? "slash" : "mention",
     anchor,
-    getDisplayModel(),
+    model,
     match,
     getPopoverCallbacks(),
+    includeMcp ? slashCatalog : [],
   );
+  if (includeMcp && opening && refreshCatalog && !slashCatalogRequest) {
+    slashCatalogRequest = listMcpServersIpc()
+      .then((servers) => { slashCatalog = servers; })
+      .catch(() => { slashCatalog = []; })
+      .finally(() => {
+        slashCatalogRequest = null;
+        if (isTriggerPopoverOpen() && document.activeElement === textarea) {
+          syncTriggerPopoverFromTextarea(textarea, false);
+        }
+      });
+  }
 }
 
 function setupInputControls(host: HostKind): void {

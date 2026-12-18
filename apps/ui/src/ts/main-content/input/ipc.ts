@@ -6,6 +6,7 @@
  */
 
 import { getRpc } from "../../shared/rpc.js";
+import type { McpSlashServer } from "./types.js";
 import type {
   ProviderListResult,
   ProviderModelMetadataResult,
@@ -19,6 +20,12 @@ import type {
 } from "../../shared/types.js";
 
 export { createSessionIpc, moveSessionIpc } from "../../left-sidebar/ipc.js";
+
+/** The paired Work host supplies the catalog when running remotely. */
+export async function listMcpServersIpc(): Promise<McpSlashServer[]> {
+  const result = await getRpc().call<{ servers: McpSlashServer[] }>("mcp.list");
+  return result.servers;
+}
 
 /** Fetches configured LLM providers, available models, and mode defaults. */
 export async function listProvidersIpc(): Promise<ProviderListResult> {

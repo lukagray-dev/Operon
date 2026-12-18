@@ -62,6 +62,8 @@ pub async fn execute_turn(
         req,
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         None,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Default::default(),
         &event_tx,
         &mut cmd_rx,
     )
@@ -83,10 +85,33 @@ pub async fn execute_turn_with_browser(
     req: TurnRequest,
     browser_host: Option<Arc<dyn BrowserHost>>,
     event_tx: mpsc::Sender<SessionEvent>,
+    cmd_rx: mpsc::Receiver<SessionCommand>,
+) {
+    execute_turn_with_host_tools(
+        store,
+        http,
+        req,
+        browser_host,
+        Default::default(),
+        event_tx,
+        cmd_rx,
+    )
+    .await;
+}
+
+/// Accept user-selected MCP tools alongside the host browser.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(super) async fn execute_turn_with_host_tools(
+    store: &SessionStore,
+    http: &ProviderHttpClient,
+    req: TurnRequest,
+    browser_host: Option<Arc<dyn BrowserHost>>,
+    mcp: crate::tools::session_tools::mcp::TurnMcp,
+    event_tx: mpsc::Sender<SessionEvent>,
     mut cmd_rx: mpsc::Receiver<SessionCommand>,
 ) {
     if let Err(err) =
-        execute_turn_inner(store, http, req, browser_host, &event_tx, &mut cmd_rx).await
+        execute_turn_inner(store, http, req, browser_host, mcp, &event_tx, &mut cmd_rx).await
     {
         let _ = event_tx
             .send(SessionEvent::Error {
@@ -113,6 +138,8 @@ async fn execute_turn_inner(
     #[cfg(not(any(target_os = "android", target_os = "ios")))] browser_host: Option<
         Arc<dyn BrowserHost>,
     >,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    preselected_mcp: crate::tools::session_tools::mcp::TurnMcp,
     event_tx: &mpsc::Sender<SessionEvent>,
     cmd_rx: &mut mpsc::Receiver<SessionCommand>,
 ) -> Result<()> {
@@ -132,6 +159,20 @@ async fn execute_turn_inner(
     let auto_approve = req.auto_approve.unwrap_or(false);
 
     let mut bundle = store.load_bundle(&req.session_id).await?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let runtime = store.session_mcp(&bundle.id);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let mut mcp = runtime.lock().await;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        // The preceding turn may have finished saving while we waited.
+        bundle = store.load_bundle(&req.session_id).await?;
+        mcp.retain_selected(&bundle.mcp_server_ids);
+        if bundle.mode == SessionMode::Work {
+            mcp.extend(preselected_mcp);
+            mcp.remember_in(&mut bundle.mcp_server_ids);
+        }
+    }
     let (provider, model_id, creds, model_cfg) = resolve_turn_model(
         store,
         http,
@@ -219,6 +260,11 @@ async fn execute_turn_inner(
         if let Err(error) = prune_rollback_sidecars(&session_dir, &bundle).await {
             tracing::warn!(%error, "Edited prompt sidecar cleanup failed");
         }
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if bundle.mode == SessionMode::Work {
+        mcp.restore(store.config(), &bundle.mcp_server_ids).await;
     }
 
     // Sync the resolved model's context window limit to the UI immediately when a turn
@@ -311,13 +357,18 @@ async fn execute_turn_inner(
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let browser_host_available = false;
 
-        let turn_tools = build_turn_tools_with_host(
+        #[allow(unused_mut)]
+        let mut turn_tools = build_turn_tools_with_host(
             base_tools,
             bundle.mode,
             &perms,
             effective_plan_mode,
             browser_host_available,
         );
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if bundle.mode == SessionMode::Work {
+            turn_tools.extend(mcp.definitions(&perms));
+        }
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let dynamic_browser_ctx = build_turn_browser_context(
@@ -560,6 +611,8 @@ async fn execute_turn_inner(
             &mut bundle,
             &tool_uses,
             ToolBatchContext {
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                mcp: &mut mcp,
                 store,
                 http,
                 session_dir: &session_dir,

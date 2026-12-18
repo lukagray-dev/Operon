@@ -120,6 +120,37 @@ impl SessionRunner {
         mpsc::Sender<SessionCommand>,
         JoinHandle<()>,
     ) {
+        self.spawn_turn_inner(
+            req,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            Default::default(),
+        )
+    }
+
+    /// Start a turn with the MCP tools already loaded by an explicit user selection.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn spawn_turn_with_mcp(
+        &self,
+        req: TurnRequest,
+        mcp: crate::tools::session_tools::mcp::TurnMcp,
+    ) -> (
+        mpsc::Receiver<SessionEvent>,
+        mpsc::Sender<SessionCommand>,
+        JoinHandle<()>,
+    ) {
+        self.spawn_turn_inner(req, mcp)
+    }
+
+    fn spawn_turn_inner(
+        &self,
+        req: TurnRequest,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        mcp: crate::tools::session_tools::mcp::TurnMcp,
+    ) -> (
+        mpsc::Receiver<SessionEvent>,
+        mpsc::Sender<SessionCommand>,
+        JoinHandle<()>,
+    ) {
         let (event_tx, event_rx) = mpsc::channel(128);
         let (cmd_tx, cmd_rx) = mpsc::channel(32);
         let store = self.store.clone();
@@ -129,11 +160,12 @@ impl SessionRunner {
 
         let handle = tokio::spawn(async move {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            loop_impl::execute_turn_with_browser(
+            loop_impl::execute_turn_with_host_tools(
                 &store,
                 &http,
                 req,
                 browser_host,
+                mcp,
                 event_tx,
                 cmd_rx,
             )

@@ -167,7 +167,8 @@ Implements single-owner tool policies matching `docs/PERMISSION-and-TOOLS.md` an
 Unified **MCP Connectors** manager backed directly by `config/mcp.json` (`settings.save_mcp` & `mcp.test`)—Operon does not ship hardcoded platform channel SDKs; users connect any prebuilt `stdio` or `http` MCP server:
 
 - **Connectors List View:**
-  - `+ Add Connector` action to register a new MCP server (`server_id`, `stdio` or `http`).
+  - **Add** opens options for a marketplace, an archive, or a custom MCP connector. **Connect archive** imports an MCP Bundle or compatible plugin ZIP on Desktop.
+  - **Browse** shows the official MCP Registry and saved Git or local marketplaces. Install compatible npm servers from the registry or use **Find connectors** to inspect an external Git plugin. **Installed** shows the configured connectors. [MCP connector features](../MCP-CONNECTORS.md)
   - Lists every configured entry in `mcp.servers` with status (`Enabled` / `Disabled`), transport badge (`stdio` / `http`), and an `Inbound` badge when `inbound.enabled` is active.
 - **Connector Subview Controls:**
   - `<- Back` navigation button, `Enabled` toggle, transport switcher (`stdio` command/args/env vs. `http` endpoint/headers), optional **Inbound Allowlist** toggle + sender ID chip editor + workspace path picker, `Test Connection` (`mcp.test`), `Delete Connector`, and explicit `Save Connector` (`settings.save_mcp`).

@@ -74,7 +74,7 @@ Split across the bottom row directly beneath `#input-shell` (wrapping the discla
 ### 3.4 MCP Slash Commands
 
 * **Work Sessions:** Typing `/` opens the existing slash-command drop-up. On an MCP-capable Work runner with tools enabled, the drop-up lists installed, enabled MCP servers alongside built-in commands. Each MCP entry shows its configured server ID and short server-provided description when available. Typing filters the entries by server ID.
-* **Server Selection:** Selecting an MCP entry marks that server for the draft prompt. On send, the input panel passes the selected server ID with `session.send`, including when the first prompt creates a session lazily. The Work runner loads the server's eligible tools before the first model request using the same path as [`load_mcp_tools`](../TOOLS-AND-RESEARCH.md#39-on-demand-mcp-session-tools-session_toolsmcp).
+* **Server Selection:** Selecting an MCP entry marks that server for the draft prompt. On send, the input panel passes the selected server ID with `session.send`, including when the first prompt creates a session lazily. The Work runner loads the server's eligible tools before the first model request using the same path as [`load_mcp_tools`](../TOOLS-AND-RESEARCH.md#39-on-demand-mcp-session-tools-session_toolsmcp). Later prompts in the same session can use that server without another slash command.
 * **Availability:** AI Research and Work sessions with tools disabled omit MCP entries. Remote Work uses the catalog and permissions of the host executing the turn. If the selected server becomes unavailable before send, the input panel reports the error and retains the prompt and attachments for retry.
 
 ---
@@ -84,7 +84,7 @@ Split across the bottom row directly beneath `#input-shell` (wrapping the discla
 All communication routes strictly through `getRpc()` ([apps/ui/src/ts/shared/rpc.ts](../../apps/ui/src/ts/shared/rpc.ts)) and is backed in `?mock=1` previews by [apps/ui/src/ts/shared/mockTransport.ts](../../apps/ui/src/ts/shared/mockTransport.ts):
 
 * `provider.list` — Returns configured providers, model catalog metadata (`context_window`, `supports_vision`, `supports_reasoning`), and mode defaults.
-* `mcp.list` (planned) — Returns the host's MCP server IDs and descriptions for the slash-command drop-up. Mock transport covers server selection and forwards the selected `mcp_server_id` through `session.send`.
+* `mcp.list` — Returns the host's MCP server IDs and descriptions for the slash-command drop-up. The mock transport returns its configured MCP server IDs, so the same composer can pass the selected `mcp_server_id` through `session.send` in previews.
 * `workspace.branches` / `workspace.checkout` — Discovers and switches the active Git branch for a project `workspace_dir`.
 * `session.create` / `session.get` / `session.send` / `session.cancel` — Manages conversation creation, prompt submission with attachments, simulated `session.event` streaming (`WorkSpanTick` → `TextDelta` → `WorkSpanClosed` → `TokenUsageUpdated` → `TurnComplete` → `Done`), and mid-turn cancellation.
 

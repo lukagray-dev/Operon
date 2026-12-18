@@ -57,13 +57,34 @@ pub struct CreateSessionRequest {
 #[derive(Debug, Clone)]
 pub struct SessionStore {
     config: ConfigStore,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    mcp_sessions: Arc<std::sync::Mutex<std::collections::HashMap<String, SharedMcp>>>,
 }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+type SharedMcp = Arc<tokio::sync::Mutex<crate::tools::session_tools::mcp::TurnMcp>>;
 
 impl SessionStore {
     /// Creates a [`SessionStore`] backed by `config` (sharing its `OperonPaths` and `PathLockRegistry`).
     #[must_use]
     pub fn new(config: ConfigStore) -> Self {
-        Self { config }
+        Self {
+            config,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            mcp_sessions: Default::default(),
+        }
+    }
+
+    /// Clones of this store share live clients. Hold the individual session's
+    /// lock during a turn so a replacement turn cannot race its saved selection.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn session_mcp(&self, id: &str) -> SharedMcp {
+        self.mcp_sessions
+            .lock()
+            .expect("MCP session cache lock")
+            .entry(id.to_owned())
+            .or_default()
+            .clone()
     }
 
     /// Returns the shared [`ConfigStore`].
@@ -150,6 +171,15 @@ impl SessionStore {
 
     /// Creates a new persistent session bundle and prepends its summary to `index.json`.
     pub async fn create_session(&self, req: CreateSessionRequest) -> Result<SessionSummary> {
+        self.create_session_with_peer(req, None).await
+    }
+
+    /// Record the originating sender when creating an inbound connector bundle.
+    pub(crate) async fn create_session_with_peer(
+        &self,
+        req: CreateSessionRequest,
+        connector_peer_id: Option<String>,
+    ) -> Result<SessionSummary> {
         let prefix = if req.connector_id.is_some() {
             "chn"
         } else if req.mode == SessionMode::Research {
@@ -232,7 +262,8 @@ impl SessionStore {
             mode: req.mode,
             host: req.host,
             connector_id: req.connector_id.clone(),
-            connector_peer_id: None,
+            connector_peer_id,
+            mcp_server_ids: Default::default(),
             parent_session_id: None,
             forked_from: None,
             workspace_dir: workspace_dir.clone(),
@@ -432,6 +463,9 @@ impl SessionStore {
                 Ok(manifest.sessions.remove(pos))
             })
             .await?;
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        self.mcp_sessions.lock().expect("MCP session cache lock").remove(&removed.id);
 
         let dir =
             self.paths()

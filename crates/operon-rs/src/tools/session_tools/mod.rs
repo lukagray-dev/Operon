@@ -2,5 +2,7 @@
 
 pub mod ask_question;
 pub mod create_plan;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod mcp;
 pub mod subagent;
 pub mod todo;

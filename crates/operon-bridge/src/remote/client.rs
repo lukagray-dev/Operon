@@ -188,7 +188,10 @@ impl RemoteClientManager {
             return false;
         }
 
-        if method == "workspace.branches" || method == "workspace.checkout" {
+        if matches!(
+            method,
+            "workspace.branches" | "workspace.checkout" | "mcp.list"
+        ) {
             return true;
         }
 

@@ -284,6 +284,7 @@ export interface SessionBundle {
   host: HostKind | null;
   connector_id: string | null;
   connector_peer_id?: string | null;
+  mcp_server_ids?: string[];
   parent_session_id?: string | null;
   forked_from?: ForkedFromMetadata | null;
   workspace_dir: string | null;
@@ -397,6 +398,8 @@ export interface SessionSendParams {
   reasoning_effort?: ReasoningEffort;
   auto_approve?: boolean;
   plan_mode?: boolean;
+  /** MCP connector selected through the Work composer slash menu. */
+  mcp_server_id?: string;
 }
 
 /** Result returned by `session.send`. */
@@ -646,7 +649,15 @@ export interface McpServerConfig {
 }
 
 /** Root `~/.operon/config/mcp.json` schema. */
+/** Saved marketplace source metadata used by Connector Settings. */
+export interface McpMarketplaceSource {
+  source: string;
+  ref?: string;
+  sparse_paths?: string[];
+}
+
 export interface McpConfig {
+  marketplaces?: McpMarketplaceSource[];
   version: 1;
   servers: Record<string, McpServerConfig>;
 }
