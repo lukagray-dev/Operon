@@ -21,7 +21,9 @@ pub use index::{
     HostKind, INDEX_SCHEMA_VERSION, IndexManifest, SessionMode, SessionSummary,
     compute_content_hash,
 };
-pub use mcp::{MCP_SCHEMA_VERSION, McpConfig, McpInboundConfig, McpServerConfig, McpTransport};
+pub use mcp::{
+    MCP_SCHEMA_VERSION, McpConfig, McpInboundConfig, McpPresentation, McpServerConfig, McpTransport,
+};
 pub use permissions::{
     BROWSER_TOOL_NAMES, DEFAULT_ALLOWED_WORKSPACE, FS_TOOL_NAMES, GLOBAL_TOOL_NAMES,
     McpToolsPolicy, PERMISSIONS_SCHEMA_VERSION, PermissionGroupMode, PermissionPolicyDecision,

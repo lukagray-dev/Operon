@@ -57,6 +57,30 @@ pub struct McpServerConfig {
     /// Optional inbound messaging listener configuration.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inbound: Option<McpInboundConfig>,
+    /// Optional publisher metadata used by Settings when showing this connector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<McpPresentation>,
+}
+
+/// Display information saved with an imported connector. Older and custom
+/// connectors can rely on their ID and connection settings.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpPresentation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// Publisher artwork as an HTTPS URL or bounded inline image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// A configured plugin catalog source. This records preferences only.
@@ -130,6 +154,10 @@ mod tests {
                 url: None,
                 headers: None,
                 inbound: None,
+                presentation: Some(McpPresentation {
+                    title: Some("GitHub".into()),
+                    ..Default::default()
+                }),
             },
         );
         let json = serde_json::to_value(&cfg).expect("serialize mcp");

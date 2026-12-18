@@ -57,6 +57,7 @@ fn stdio(command: String, args: Vec<String>, env: BTreeMap<String, String>) -> M
         url: None,
         headers: None,
         inbound: None,
+        presentation: None,
     }
 }
 

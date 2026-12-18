@@ -9,7 +9,9 @@ use futures_util::{StreamExt, stream};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::catalog::{CatalogHeader, CatalogPackage, CatalogPage, CatalogRemote, CatalogServer};
+use super::catalog::{
+    CatalogHeader, CatalogPackage, CatalogPage, CatalogRemote, CatalogRepository, CatalogServer,
+};
 use crate::config::ConfigStore;
 use crate::error::{OperonError, Result};
 use source::{CatalogSource, invalid, relative_path};
@@ -274,6 +276,11 @@ fn listing_metadata(marketplace: &str, plugin: Plugin) -> CatalogServer {
             .and_then(|entry| entry.display_name)
             .or(Some(plugin.name)),
         description: plugin.description.unwrap_or_default(),
+        version: None,
+        website: None,
+        icon: None,
+        repository: None,
+        marketplace: Some(marketplace.into()),
         remotes: Vec::new(),
         packages: Vec::new(),
         setup: None,
@@ -289,6 +296,33 @@ async fn populate_endpoints(source: &CatalogSource, root: &str, listing: &mut Ca
         }
         if listing.description.is_empty() {
             listing.description = manifest["description"].as_str().unwrap_or_default().into();
+        }
+        listing.version = manifest["version"].as_str().map(str::to_owned);
+        listing.website = manifest["homepage"].as_str().map(str::to_owned);
+        listing.repository = manifest["repository"]
+            .as_str()
+            .or_else(|| manifest["repository"]["url"].as_str())
+            .map(|url| CatalogRepository { url: url.into() });
+        if let Some(raw) = super::icons::plugin_icon(manifest) {
+            listing.icon = super::icons::declared_icon(raw);
+            if listing.icon.is_none()
+                && let Some(path) = relative_path(raw).filter(|path| !path.is_empty())
+            {
+                // Use the same path boundary as the rest of the Git/local
+                // metadata and limit the image before putting it on the wire.
+                let asset = if root.is_empty() {
+                    path
+                } else {
+                    format!("{root}/{path}")
+                };
+                listing.icon = source
+                    .read(&asset)
+                    .await
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    .and_then(super::icons::image_data);
+            }
         }
     }
     let config = match info

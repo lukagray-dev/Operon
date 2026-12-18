@@ -433,6 +433,7 @@ function createInitialMcpConfig(): McpConfig {
         enabled: false,
         transport: "http",
         url: "http://localhost:3333/mcp",
+        presentation: { icon: "https://calendar.example.com/icon.svg" },
       },
       mcp_telegram: {
         enabled: false,
@@ -845,7 +846,7 @@ export class MockSettingsStore {
           handled: true,
           result: {
             servers: [
-              { name: "example-marketplace/reference", title: "Reference",
+              { name: "example-marketplace/reference", title: "Reference", marketplace: "Example marketplace",
                 description: "Browse project reference material.",
                 remotes: [{ type: "streamable-http", url: "https://reference.example.com/mcp", headers: [] }], packages: [] },
               { name: "example-marketplace/workflow", title: "Workflow Skills", description: "A skills-only plugin.",
@@ -863,6 +864,7 @@ export class MockSettingsStore {
           { name: "example/calendar", title: "Calendar", description: "Look up calendar events.",
             remotes: [{ type: "streamable-http", url: "https://calendar.example.com/mcp", headers: [] }], packages: [] },
           { name: "example/documents", title: "Documents", description: "Search a document library.",
+            version: "1.2.0", website: "https://documents.example.com/", icon: "https://documents.example.com/icon.svg",
             remotes: [{ type: "streamable-http", url: "https://documents.example.com/mcp",
               headers: [{ name: "Authorization", required: true }] }], packages: [] },
           { name: "example/files", title: "Files", description: "Work with files on a local machine.",
@@ -878,6 +880,14 @@ export class MockSettingsStore {
             next_cursor: offset + 2 < matching.length ? "mock-second-page" : null,
           },
         };
+      }
+      case "mcp.icon": {
+        // Exercise the same image data path without requests to the example hosts.
+        const artwork = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="3" width="24" height="26" rx="5" fill="#4169e1"/><path d="M10 11h12M10 16h12M10 21h8" stroke="#fff" stroke-width="2"/></svg>';
+        const data = typeof params.url === "string" && params.url.endsWith("/icon.svg")
+          ? `data:image/svg+xml;base64,${btoa(artwork)}`
+          : null;
+        return { handled: true, result: { data } };
       }
       case "mcp.install_npm":
       case "mcp.import_archive": {

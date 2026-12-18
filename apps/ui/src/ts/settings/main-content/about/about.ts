@@ -11,7 +11,7 @@
 
 import { renderMarkdownIntoElement } from "../../../main-content/messages/markdown/markdown.js";
 import type { HostKind, SettingsBundle, SystemInfoResult } from "../../../shared/types.js";
-import { createSettingsCard, createSettingsHeaderBanner } from "../../dom.js";
+import { createSettingsCard, createSettingsPageHeading } from "../../dom.js";
 import { getSystemInfoIpc, openExternalUrlIpc } from "./ipc.js";
 import bundledReadmeMarkdown from "./readmeData.js";
 import { OPERON_DOCS_URL, OPERON_GITHUB_URL, OPERON_ISSUES_URL } from "./types.js";
@@ -58,19 +58,12 @@ export function renderAboutPanel(
 ): void {
   container.replaceChildren();
 
-  container.appendChild(
-    createSettingsHeaderBanner({
-      iconClass: "icon-settings-about",
-      title: "About Operon",
-      description:
-        "Lightweight Rust core + shared static UI across Desktop, Mobile, VS Code, and Chrome.",
-    }),
-  );
+  container.append(createSettingsPageHeading("About Operon"));
 
   // Technical Specifications Card (`Runtime & Capabilities`)
   const { card: specsCard } = createSettingsCard("Runtime & Capabilities");
-  const specsList = document.createElement("div");
-  specsList.className = "about-specs-list";
+  const specsList = document.createElement("dl");
+  specsList.className = "settings-overview-facts about-specs-list";
   specsCard.appendChild(specsList);
   container.appendChild(specsCard);
 
@@ -100,12 +93,10 @@ export function renderAboutPanel(
 
     for (const [k, v] of rows) {
       const row = document.createElement("div");
-      row.className = "about-spec-row";
-      const keyEl = document.createElement("span");
-      keyEl.className = "about-spec-key";
+      const keyEl = document.createElement("dt");
       keyEl.textContent = k;
-      const valEl = document.createElement("span");
-      valEl.className = "about-spec-value";
+      const valEl = document.createElement("dd");
+      if (k === "Version" || k === "Data Directory") valEl.className = "about-spec-value-mono";
       valEl.textContent = v;
       row.appendChild(keyEl);
       row.appendChild(valEl);
@@ -131,7 +122,8 @@ export function renderAboutPanel(
   const readmeHeader = document.createElement("div");
   readmeHeader.className = "settings-card-header";
 
-  const readmeTitle = document.createElement("span");
+  const readmeTitle = document.createElement("h2");
+  readmeTitle.className = "settings-card-title";
   readmeTitle.textContent = "Repository README";
 
   const refreshReadmeBtn = document.createElement("button");

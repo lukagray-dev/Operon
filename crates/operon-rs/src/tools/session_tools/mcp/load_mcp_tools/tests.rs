@@ -69,7 +69,10 @@ async fn serve_request(socket: TcpStream, requests: tokio::sync::mpsc::Unbounded
     let response = match req["method"].as_str() {
         Some("initialize") => Some(json!({
             "protocolVersion": "2025-03-26",
-            "serverInfo": {"name":"fixture","version":"1","description":"Test calendar"},
+            "serverInfo": {
+                "name":"fixture","version":"1","description":"Test calendar",
+                "icons":[{"src":"https://example.com/calendar.svg"}]
+            },
             "capabilities":{"tools":{}}
         })),
         Some("tools/list") => Some(json!({"tools":[
@@ -223,6 +226,14 @@ async fn discovers_metadata_then_loads_and_calls_only_the_selected_server() {
         .await
         .unwrap();
     assert_eq!(discovered, ["lookup", "delete"]);
+    let updated = store.load_mcp().await.unwrap();
+    assert_eq!(
+        updated.servers["disabled"]
+            .presentation
+            .as_ref()
+            .and_then(|metadata| metadata.icon.as_deref()),
+        Some("https://example.com/calendar.svg")
+    );
     let defaults = store.load_permissions().await.unwrap();
     let group = &defaults.mcp_tools.servers["disabled"];
     assert_eq!(group.tools["lookup"], PermissionPolicyDecision::Ask);

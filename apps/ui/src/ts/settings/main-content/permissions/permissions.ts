@@ -21,7 +21,7 @@ import type {
 import {
   createDangerNoticeBanner,
   createSettingsCard,
-  createSettingsHeaderBanner,
+  createSettingsPageHeading,
   createSettingsRow,
   createToggleSwitch,
 } from "../../dom.js";
@@ -175,14 +175,7 @@ export function renderPermissionsPanel(
     }
   };
 
-  container.appendChild(
-    createSettingsHeaderBanner({
-      iconClass: "icon-settings-permissions",
-      title: "Permissions & Guardrails",
-      description:
-        "Configure the master tool kill switch, directory allowlists, and 3-state tool execution rules.",
-    }),
-  );
+  container.append(createSettingsPageHeading("Permissions"));
 
   // ── Master Kill Switch ───────────────────────────────────────────────────────
   const { card: masterCard } = createSettingsCard();

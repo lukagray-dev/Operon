@@ -22,6 +22,9 @@ import {
 import { SETTINGS_CATEGORIES } from "../src/ts/settings/left-sidebar/categories.js";
 import { browseMcpCatalogIpc, browseMcpMarketplaceIpc, importMcpArchiveIpc, installMcpNpmIpc, signInMcpIpc, testMcpConnectionIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
 import { catalogConnector, isImportableRemote } from "../src/ts/settings/main-content/connectors/browse.js";
+import { connectorLink, connectorTitle } from "../src/ts/settings/main-content/connectors/overview.js";
+import { isConnectorImage } from "../src/ts/settings/main-content/connectors/artwork.js";
+import { loadMcpIconIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
 import { parseMarketplaceSource } from "../src/ts/settings/main-content/connectors/marketplace.js";
 import {
   addAllowlistEntry,
@@ -267,6 +270,22 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
     const entry = catalogConnector(bundle.mcp, listing, remote);
     assert.equal(entry.config?.enabled, false);
     assert.deepEqual(entry.config?.headers, { Authorization: "" });
+    assert.equal(entry.config?.presentation?.title, listing.title);
+    assert.equal(entry.config?.presentation?.description, listing.description);
+    assert.equal(entry.config?.presentation?.version, "1.2.0");
+    assert.equal(entry.config?.presentation?.website, "https://documents.example.com/");
+    assert.equal(entry.config?.presentation?.icon, "https://documents.example.com/icon.svg");
+    assert.ok(isConnectorImage((await loadMcpIconIpc(listing.icon!)) ?? ""));
+    const existing = { ...entry.config!, enabled: true, presentation: undefined };
+    const refreshed = catalogConnector({ ...bundle.mcp, servers: { [entry.id]: existing } }, listing, remote);
+    assert.equal(refreshed.id, entry.id);
+    assert.equal(refreshed.config?.enabled, true);
+    assert.deepEqual(refreshed.config?.headers, existing.headers);
+    assert.equal(refreshed.config?.presentation?.title, listing.title);
+    const withMissingIcon = { ...entry.config!, presentation: { title: "Saved Title" } };
+    const withArtwork = catalogConnector({ ...bundle.mcp, servers: { [entry.id]: withMissingIcon } }, listing, remote);
+    assert.equal(withArtwork.config?.presentation?.title, "Saved Title");
+    assert.equal(withArtwork.config?.presentation?.icon, listing.icon);
     const authConfig = { ...bundle.mcp, servers: { ...bundle.mcp.servers, [entry.id]: entry.config! } };
     await saveMcpConfigIpc(authConfig);
     assert.equal((await testMcpConnectionIpc(entry.id)).requires_sign_in, true);
@@ -321,6 +340,18 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
     unsub();
     resetRpcForTests(null);
   }
+});
+
+test("connector overviews use publisher titles and validate external links", () => {
+  assert.equal(connectorTitle("registry.dns/calendar_tools"), "Calendar Tools");
+  assert.equal(connectorTitle("mcp_telegram"), "Telegram");
+  assert.equal(connectorTitle("calendar_tools", { title: " Calendar by Example " }), "Calendar by Example");
+  assert.equal(connectorLink("https://example.com/docs")?.hostname, "example.com");
+  for (const url of ["file:///config.json", "javascript:alert(1)", "https://user:secret@example.com"]) {
+    assert.equal(connectorLink(url), null);
+    assert.equal(isConnectorImage(url), false);
+  }
+  assert.equal(isConnectorImage("data:text/html;base64,PHNjcmlwdD4="), false);
 });
 
 test("Google OAuth error helpers and RPC sign-in formatting behave cleanly", async () => {

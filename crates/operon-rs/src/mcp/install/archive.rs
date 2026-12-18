@@ -15,7 +15,7 @@ use zip::ZipArchive;
 use crate::{
     config::{
         ConfigStore,
-        schema::{McpServerConfig, McpTransport},
+        schema::{McpPresentation, McpServerConfig, McpTransport},
     },
     error::{OperonError, Result},
     mcp::marketplace::remote_endpoint,
@@ -32,6 +32,11 @@ const MAX_FILES: usize = 25_000;
 struct Manifest {
     manifest_version: String,
     name: String,
+    display_name: Option<String>,
+    description: Option<String>,
+    version: Option<String>,
+    homepage: Option<String>,
+    icon: Option<String>,
     server: Server,
     #[serde(default)]
     user_config: BTreeMap<String, Value>,
@@ -127,6 +132,17 @@ fn plugin_connectors(
         .as_str()
         .filter(|name| !name.trim().is_empty())
         .ok_or_else(|| invalid("The plugin manifest is missing its name."))?;
+    let icon = super::super::icons::plugin_icon(&manifest).and_then(|raw| {
+        super::super::icons::declared_icon(raw).or_else(|| {
+            let path = raw.strip_prefix("./").unwrap_or(raw);
+            portable_path(path)?;
+            let file = zip.by_name(path).ok()?;
+            if !file.is_file() || file.is_symlink() {
+                return None;
+            }
+            embedded_icon(file)
+        })
+    });
     let config = match manifest.get("mcpServers") {
         Some(Value::Object(_)) => Some(manifest.clone()),
         Some(Value::String(path)) => {
@@ -169,6 +185,22 @@ fn plugin_connectors(
                                 .collect(),
                         ),
                         inbound: None,
+                        presentation: Some(McpPresentation {
+                            title: Some(if servers.len() == 1 {
+                                manifest["interface"]["displayName"]
+                                    .as_str()
+                                    .unwrap_or(name)
+                                    .into()
+                            } else {
+                                format!("{name} · {id}")
+                            }),
+                            description: manifest["description"].as_str().map(str::to_owned),
+                            source: Some("Plugin archive".into()),
+                            version: manifest["version"].as_str().map(str::to_owned),
+                            website: manifest["homepage"].as_str().map(str::to_owned),
+                            icon: icon.clone(),
+                            ..Default::default()
+                        }),
                     },
                 ));
             }
@@ -277,8 +309,32 @@ fn unpack(mut zip: ZipArchive<Cursor<Vec<u8>>>, root: &Path) -> Result<(String, 
                 .map_err(|err| OperonError::io(&target, err))?;
         }
     }
-    let connector = bundle_connector(&manifest, root)?;
+    let mut connector = bundle_connector(&manifest, root)?;
+    let icon = manifest.icon.as_deref().and_then(|raw| {
+        let path = portable_path(raw.strip_prefix("./").unwrap_or(raw))?;
+        embedded_icon(File::open(root.join(path)).ok()?)
+    });
+    connector.presentation = Some(McpPresentation {
+        title: manifest
+            .display_name
+            .or_else(|| Some(manifest.name.clone())),
+        description: manifest.description,
+        source: Some("MCP Bundle".into()),
+        version: manifest.version,
+        website: manifest.homepage,
+        icon,
+        ..Default::default()
+    });
     Ok((manifest.name, connector))
+}
+
+fn embedded_icon(reader: impl Read) -> Option<String> {
+    let mut data = Vec::new();
+    reader
+        .take(super::super::icons::MAX_ICON_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    super::super::icons::image_data(&data)
 }
 
 fn bundle_connector(manifest: &Manifest, root: &Path) -> Result<McpServerConfig> {

@@ -18,8 +18,9 @@ import type {
 } from "../../../shared/types.js";
 import {
   createSettingsCard,
-  createSettingsHeaderBanner,
+  createSettingsPageHeading,
   createSettingsRow,
+  createSettingsSearch,
   createTextField,
   createToggleSwitch,
 } from "../../dom.js";
@@ -96,22 +97,12 @@ export function renderModelsPanel(
     }
   };
 
-  container.appendChild(
-    createSettingsHeaderBanner({
-      iconClass: "icon-settings-models",
-      title: "Models & Providers",
-      description:
-        editingProviderId !== null
-          ? "Configure API credentials, discover models, and assign defaults."
-          : "Manage BYOK LLM provider keys, live model discovery, and Research/Work defaults.",
-    }),
-  );
-
   if (editingProviderId !== null) {
     renderProviderSetupView(container, profile, editingProviderId, host, saveProfileAndSync);
     return;
   }
 
+  container.append(createSettingsPageHeading("Models"));
   // ── Mode Default Selections (`profile.defaults`) ───────────────────────────
   const { card: defaultsCard, appendDivider: appendDefDiv } = createSettingsCard("Mode Defaults");
 
@@ -209,7 +200,11 @@ export function renderModelsPanel(
 
   // ── Providers List ─────────────────────────────────────────────────────────
   const listWrap = document.createElement("div");
-  listWrap.className = "models-providers-list";
+  listWrap.className = "settings-directory";
+  const providersHeading = document.createElement("h2");
+  providersHeading.className = "settings-section-heading";
+  providersHeading.textContent = "Providers";
+  container.append(providersHeading);
 
   for (const meta of SUPPORTED_PROVIDERS) {
     const entry = profile.providers[meta.id] ?? {
@@ -223,20 +218,20 @@ export function renderModelsPanel(
 
     const card = document.createElement("button");
     card.type = "button";
-    card.className = "provider-card";
+    card.className = "settings-directory-row";
 
     const iconWrap = document.createElement("div");
-    iconWrap.className = "provider-icon-wrapper";
+    iconWrap.className = "settings-directory-identity";
     const iconEl = document.createElement("span");
     iconEl.className = `provider-icon ${meta.iconClass}`;
     iconEl.setAttribute("aria-hidden", "true");
     iconWrap.appendChild(iconEl);
 
     const info = document.createElement("div");
-    info.className = "provider-info";
+    info.className = "settings-directory-text";
 
     const label = document.createElement("div");
-    label.className = "provider-label";
+    label.className = "settings-directory-title";
     label.textContent = meta.label;
 
     const sub = document.createElement("div");
@@ -254,14 +249,16 @@ export function renderModelsPanel(
     if (isResearchDefault || isWorkDefault) {
       const dot = document.createElement("span");
       dot.className = "provider-dot";
+      dot.setAttribute("aria-hidden", "true");
       sub.appendChild(dot);
 
       const roleText = document.createElement("span");
-      roleText.className = "provider-active-model";
+      roleText.className = "provider-default-roles";
       const labels: string[] = [];
-      if (isResearchDefault) labels.push(`Research: ${profile.defaults.research_model}`);
-      if (isWorkDefault) labels.push(`Work: ${profile.defaults.work_model}`);
-      roleText.textContent = labels.join(" · ");
+      if (isResearchDefault) labels.push("Research");
+      if (isWorkDefault) labels.push("Work");
+      roleText.textContent = labels.join(" • ");
+      roleText.setAttribute("aria-label", `Default for ${labels.join(" and ")}`);
       sub.appendChild(roleText);
     }
 
@@ -269,15 +266,9 @@ export function renderModelsPanel(
     info.appendChild(sub);
 
     const action = document.createElement("div");
-    action.className = "provider-action";
-    if (isResearchDefault || isWorkDefault) {
-      const badge = document.createElement("span");
-      badge.className = "provider-active-badge";
-      badge.textContent = "Default";
-      action.appendChild(badge);
-    }
+    action.className = "settings-directory-trailing";
     const chev = document.createElement("span");
-    chev.className = "ui-icon icon-settings-chevron-right provider-chevron";
+    chev.className = "ui-icon icon-settings-chevron-right settings-directory-chevron";
     chev.setAttribute("aria-hidden", "true");
     action.appendChild(chev);
 
@@ -315,7 +306,7 @@ function renderProviderSetupView(
   }
   const entry = profile.providers[providerId];
 
-  // Top Back bar
+  // The overview identifies the provider before the editable setup.
   const navBar = document.createElement("div");
   navBar.className = "settings-subview-nav";
 
@@ -326,7 +317,7 @@ function renderProviderSetupView(
   backIcon.className = "ui-icon icon-settings-chevron-left";
   backIcon.setAttribute("aria-hidden", "true");
   const backLabel = document.createElement("span");
-  backLabel.textContent = "Back";
+  backLabel.textContent = "Models";
   backBtn.appendChild(backIcon);
   backBtn.appendChild(backLabel);
   backBtn.addEventListener("click", () => {
@@ -337,38 +328,42 @@ function renderProviderSetupView(
     }
   });
 
+  const overview = document.createElement("section");
+  overview.className = "settings-overview";
   const titleWrap = document.createElement("div");
-  titleWrap.className = "settings-subview-title-wrap";
+  titleWrap.className = "settings-overview-header";
+  const iconTile = document.createElement("span");
+  iconTile.className = "settings-directory-identity";
   const provIcon = document.createElement("span");
   provIcon.className = `provider-icon ${meta.iconClass}`;
   provIcon.setAttribute("aria-hidden", "true");
-  const titleEl = document.createElement("span");
-  titleEl.className = "settings-subview-title";
-  titleEl.textContent = `${meta.label} Setup`;
-  titleWrap.appendChild(provIcon);
-  titleWrap.appendChild(titleEl);
+  const titleEl = document.createElement("h1");
+  titleEl.textContent = meta.label;
+  const title = document.createElement("div");
+  title.className = "settings-overview-identity";
+  title.append(titleEl);
+  iconTile.append(provIcon);
+  const enable = document.createElement("div");
+  enable.className = "provider-enable";
+  const enableText = document.createElement("span");
+  enableText.textContent = "Enable Provider";
+  const enableToggle = createToggleSwitch({
+    checked: entry.enabled,
+    ariaLabel: `Enable ${meta.label}`,
+    onChange: (checked) => {
+      entry.enabled = checked;
+    },
+  });
+  enableText.addEventListener("click", () => enableToggle.click());
+  enable.append(enableText, enableToggle);
+  titleWrap.append(iconTile, title, enable);
+  overview.append(titleWrap);
 
   navBar.appendChild(backBtn);
-  navBar.appendChild(titleWrap);
-  container.appendChild(navBar);
+  container.append(navBar, overview);
 
-  const { card, appendDivider } = createSettingsCard();
+  const { card, appendDivider } = createSettingsCard("Setup");
 
-  card.appendChild(
-    createSettingsRow({
-      title: "Enable Provider",
-      description: `Make ${meta.label} available inside the prompt model switcher`,
-      control: createToggleSwitch({
-        checked: entry.enabled,
-        ariaLabel: `Enable ${meta.label}`,
-        onChange: (checked) => {
-          entry.enabled = checked;
-        },
-      }),
-    }),
-  );
-
-  appendDivider();
   const baseUrlField = createTextField({
     value: entry.base_url || meta.defaultBaseUrl,
     placeholder: meta.defaultBaseUrl || "https://api.example.com/v1",
@@ -412,11 +407,10 @@ function renderProviderSetupView(
   const modelsBoxWrap = document.createElement("div");
   modelsBoxWrap.className = "models-discovery-column";
 
-  const filterInput = document.createElement("input");
-  filterInput.type = "text";
-  filterInput.className = "settings-input";
-  filterInput.placeholder = "Filter discovered models...";
-  filterInput.value = modelFilterQuery;
+  const { wrapper: filterSearch, input: filterInput } = createSettingsSearch(
+    "Search discovered models",
+    modelFilterQuery,
+  );
 
   const listContainer = document.createElement("div");
   listContainer.className = "models-discovered-box";
@@ -539,7 +533,7 @@ function renderProviderSetupView(
     renderModelEntries();
   });
 
-  modelsBoxWrap.appendChild(filterInput);
+  modelsBoxWrap.appendChild(filterSearch);
   modelsBoxWrap.appendChild(listContainer);
 
   card.appendChild(

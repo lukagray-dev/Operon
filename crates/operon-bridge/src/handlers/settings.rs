@@ -256,6 +256,19 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                 "Browse Git and local marketplaces from a desktop host.",
             ))
         }
+        "mcp.icon" => {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                #[derive(Deserialize)]
+                struct IconParams {
+                    url: String,
+                }
+                let req: IconParams = parse_params(method, params)?;
+                Ok(json!({ "data": operon_rs::mcp::icons::fetch(&req.url).await }))
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            Ok(json!({ "data": null }))
+        }
         "mcp.browse" => {
             #[derive(Deserialize)]
             struct BrowseParams {

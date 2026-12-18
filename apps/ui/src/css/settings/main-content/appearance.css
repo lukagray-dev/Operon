@@ -5,20 +5,20 @@
 
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
   gap: 10px;
 }
 
 .font-preview-grid {
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
 }
 
 .theme-preview-card,
 .orb-selection-card {
   background-color: var(--bg-surface-2);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 14px;
-  padding: 10px 12px;
+  border-radius: var(--radius-badge);
+  padding: 9px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;

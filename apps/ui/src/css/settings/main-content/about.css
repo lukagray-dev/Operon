@@ -4,27 +4,12 @@
  * ============================================================================ */
 
 .about-specs-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  padding: 0;
+  border-block-start: 0;
 }
 
-.about-spec-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12.5px;
-}
-
-.about-spec-key {
-  color: var(--text-secondary);
-}
-
-.about-spec-value {
+.about-spec-value-mono {
   font-family: var(--mono-font);
-  color: var(--text-primary);
-  text-align: right;
 }
 
 .about-readme-refresh-btn {

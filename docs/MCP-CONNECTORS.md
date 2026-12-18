@@ -18,6 +18,8 @@ Operon uses Model Context Protocol (MCP) servers as tool providers in **Work** s
 
 Browser sign-in distinguishes connection failures from a server reply that lacks an OAuth challenge. Browse and Installed mark retired Smithery proxy URLs. To repair a saved connector, replace its URL with the publisher’s current MCP endpoint and save it before testing. [Smithery shutdown notice](https://www.smithery.ai/future)
 
+Select a connector in **Browse** to review its description, source, available connection options, and publisher links before adding it. **Installed** shows the connector overview above its editable setup. Publisher details are shown when supplied by the registry, marketplace, or archive.
+
 ## Browse a Marketplace
 
 1. Open **Settings → Connectors → Add → Add a marketplace** and enter a source such as `openai/plugins`, an HTTPS or SSH Git URL, or an absolute local folder.

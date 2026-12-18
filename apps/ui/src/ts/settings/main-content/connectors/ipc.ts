@@ -26,6 +26,11 @@ export interface McpCatalogServer {
   name: string;
   title: string | null;
   description: string;
+  version?: string;
+  website?: string;
+  icon?: string;
+  repository?: { url: string };
+  marketplace?: string;
   remotes: McpCatalogRemote[];
   packages: McpCatalogPackage[];
   setup?: string;
@@ -42,6 +47,12 @@ export interface McpCatalogPackage {
 export interface InstalledMcpConnector {
   id: string;
   mcp: McpConfig;
+}
+
+/** Resolve publisher artwork through the host without widening the Settings CSP. */
+export async function loadMcpIconIpc(url: string): Promise<string | null> {
+  const { data } = await getRpc().call<{ data: string | null }>("mcp.icon", { url });
+  return data;
 }
 
 export interface McpCatalogPage {

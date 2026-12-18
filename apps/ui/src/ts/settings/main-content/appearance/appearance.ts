@@ -12,7 +12,7 @@ import type { HostKind, SettingsBundle } from "../../../shared/types.js";
 import {
   createSegmentedControl,
   createSettingsCard,
-  createSettingsHeaderBanner,
+  createSettingsPageHeading,
   createSettingsRow,
   createToggleSwitch,
 } from "../../dom.js";
@@ -122,14 +122,7 @@ export function renderAppearancePanel(
   };
 
   // Header Banner
-  container.appendChild(
-    createSettingsHeaderBanner({
-      iconClass: "icon-settings-appearance",
-      title: "Appearance",
-      description:
-        "Customize bundled typography, code and table presentation, and 60fps thinking orbs.",
-    }),
-  );
+  container.append(createSettingsPageHeading("Appearance"));
 
   // ── Section 1: Code Blocks & Tables ────────────────────────────────────────
   const { card: codeCard, appendDivider: appendCodeDiv } = createSettingsCard(

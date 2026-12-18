@@ -7,46 +7,31 @@
  * hold across all 4 surfaces.
  */
 
-export interface HeaderBannerOptions {
-  iconClass: string;
-  title: string;
-  description: string;
-  badgeText?: string | null;
+/** Titles share the same hierarchy across the modal and standalone Settings. */
+export function createSettingsPageHeading(title: string): HTMLHeadingElement {
+  const heading = document.createElement("h1");
+  heading.className = "settings-page-heading";
+  heading.textContent = title;
+  return heading;
 }
 
-/** Creates the top Liquid Glass header banner shared by all 7 Settings panels. */
-export function createSettingsHeaderBanner(opts: HeaderBannerOptions): HTMLElement {
-  const banner = document.createElement("div");
-  banner.className = "settings-header-banner";
-
+/** A compact search pill with an accessible name and room for adjacent actions. */
+export function createSettingsSearch(label: string, value: string) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "settings-search";
   const icon = document.createElement("span");
-  icon.className = `ui-icon ${opts.iconClass} settings-header-icon`;
+  icon.className = "ui-icon icon-settings-search";
   icon.setAttribute("aria-hidden", "true");
-  banner.appendChild(icon);
-
-  const textWrap = document.createElement("div");
-  textWrap.className = "settings-header-text";
-
-  const titleRow = document.createElement("div");
-  titleRow.className = "settings-header-title-row";
-
-  const titleEl = document.createElement("h1");
-  titleEl.className = "settings-header-title";
-  titleEl.textContent = opts.title;
-  titleRow.appendChild(titleEl);
-
-  if (opts.badgeText) {
-    titleRow.appendChild(createDesktopOnlyBadge(opts.badgeText));
-  }
-
-  const descEl = document.createElement("p");
-  descEl.className = "settings-header-desc";
-  descEl.textContent = opts.description;
-
-  textWrap.appendChild(titleRow);
-  textWrap.appendChild(descEl);
-  banner.appendChild(textWrap);
-  return banner;
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "settings-input";
+  input.placeholder = label;
+  input.setAttribute("aria-label", label);
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = value;
+  wrapper.append(icon, input);
+  return { wrapper, input };
 }
 
 /** Creates a subtle monochrome `"Desktop only"` pill badge for unsupported surfaces. */
@@ -103,7 +88,8 @@ export function createSettingsCard(
     const header = document.createElement("div");
     header.className = "settings-card-header";
 
-    const label = document.createElement("span");
+    const label = document.createElement("h2");
+    label.className = "settings-card-title";
     label.textContent = headerTitle;
     header.appendChild(label);
 

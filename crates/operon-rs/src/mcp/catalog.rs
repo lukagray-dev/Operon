@@ -48,6 +48,24 @@ pub struct CatalogServer {
     pub(super) name: String,
     pub(super) title: Option<String>,
     pub(super) description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) version: Option<String>,
+    #[serde(
+        rename(deserialize = "websiteUrl"),
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) website: Option<String>,
+    #[serde(
+        rename(deserialize = "icons"),
+        default,
+        deserialize_with = "super::icons::registry_icon",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) repository: Option<CatalogRepository>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) marketplace: Option<String>,
     #[serde(default)]
     pub(super) remotes: Vec<CatalogRemote>,
     #[serde(default)]
@@ -56,6 +74,12 @@ pub struct CatalogServer {
     pub(super) setup: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) external_git: Option<String>,
+}
+
+/// Only the public repository link is used by the connector overview.
+#[derive(Deserialize, Serialize)]
+pub(super) struct CatalogRepository {
+    pub(super) url: String,
 }
 
 #[derive(Deserialize, Serialize)]

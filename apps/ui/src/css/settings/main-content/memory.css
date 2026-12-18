@@ -10,34 +10,8 @@
   flex-wrap: wrap;
 }
 
-.mem-search-wrap {
-  flex: 1;
-  min-width: 180px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--radius-badge);
-  background-color: var(--bg-surface-1);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mem-search-icon {
-  width: 14px;
-  height: 14px;
-  background-color: var(--text-secondary);
-}
-
-.mem-search-input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: var(--ui-font);
-  font-size: 12.5px;
-  outline: none;
+.mem-toolbar .settings-search {
+  flex-basis: 130px;
 }
 
 .mem-workspace-grid {
@@ -50,35 +24,38 @@
 .mem-file-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
-.mem-file-item {
-  padding: 9px 10px 9px 11px;
-  border-radius: 12px;
-  background-color: var(--bg-surface-1);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  text-align: left;
-  color: var(--text-secondary);
-  cursor: pointer;
+.settings-directory-row.mem-file-item {
+  min-height: 46px;
+  padding: 0 6px 0 0;
+  gap: 4px;
+  cursor: default;
+}
+
+.mem-file-open {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 8px;
+  text-align: start;
+  border: 0;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
-.mem-file-item:hover {
+.settings-directory-row.mem-file-item.is-selected {
   background-color: var(--bg-surface-2);
-  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
-.mem-file-item.is-selected {
-  background-color: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.24);
+.mem-file-item:is(:hover, .is-selected) .mem-file-open {
   color: var(--text-primary);
 }
 

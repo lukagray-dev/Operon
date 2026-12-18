@@ -47,8 +47,12 @@ fn seed_catalog(repo: &Fixture) {
     }));
     repo.write(
         "plugins/docs/plugin.json",
-        json!({"description":"Search documents","interface":{"displayName":"Docs"}}),
+        json!({"description":"Search documents","interface":{"displayName":"Docs","logo":"./logo.svg"}}),
     );
+    std::fs::write(
+        repo.0.join("plugins/docs/logo.svg"),
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"#3366ff\"/></svg>",
+    ).unwrap();
     repo.write("plugins/docs/mcp.json", json!({"mcpServers":{
         "docs":{"type":"streamable-http","url":"https://docs.example.com/mcp","headers":{"Authorization":"must-not-leak"}},
         "local":{"command":"never-run-this"}
@@ -95,6 +99,7 @@ async fn local_catalog_reads_both_layouts_without_importing_commands_or_secrets(
         .unwrap();
     assert_eq!(page.servers.len(), 8);
     assert_eq!(page.servers[0].title.as_deref(), Some("Docs"));
+    assert!(page.servers[0].icon.as_deref().unwrap().starts_with("data:image/svg+xml;base64,"));
     assert_eq!(page.servers[0].remotes.len(), 1);
     assert_eq!(page.servers[0].remotes[0].headers[0].name, "Authorization");
     assert_eq!(

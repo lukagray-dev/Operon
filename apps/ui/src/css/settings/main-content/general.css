@@ -14,14 +14,15 @@
 .settings-account-identity {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
 .settings-account-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--radius-badge);
   object-fit: cover;
   border: 1px solid rgba(255, 255, 255, 0.16);
 }

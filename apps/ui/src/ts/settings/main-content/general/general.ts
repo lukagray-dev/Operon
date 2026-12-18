@@ -18,7 +18,7 @@ import type { HostKind, SettingsBundle } from "../../../shared/types.js";
 import {
   createSegmentedControl,
   createSettingsCard,
-  createSettingsHeaderBanner,
+  createSettingsPageHeading,
   createSettingsRow,
   createTextField,
   createToggleSwitch,
@@ -93,14 +93,7 @@ export function renderGeneralPanel(
   };
 
   // Header Banner
-  container.appendChild(
-    createSettingsHeaderBanner({
-      iconClass: "icon-settings-general",
-      title: "General Settings",
-      description:
-        "Manage Google Drive sync, default workspaces, autofill profile, and session defaults.",
-    }),
-  );
+  container.append(createSettingsPageHeading("General"));
 
   // ── Section 1: Google Account & Cloud Sync ─────────────────────────────────
   const { card: syncCard, appendDivider: appendSyncDiv } = createSettingsCard(

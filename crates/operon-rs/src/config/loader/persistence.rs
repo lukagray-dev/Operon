@@ -252,6 +252,28 @@ impl ConfigStore {
         }).await
     }
 
+    /// Save artwork observed in a successful handshake only if the tested
+    /// connector is still the same one and has no publisher artwork yet.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn remember_mcp_icon(
+        &self,
+        id: String,
+        expected: super::super::schema::McpServerConfig,
+        icon: String,
+    ) -> Result<()> {
+        self.update_mcp(true, move |mut config| {
+            if let Some(server) = config.servers.get_mut(&id)
+                && *server == expected
+            {
+                let presentation = server.presentation.get_or_insert_with(Default::default);
+                if presentation.icon.is_none() {
+                    presentation.icon = Some(icon);
+                }
+            }
+            Ok((config, ()))
+        }).await.map(|(_, ())| ())
+    }
+
     async fn update_mcp<T: Send + 'static>(
         &self,
         append: bool,
@@ -532,6 +554,7 @@ mod tests {
                 url: None,
                 headers: None,
                 inbound: None,
+                presentation: None,
             },
         );
         ctx.store.save_mcp(mcp).await.expect("save mcp");

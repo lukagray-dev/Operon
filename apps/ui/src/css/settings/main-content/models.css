@@ -3,6 +3,15 @@
  * Provider Status Metadata, Model Discovery Box & Bundled Brand SVG Icons
  * ============================================================================ */
 
+.provider-icon {
+  width: 20px;
+  height: 20px;
+  display: inline-block;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
 .provider-subinfo {
   display: flex;
   align-items: center;
@@ -23,9 +32,29 @@
   background-color: var(--text-muted);
 }
 
-.provider-active-model {
-  font-family: var(--mono-font);
-  font-size: 11px;
+.provider-default-roles {
+  color: var(--text-primary);
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.provider-enable {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.provider-enable > span {
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .provider-enable > span {
+    display: none;
+  }
 }
 
 .models-discovery-column {

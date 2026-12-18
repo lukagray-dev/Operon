@@ -11,7 +11,7 @@
 import { renderMarkdownIntoElement } from "../../../main-content/messages/markdown/markdown.js";
 import { showConfirmDialog, showPromptDialog } from "../../../shared/dialog.js";
 import type { HostKind, SettingsBundle } from "../../../shared/types.js";
-import { createSettingsHeaderBanner } from "../../dom.js";
+import { createSettingsPageHeading, createSettingsSearch } from "../../dom.js";
 import {
   deleteMemoryFileIpc,
   listMemoryFilesIpc,
@@ -105,34 +105,16 @@ export function renderMemoryPanel(
 function renderMemoryView(container: HTMLElement): void {
   container.replaceChildren();
 
-  container.appendChild(
-    createSettingsHeaderBanner({
-      iconClass: "icon-settings-memory",
-      title: "Persistent Memory",
-      description: "Inspect and edit persistent Markdown files in ~/.operon/memory/.",
-    }),
-  );
+  container.append(createSettingsPageHeading("Memory"));
 
   // Toolbar (Search, + New Topic File, Refresh)
   const toolbar = document.createElement("div");
   toolbar.className = "mem-toolbar";
 
-  const searchWrap = document.createElement("div");
-  searchWrap.className = "mem-search-wrap";
-  const searchIcon = document.createElement("span");
-  searchIcon.className = "ui-icon icon-settings-search mem-search-icon";
-  searchIcon.setAttribute("aria-hidden", "true");
-
-  const searchInput = document.createElement("input");
-  searchInput.type = "text";
-  searchInput.className = "mem-search-input";
-  searchInput.placeholder = "Filter memory files...";
-  searchInput.value = memState.searchQuery;
-  searchInput.autocomplete = "off";
-  searchInput.spellcheck = false;
-
-  searchWrap.appendChild(searchIcon);
-  searchWrap.appendChild(searchInput);
+  const { wrapper: searchWrap, input: searchInput } = createSettingsSearch(
+    "Search memory files",
+    memState.searchQuery,
+  );
 
   const newFileBtn = document.createElement("button");
   newFileBtn.type = "button";
@@ -221,9 +203,12 @@ function renderMemoryView(container: HTMLElement): void {
     for (const file of visible) {
       const card = document.createElement("div");
       const isSelected = file.filename === memState.selectedFilename;
-      card.className = `mem-file-item ${isSelected ? "is-selected" : ""}`;
-      card.setAttribute("role", "button");
-      card.tabIndex = 0;
+      card.className = `settings-directory-row mem-file-item ${isSelected ? "is-selected" : ""}`;
+      // Separate open and delete actions so both work with the keyboard.
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.className = "mem-file-open";
+      openButton.setAttribute("aria-pressed", String(isSelected));
 
       const infoCol = document.createElement("div");
       infoCol.className = "mem-file-info-col";
@@ -248,14 +233,15 @@ function renderMemoryView(container: HTMLElement): void {
 
       infoCol.appendChild(top);
       infoCol.appendChild(meta);
-      card.appendChild(infoCol);
+      openButton.appendChild(infoCol);
+      card.appendChild(openButton);
 
       if (file.protected) {
         const lockIcon = document.createElement("span");
         lockIcon.className = "ui-icon icon-settings-lock mem-file-lock";
         lockIcon.title = "Core memory file (protected from deletion)";
         lockIcon.setAttribute("aria-hidden", "true");
-        card.appendChild(lockIcon);
+        openButton.appendChild(lockIcon);
       } else {
         const delBtn = document.createElement("button");
         delBtn.type = "button";
@@ -291,14 +277,8 @@ function renderMemoryView(container: HTMLElement): void {
         card.appendChild(delBtn);
       }
 
-      card.addEventListener("click", () => {
+      openButton.addEventListener("click", () => {
         void selectMemoryFile(container, file.filename);
-      });
-      card.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          void selectMemoryFile(container, file.filename);
-        }
       });
 
       fileListCol.appendChild(card);

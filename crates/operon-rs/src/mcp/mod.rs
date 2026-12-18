@@ -6,6 +6,7 @@
 //! - The Work runner keeps session-scoped tool routing for `tools/call`.
 
 pub mod catalog;
+pub mod icons;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod marketplace;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

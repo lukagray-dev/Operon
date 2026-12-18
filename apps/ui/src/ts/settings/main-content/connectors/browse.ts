@@ -1,6 +1,6 @@
 /** Lazy loading and rendering for the public MCP Registry. */
 
-import type { McpConfig, McpMarketplaceSource, McpServerConfig } from "../../../shared/types.js";
+import type { McpConfig, McpMarketplaceSource, McpPresentation, McpServerConfig } from "../../../shared/types.js";
 import {
   browseMcpCatalogIpc,
   browseMcpMarketplaceIpc,
@@ -10,6 +10,19 @@ import {
   type McpCatalogServer,
 } from "./ipc.js";
 import { isRetiredMcpEndpoint, normalizeConnectorId } from "./types.js";
+import { connectorStatus, connectorTitle, createConnectorRow } from "./overview.js";
+
+export function catalogPresentation(listing: McpCatalogServer): McpPresentation {
+  return {
+    title: connectorTitle(listing.name, { title: listing.title ?? undefined }),
+    description: listing.description,
+    source: listing.marketplace ?? "Official MCP Registry",
+    version: listing.version,
+    website: listing.website,
+    repository: listing.repository?.url,
+    icon: listing.icon,
+  };
+}
 
 /** Import a concrete public HTTPS endpoint. Leave other listings discoverable. */
 export function isImportableRemote(remote: McpCatalogRemote): boolean {
@@ -30,7 +43,17 @@ export function catalogConnector(
   remote: McpCatalogRemote,
 ): { id: string; config?: McpServerConfig } {
   const existing = Object.entries(mcp.servers).find(([, server]) => server.url === remote.url);
-  if (existing) return { id: existing[0] };
+  if (existing) {
+    const [id, config] = existing;
+    // Fill in metadata for connectors installed before the overview existed.
+    if (config.presentation) {
+      if (!config.presentation.icon && listing.icon) {
+        return { id, config: { ...config, presentation: { ...config.presentation, icon: listing.icon } } };
+      }
+      return { id };
+    }
+    return { id, config: { ...config, presentation: catalogPresentation(listing) } };
+  }
   const base = normalizeConnectorId(listing.name.replaceAll("/", "_")) || "registry_connector";
   let id = base;
   for (let suffix = 2; Object.hasOwn(mcp.servers, id); suffix++) id = `${base}_${suffix}`;
@@ -39,28 +62,21 @@ export function catalogConnector(
   const headers = Object.fromEntries(
     remote.headers.filter(({ required }) => required).map(({ name }) => [name, ""]),
   );
-  return { id, config: { enabled: false, transport: "http", url: remote.url, headers } };
+  return { id, config: { enabled: false, transport: "http", url: remote.url, headers, presentation: catalogPresentation(listing) } };
 }
 
 export function renderMcpCatalog(
   container: HTMLElement,
+  search: HTMLInputElement,
   installed: McpConfig,
-  onAdd: (listing: McpCatalogServer, remote: McpCatalogRemote) => Promise<void>,
+  onOpen: (listing: McpCatalogServer, trigger: HTMLButtonElement) => void,
   marketplace?: McpMarketplaceSource,
-  onInstall?: (listing: McpCatalogServer, pkg: McpCatalogPackage) => Promise<void>,
 ): () => void {
   const view = document.createElement("section");
   view.className = "connector-catalog";
   view.setAttribute("aria-label", marketplace?.source ?? "Official MCP Registry");
-  const search = document.createElement("input");
-  search.type = "search";
-  search.className = "settings-input connector-catalog-search";
-  search.placeholder = marketplace ? "Search this marketplace" : "Search the MCP Registry";
-  search.setAttribute("aria-label", search.placeholder);
-  search.maxLength = 128;
-
   const list = document.createElement("div");
-  list.className = "connector-catalog-list";
+  list.className = "settings-directory";
   const status = document.createElement("p");
   status.className = "settings-empty-inline";
   status.setAttribute("role", "status");
@@ -69,7 +85,7 @@ export function renderMcpCatalog(
   more.className = "settings-btn-secondary connector-catalog-more";
   more.textContent = "Load more";
   more.hidden = true;
-  view.append(search, list, status, more);
+  view.append(list, status, more);
   container.appendChild(view);
 
   let generation = 0;
@@ -80,6 +96,7 @@ export function renderMcpCatalog(
   let marketplacePage: Promise<McpCatalogPage> | undefined;
   const names = new Set<string>();
   const seenCursors = new Set<string>();
+  const installedUrls = new Set(Object.values(installed.servers).map((server) => server.url));
   const observer =
     typeof IntersectionObserver === "undefined"
       ? null
@@ -97,6 +114,7 @@ export function renderMcpCatalog(
   function dispose(): void {
     disposed = true;
     clearTimeout(timer);
+    search.oninput = null;
     observer?.disconnect();
   }
 
@@ -139,7 +157,14 @@ export function renderMcpCatalog(
       for (const server of page.servers) {
         if (names.has(server.name)) continue;
         names.add(server.name);
-        list.appendChild(createListing(server, installed, onAdd, marketplace, onInstall));
+        const title = catalogPresentation(server).title ?? server.name;
+        const alreadyInstalled = server.remotes.some((remote) => installedUrls.has(remote.url));
+        const retired = server.remotes.some((remote) => isRetiredMcpEndpoint(remote.url))
+          && !server.remotes.some(isImportableRemote);
+        const badge = retired ? "Retired endpoint" : alreadyInstalled ? "Installed" : "";
+        const subtitle = server.description.trim() || server.setup || server.name;
+        list.append(createConnectorRow(title, subtitle, (trigger) => onOpen(server, trigger),
+          badge ? [connectorStatus(badge)] : [], server.icon));
       }
       cursor = page.next_cursor ?? undefined;
       if (cursor && seenCursors.has(cursor)) {
@@ -189,27 +214,27 @@ export function renderMcpCatalog(
       void load();
     }, 280);
   };
-  void load();
+  if (!marketplace && search.value.trim() && [...search.value.trim()].length < 3) {
+    status.textContent = "Type at least 3 characters to search.";
+  } else {
+    void load();
+  }
   return dispose;
 }
 
-function createListing(
+export function renderCatalogSetup(
   listing: McpCatalogServer,
   installed: McpConfig,
   onAdd: (listing: McpCatalogServer, remote: McpCatalogRemote) => Promise<void>,
   marketplace?: McpMarketplaceSource,
   onInstall?: (listing: McpCatalogServer, pkg: McpCatalogPackage) => Promise<void>,
+  onResolved?: (listing: McpCatalogServer) => void,
 ): HTMLElement {
-  const card = document.createElement("article");
-  card.className = "connector-catalog-card";
+  const card = document.createElement("section");
+  card.className = "connector-catalog-setup settings-card";
   const title = document.createElement("h3");
-  title.textContent = listing.title || listing.name;
-  const id = document.createElement("p");
-  id.className = "connector-catalog-id";
-  id.textContent = listing.name;
-  const description = document.createElement("p");
-  description.textContent = listing.description;
-  card.append(title, id, description);
+  title.textContent = "Setup";
+  card.append(title);
 
   const remotes = listing.remotes.filter(isImportableRemote);
   const hasRetiredEndpoint = listing.remotes.some((remote) => isRetiredMcpEndpoint(remote.url));
@@ -227,7 +252,7 @@ function createListing(
   setup.className = "connector-catalog-id";
   card.append(setup);
   const git = listing.external_git;
-  if (marketplace && git) {
+  if (marketplace && git && onResolved) {
     setup.textContent = git;
     const inspect = document.createElement("button");
     inspect.type = "button";
@@ -240,9 +265,7 @@ function createListing(
         const { servers } = await browseMcpMarketplaceIpc(marketplace, { name: listing.name, url: git });
         const resolved = servers[0];
         if (!resolved) throw new Error("This plugin is no longer available.");
-        const replacement = createListing(resolved, installed, onAdd);
-        card.replaceWith(replacement);
-        replacement.querySelector("button")?.focus();
+        if (card.isConnected) onResolved(resolved);
       } catch (error) {
         setup.textContent = error instanceof Error ? error.message : "Couldn’t read the plugin repository.";
         inspect.disabled = false;
@@ -290,8 +313,8 @@ function createListing(
     setup.textContent = headers.length
       ? `Required headers: ${headers.join(", ")}`
       : "Streamable HTTP";
-    action.textContent = catalogConnector(installed, listing, selected).config
-      ? "Add"
+    action.textContent = !Object.values(installed.servers).some((server) => server.url === selected.url)
+      ? "Add Connector"
       : "Configure";
   }
   if (remotes.length > 1) {

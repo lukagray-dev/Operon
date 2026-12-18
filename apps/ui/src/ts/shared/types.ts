@@ -646,6 +646,17 @@ export interface McpServerConfig {
   url?: string;
   headers?: Record<string, string>;
   inbound?: McpInboundConfig;
+  presentation?: McpPresentation;
+}
+
+export interface McpPresentation {
+  title?: string;
+  description?: string;
+  source?: string;
+  version?: string;
+  website?: string;
+  repository?: string;
+  icon?: string;
 }
 
 /** Root `~/.operon/config/mcp.json` schema. */

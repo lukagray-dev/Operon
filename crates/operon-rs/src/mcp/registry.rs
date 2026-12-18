@@ -33,7 +33,26 @@ pub async fn test_connection(store: &ConfigStore, server_id: &str) -> Result<Vec
         .servers
         .remove(server_id)
         .ok_or("Save the connector before testing it.")?;
-    let (_, tools, _) = discover_and_register(store, server_id, &config).await?;
+    let (client, tools, _) = discover_and_register(store, server_id, &config).await?;
+    if config
+        .presentation
+        .as_ref()
+        .and_then(|details| details.icon.as_ref())
+        .is_none()
+        && let Some(icon) = client.peer_info().and_then(|info| {
+            let icons = info.server_info.as_ref()?.icons.as_deref()?;
+            use rmcp::model::IconTheme;
+            [Some(IconTheme::Dark), None, Some(IconTheme::Light)]
+                .into_iter()
+                .find_map(|theme| {
+                    icons.iter().filter(|icon| icon.theme == theme)
+                        .find_map(|icon| super::icons::declared_icon(&icon.src))
+                })
+        })
+        && let Err(error) = store.remember_mcp_icon(server_id.into(), config, icon).await
+    {
+        tracing::debug!(%error, "Could not save artwork from the MCP handshake");
+    }
     Ok(tools
         .into_iter()
         .map(|tool| tool.name.into_owned())

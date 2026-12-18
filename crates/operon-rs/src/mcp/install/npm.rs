@@ -167,8 +167,17 @@ pub async fn install_npm(
     let bin = entry_point(&dir.path.join("node_modules").join(identifier)).await?;
     let mut args = vec![bin];
     args.extend(launch.args);
-    dir.save(store, name, stdio("node".into(), args, launch.env))
-        .await
+    let mut connector = stdio("node".into(), args, launch.env);
+    connector.presentation = Some(crate::config::schema::McpPresentation {
+        title: listing.title,
+        description: Some(listing.description),
+        source: Some("Official MCP Registry".into()),
+        version: Some(version.into()),
+        website: listing.website,
+        repository: listing.repository.map(|entry| entry.url),
+        icon: listing.icon,
+    });
+    dir.save(store, name, connector).await
 }
 
 async fn entry_point(package_dir: &Path) -> Result<String> {

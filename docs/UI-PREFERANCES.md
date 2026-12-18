@@ -4,7 +4,9 @@
 
 ## **Color System (Strict Monochrome + Semantic Red)**
 
-Operon strictly avoids decorative colors (no blues, purples, greens, or gradients of hue). Visual hierarchy is achieved solely through **luminance, opacity, blur, and specular edge highlights**, reserving **Red** exclusively for destructive, sensitive, or high-risk agent operations.
+Operon’s interface and the icons we create use monochrome. Visual hierarchy comes from **luminance, opacity, blur, and specular edge highlights**, with **Red** reserved for destructive, sensitive, or high-risk agent operations.
+
+Third-party artwork keeps its original colors. Show publisher-provided connector and provider icons as supplied. Use an Operon monochrome icon when no artwork is available.
 
 ### Dark Mode Palette (Always)
 
