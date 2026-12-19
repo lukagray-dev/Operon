@@ -10,8 +10,8 @@ target/
 *.pdb
 *.profraw
 *.profdata
-# Keep Cargo.lock tracked for reproducible builds of `operon` daemon & Tauri apps
-# Cargo.lock
+
+Cargo.lock
 
 # ------------------------------------------------------------------------------
 # Shared Static UI (apps/ui/) & TypeScript
@@ -29,10 +29,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-# Commit lockfiles for reproducible builds; uncomment if not tracking them
-# package-lock.json
-# yarn.lock
-# pnpm-lock.yaml
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
 
 # ------------------------------------------------------------------------------
 # Tauri v2 — Desktop & Mobile (apps/tauri/)
