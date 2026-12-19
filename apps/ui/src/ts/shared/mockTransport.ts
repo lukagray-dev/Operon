@@ -58,14 +58,6 @@ function errReply(id: number | string | null, code: number, message: string): st
   return JSON.stringify(response);
 }
 
-function scheduleUnrefTimer(fn: () => void, delayMs: number): ReturnType<typeof setTimeout> {
-  const handle = setTimeout(fn, delayMs);
-  if (typeof handle === "object" && handle !== null && "unref" in handle) {
-    (handle as { unref: () => void }).unref();
-  }
-  return handle;
-}
-
 /**
  * Creates an isolated stateful `RawRpcTransport` for `?mock=1` previews and unit tests.
  * Each instance holds its own manifest, transcripts, OAuth state, and window state.
@@ -403,7 +395,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       const reqId = `ask_${seq++}`;
       pendingQuestions.set(reqId, { sessionId, model: selectedModel });
       turnState.timers.push(
-        scheduleUnrefTimer(() => {
+        setTimeout(() => {
           if (turnState.cancelled) return;
           emitSessionEvent(sessionId, { type: "WorkSpanTick", span_id: spanId, duration_ms: 350 });
           emitSessionEvent(sessionId, {
@@ -424,7 +416,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       const path = isOob ? "C:\\ExternalProject\\config.json" : "D:\\Operon";
       pendingApprovals.set(reqId, { sessionId, tool, callId, model: selectedModel, path });
       turnState.timers.push(
-        scheduleUnrefTimer(() => {
+        setTimeout(() => {
           if (turnState.cancelled) return;
           emitSessionEvent(sessionId, { type: "WorkSpanTick", span_id: spanId, duration_ms: 350 });
           emitSessionEvent(sessionId, { type: "ToolCallStart", call_id: callId, name: tool });
@@ -470,8 +462,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         : `Handled **${text || "request"}** using \`${selectedModel}\`.`;
     const half = Math.max(1, Math.floor(replyText.length / 2));
 
+    // Mock callbacks beget completion events that callers await, including in Node tests.
     turnState.timers.push(
-      scheduleUnrefTimer(() => {
+      setTimeout(() => {
         if (turnState.cancelled) return;
         emitSessionEvent(sessionId, { type: "WorkSpanTick", span_id: spanId, duration_ms: 400 });
         emitSessionEvent(sessionId, {
@@ -486,7 +479,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           args_json: toolArgsJson,
         });
       }, 30),
-      scheduleUnrefTimer(() => {
+      setTimeout(() => {
         if (turnState.cancelled) return;
         emitSessionEvent(sessionId, {
           type: "ToolCallResult",
@@ -498,11 +491,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         });
         emitSessionEvent(sessionId, { type: "TextDelta", text: replyText.slice(0, half) });
       }, 80),
-      scheduleUnrefTimer(() => {
+      setTimeout(() => {
         if (turnState.cancelled) return;
         emitSessionEvent(sessionId, { type: "TextDelta", text: replyText.slice(half) });
       }, 120),
-      scheduleUnrefTimer(() => {
+      setTimeout(() => {
         if (turnState.cancelled) return;
         const nowIso = new Date().toISOString();
         completeTurn({
@@ -901,7 +894,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         const turnState = activeTurns.get(sessionId) ?? { cancelled: false, timers: [] };
         activeTurns.set(sessionId, turnState);
         turnState.timers.push(
-          scheduleUnrefTimer(() => {
+          setTimeout(() => {
             if (turnState.cancelled) return;
             const followUp = `Proceeding with: **${answer}**.`;
             emitSessionEvent(sessionId, { type: "TextDelta", text: followUp });
@@ -938,7 +931,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           : `Completed \`${tool}\` (\`${decision}\`).`;
 
         turnState.timers.push(
-          scheduleUnrefTimer(() => {
+          setTimeout(() => {
             if (turnState.cancelled) return;
             emitSessionEvent(sessionId, {
               type: "ToolCallResult",
