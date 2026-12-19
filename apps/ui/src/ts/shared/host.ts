@@ -27,6 +27,7 @@ const VALID_SETTINGS_TABS: ReadonlySet<string> = new Set([
   "models",
   "permissions",
   "connectors",
+  "schedule",
   "memory",
   "about",
 ]);

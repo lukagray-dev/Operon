@@ -368,6 +368,11 @@ async fn execute_turn_inner(
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if bundle.mode == SessionMode::Work {
             turn_tools.extend(mcp.definitions(&perms));
+            if bundle.host != Some(crate::config::schema::HostKind::Desktop)
+                || bundle.connector_id.is_some()
+            {
+                turn_tools.retain(|tool| !crate::tools::cron::NAMES.contains(&tool.name.as_str()));
+            }
         }
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

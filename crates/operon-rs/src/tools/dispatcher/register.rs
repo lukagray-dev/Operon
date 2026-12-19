@@ -299,6 +299,39 @@ pub fn build_turn_tools_with_host(
         tools.extend(mcp_builtin_tools());
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if mode == SessionMode::Work && permissions.tools_enabled {
+        use crate::tools::cron::{cron_create, cron_delete, cron_edit, cron_list};
+        let specs = [
+            (
+                "cron_create",
+                cron_create::args::tool_description(),
+                cron_create::args::tool_input_schema(),
+            ),
+            (
+                "cron_edit",
+                cron_edit::args::tool_description(),
+                cron_edit::args::tool_input_schema(),
+            ),
+            (
+                "cron_delete",
+                cron_delete::args::tool_description(),
+                cron_delete::args::tool_input_schema(),
+            ),
+            (
+                "cron_list",
+                cron_list::args::tool_description(),
+                cron_list::args::tool_input_schema(),
+            ),
+        ];
+        for (name, description, schema) in specs {
+            let decision = static_tool_decision(permissions, name);
+            if decision != PermissionPolicyDecision::Deny {
+                tools.push(builtin_tool(name, decision, description, schema));
+            }
+        }
+    }
+
     if mode == SessionMode::Work {
         if !browser_host_available || !permissions.tools_enabled {
             tools.retain(|t| !is_browser_tool(&t.name));

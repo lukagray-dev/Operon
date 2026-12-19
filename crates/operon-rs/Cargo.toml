@@ -43,6 +43,9 @@ notify.workspace = true
 bpe-openai.workspace = true
 scraper.workspace = true
 htmd.workspace = true
+croner = "3"
+chrono-tz = "0.10"
+fs2 = "0.4"
 
 # Desktop / non-mobile host dependencies (excluded from Android/iOS APK builds)
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

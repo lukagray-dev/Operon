@@ -26,7 +26,6 @@ export type MobileBackResolution =
   | "right_sidebar"
   | "overview"
   | "library"
-  | "automation"
   | "left_sidebar"
   | "exit";
 
@@ -53,9 +52,6 @@ export function resolveMobileBackAction(opts: {
   }
   if (opts.snapshot.libraryOpen) {
     return "library";
-  }
-  if (opts.snapshot.automationOpen) {
-    return "automation";
   }
   if (opts.snapshot.sidebarOpen) {
     return "left_sidebar";
@@ -136,9 +132,6 @@ export function handleMobileSystemBack(): boolean {
       return true;
     case "library":
       appState.toggleLibrary();
-      return true;
-    case "automation":
-      appState.setAutomationOpen(false);
       return true;
     case "left_sidebar":
       appState.setSidebarOpen(false);

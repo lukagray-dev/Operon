@@ -227,6 +227,8 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
             browser_host_available,
         );
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        turn_tools.retain(|tool| !crate::tools::cron::NAMES.contains(&tool.name.as_str()));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         turn_tools.extend(mcp.definitions(&perms));
 
         let sanitized = sanitize_for_provider(&sub_bundle.messages, params.provider);

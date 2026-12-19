@@ -101,6 +101,29 @@ export const GLOBAL_TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
     description: "Patch lines inside existing memory files",
   },
   {
+    key: "cron_create",
+    label: "Create schedule",
+    description: "Create recurring Work tasks.",
+    highRisk: true,
+  },
+  {
+    key: "cron_edit",
+    label: "Edit schedule",
+    description: "Change or pause an existing task.",
+    highRisk: true,
+  },
+  {
+    key: "cron_delete",
+    label: "Delete schedule",
+    description: "Remove a scheduled task.",
+    highRisk: true,
+  },
+  {
+    key: "cron_list",
+    label: "List schedules",
+    description: "Read scheduled tasks and their run status.",
+  },
+  {
     key: "memory_list",
     label: "List Memory",
     description: "List files in the active role memory root",

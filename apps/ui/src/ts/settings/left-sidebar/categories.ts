@@ -1,5 +1,5 @@
 /**
- * Canonical 7 Settings categories matching `apps/ui/src/ts/settings/main-content/`.
+ * Canonical Settings categories matching `apps/ui/src/ts/settings/main-content/`.
  */
 
 import type { SettingsCategoryItem } from "./types.js";
@@ -34,6 +34,12 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategoryItem[] = [
     label: "Connectors",
     iconClass: "icon-settings-connectors",
     description: "Prebuilt MCP servers, transport endpoints, and inbound allowlists.",
+  },
+  {
+    id: "schedule",
+    label: "Schedule",
+    iconClass: "icon-sidebar-automation",
+    description: "Manage recurring Work tasks on this device.",
   },
   {
     id: "memory",

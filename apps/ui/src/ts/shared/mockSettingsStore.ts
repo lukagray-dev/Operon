@@ -659,6 +659,60 @@ export class MockSettingsStore {
         return { handled: true, result: { ok: true, mcp: structuredClone(this.mcpConfig) } };
       }
 
+      case "cron.preview":
+        return { handled: true, result: { next_run_at: new Date(Date.now() + 3600_000).toISOString() } };
+
+      case "cron.list": {
+        return {
+          handled: true,
+          result: {
+            jobs: this.cronConfig.jobs.map((job) => ({ ...job, next_run_at: null })),
+          },
+        };
+      }
+
+      case "cron.create":
+      case "cron.edit": {
+        const name = typeof params.name === "string" ? params.name.trim() : "";
+        const prompt = typeof params.prompt === "string" ? params.prompt.trim() : "";
+        const schedule = typeof params.schedule === "string" ? params.schedule.trim() : "";
+        const timezone = typeof params.timezone === "string" ? params.timezone : "";
+        if (!name || !prompt || !timezone || schedule.split(/\s+/).length !== 5) {
+          return { handled: true, error: { code: -32602, message: "Invalid scheduled task" } };
+        }
+        const existing = this.cronConfig.jobs.find((job) => job.id === params.id);
+        if (method === "cron.edit" && !existing) {
+          return { handled: true, error: { code: -32602, message: "Scheduled task not found" } };
+        }
+        const job: CronConfig["jobs"][number] = {
+          id: existing?.id ?? "cron_mock_" + crypto.randomUUID(),
+          name,
+          prompt,
+          schedule,
+          timezone,
+          mode: "work",
+          enabled: params.enabled !== false,
+          workspace_dir: typeof params.workspace_dir === "string" ? params.workspace_dir : null,
+          delivery: (params.delivery as CronConfig["jobs"][number]["delivery"]) ?? null,
+          last_run_at: existing?.last_run_at ?? null,
+          last_status: existing?.last_status ?? null,
+          last_session_id: existing?.last_session_id ?? null,
+          model_selection: (params.model_selection as CronConfig["jobs"][number]["model_selection"]) ?? null,
+        };
+        if (existing) Object.assign(existing, job);
+        else this.cronConfig.jobs.push(job);
+        return { handled: true, result: { job } };
+      }
+
+      case "cron.delete": {
+        const index = this.cronConfig.jobs.findIndex((job) => job.id === params.id);
+        if (index < 0) {
+          return { handled: true, error: { code: -32602, message: "Scheduled task not found" } };
+        }
+        this.cronConfig.jobs.splice(index, 1);
+        return { handled: true, result: { ok: true } };
+      }
+
       case "settings.save_cron": {
         const nextCron = params.cron as CronConfig | undefined;
         if (!nextCron || typeof nextCron !== "object" || nextCron.version !== 1) {

@@ -150,6 +150,17 @@ impl ToolDispatcher {
         }
 
         match tool_name {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "cron_create" | "cron_edit" | "cron_delete" | "cron_list" => {
+                use crate::tools::cron::{cron_create, cron_delete, cron_edit, cron_list};
+                let (content, is_error) = match tool_name {
+                    "cron_create" => cron_create::executor::execute(&ctx, input).await,
+                    "cron_edit" => cron_edit::executor::execute(&ctx, input).await,
+                    "cron_delete" => cron_delete::executor::execute(&ctx, input).await,
+                    _ => cron_list::executor::execute(&ctx, input).await,
+                };
+                outcome_with_flag(started, content, is_error)
+            }
             "web_search" => {
                 let args = match web_search::args::parse_args(input) {
                     Ok(p) => p,

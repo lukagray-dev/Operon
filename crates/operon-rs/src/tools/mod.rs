@@ -11,6 +11,8 @@
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod browser;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod cron;
 pub mod dispatcher;
 pub mod fs;
 pub mod memory;

@@ -141,6 +141,10 @@ pub const GLOBAL_TOOL_NAMES: &[&str] = &[
     "memory_write",
     "memory_edit",
     "memory_list",
+    "cron_create",
+    "cron_edit",
+    "cron_delete",
+    "cron_list",
     "memory_delete",
 ];
 

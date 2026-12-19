@@ -32,6 +32,7 @@ import {
   renderConnectorsPanel,
   resetConnectorsSubView,
 } from "./main-content/connectors/connectors.js";
+import { renderCronPanel } from "./main-content/cron/cron.js";
 import { renderGeneralPanel } from "./main-content/general/general.js";
 import { refreshMemoryPanelData, renderMemoryPanel } from "./main-content/memory/memory.js";
 import {
@@ -234,6 +235,7 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
     }
   };
 
+  let unmountSchedule: (() => void) | undefined;
   let lastRenderedKey = "";
   let lastRenderedBundle: SettingsBundle | null = null;
 
@@ -241,12 +243,26 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
     syncShellVisibility();
     const isOpen = isModalVisible();
     if (!isOpen) {
+      unmountSchedule?.();
+      unmountSchedule = undefined;
       lastRenderedKey = "";
       lastRenderedBundle = null;
       return;
     }
 
     const snap = settingsState.getSnapshot();
+    if (snap.activeTab === "schedule") {
+      if (!unmountSchedule) {
+        cleanupAppearanceOrbs();
+        resetModelsSubView();
+        resetConnectorsSubView();
+        unmountSchedule = renderCronPanel(panelHost, host === "desktop");
+      }
+      lastRenderedKey = "";
+      return;
+    }
+    unmountSchedule?.();
+    unmountSchedule = undefined;
     if (!snap.bundle) {
       panelHost.replaceChildren();
       const loading = document.createElement("div");
@@ -377,7 +393,7 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
     }
 
     if (event.key === "Escape" && viewKind === "workspace" && appState.getSettingsOpen()) {
-      if (document.querySelector(".dialog-overlay")) {
+      if (document.querySelector(".dialog-overlay, dialog[open]")) {
         return;
       }
       event.preventDefault();

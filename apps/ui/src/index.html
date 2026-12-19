@@ -55,6 +55,7 @@
     <link rel="stylesheet" href="./css/settings/main-content/models.css" />
     <link rel="stylesheet" href="./css/settings/main-content/permissions.css" />
     <link rel="stylesheet" href="./css/settings/main-content/connectors.css" />
+    <link rel="stylesheet" href="./css/settings/main-content/cron.css" />
     <link rel="stylesheet" href="./css/settings/main-content/memory.css" />
     <link rel="stylesheet" href="./css/settings/main-content/about.css" />
     <link rel="stylesheet" href="./css/shared/attachment-preview.css" />
@@ -961,6 +962,85 @@
       </main>
 
       <!-- Cross-Surface Settings Modal / Drill-Down Page / Standalone Tab -->
+      <template id="settings-cron-template">
+        <section id="cron-view" aria-labelledby="cron-heading">
+          <header class="cron-header">
+            <div>
+              <h1 id="cron-heading">Schedule</h1>
+              <p>Recurring Work tasks on this device</p>
+            </div>
+          </header>
+          <div class="cron-toolbar">
+            <input
+              id="cron-search"
+              type="search"
+              aria-label="Search scheduled tasks"
+              placeholder="Search tasks"
+            />
+            <button type="button" id="cron-add" class="cron-primary">New task</button>
+          </div>
+          <p id="cron-status" role="status"></p>
+          <div id="cron-jobs"></div>
+          <dialog id="cron-dialog" aria-labelledby="cron-dialog-title">
+            <form id="cron-form">
+              <header class="cron-header"><h2 id="cron-dialog-title">Schedule a task</h2></header>
+              <label>Task name <input name="name" required /></label>
+              <label>Instructions <textarea name="prompt" rows="5" required></textarea></label>
+              <fieldset class="cron-timing">
+                <legend>When to run</legend>
+                <label
+                  >Repeat
+                  <select name="repeat">
+                    <option value="*">Daily</option>
+                    <option value="1-5">Weekdays</option>
+                    <option value="1">Every Monday</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </label>
+                <label id="cron-time-field"
+                  >Time <input name="time" type="time" value="09:00"
+                /></label>
+                <label id="cron-expression-field" hidden
+                  >Five-field cron expression <input name="schedule" placeholder="0 9 * * 1-5"
+                /></label>
+              </fieldset>
+              <p id="cron-preview" aria-live="polite"></p>
+              <details>
+                <summary>Advanced</summary>
+                <label
+                  >Time zone <input name="timezone" required placeholder="Asia/Kolkata"
+                /></label>
+                <label
+                  >Workspace <input name="workspace_dir" placeholder="Default Operon workspace"
+                /></label>
+                <label
+                  >Notifications
+                  <select name="connector_id">
+                    <option value="">In Operon</option>
+                  </select>
+                </label>
+                <label id="cron-target-field" hidden
+                  >Connector target ID <input name="target_id"
+                /></label>
+                <label
+                  >Model
+                  <select name="model">
+                    <option value="">Work default</option>
+                  </select>
+                </label>
+                <label class="cron-checkbox"
+                  ><input type="checkbox" name="enabled" checked /> Enable task</label
+                >
+              </details>
+              <p id="cron-form-status" role="status"></p>
+              <footer>
+                <button type="button" id="cron-cancel">Cancel</button>
+                <button class="cron-primary" type="submit" id="cron-save">Create task</button>
+              </footer>
+            </form>
+          </dialog>
+        </section>
+      </template>
       <div id="settings-overlay" class="settings-overlay" hidden></div>
     </div>
 

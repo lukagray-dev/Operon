@@ -173,7 +173,9 @@ pub(crate) async fn discover(client: &Client) -> Result<Vec<rmcp::model::Tool>, 
         let mut tools = request("tool discovery", client.list_all_tools()).await?;
         // Connector delivery belongs to the host. A model cannot use the
         // reserved reply operation to choose a different destination.
-        tools.retain(|tool| tool.name != super::inbound::REPLY_TOOL);
+        tools.retain(|tool| {
+            tool.name != super::inbound::REPLY_TOOL && tool.name != crate::cron::delivery::SEND_TOOL
+        });
         Ok(tools)
     } else {
         Ok(Vec::new())

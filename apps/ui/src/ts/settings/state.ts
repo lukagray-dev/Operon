@@ -17,7 +17,7 @@ type SettingsListener = (snapshot: SettingsStateSnapshot) => void;
  * Desktop-only sections display a `"Desktop only"` badge on Mobile, VS Code, and Chrome.
  */
 export function getCategoryAvailability(tab: SettingsTabId, host: HostKind): SettingsAvailability {
-  if (tab === "connectors" && host !== "desktop") {
+  if ((tab === "connectors" || tab === "schedule") && host !== "desktop") {
     return { desktopOnly: true, badgeLabel: "Desktop only" };
   }
   return { desktopOnly: false, badgeLabel: null };

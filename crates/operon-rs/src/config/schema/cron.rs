@@ -20,6 +20,13 @@ pub struct CronDeliveryConfig {
     pub target_id: String,
 }
 
+/// Explicit model for a task. Missing selections follow the Work defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CronModelConfig {
+    pub provider: String,
+    pub model: String,
+}
+
 /// Single scheduled job entry inside `~/.operon/config/cron.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CronJobConfig {
@@ -31,6 +38,17 @@ pub struct CronJobConfig {
     pub enabled: bool,
     /// Standard 5-field cron expression.
     pub schedule: String,
+    /// IANA timezone. Legacy jobs require a timezone before they can execute.
+    #[serde(default)]
+    pub timezone: Option<String>,
+    /// Workspace on this device. An empty value uses Operon's default workspace.
+    #[serde(default)]
+    pub workspace_dir: Option<String>,
+    #[serde(default)]
+    pub model_selection: Option<CronModelConfig>,
+    /// Most recent isolated session created for this job.
+    #[serde(default)]
+    pub last_session_id: Option<String>,
     /// Execution mode (`"work"` or `"research"`).
     pub mode: SessionMode,
     /// Prompt dispatched when the cron trigger fires.
@@ -74,6 +92,10 @@ mod tests {
                 name: "Daily Summary".into(),
                 enabled: true,
                 schedule: "0 8 * * *".into(),
+                timezone: Some("UTC".into()),
+                workspace_dir: None,
+                model_selection: None,
+                last_session_id: None,
                 mode: SessionMode::Work,
                 prompt: "Summarize updates.".into(),
                 delivery: Some(CronDeliveryConfig {

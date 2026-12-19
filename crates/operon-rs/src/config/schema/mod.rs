@@ -16,7 +16,9 @@ pub use app::{
     DEFAULT_MAX_MEDIA_SYNC_BYTES, DEFAULT_WORKSPACE_DIR, MonoFontName, TableThemeId,
     ThinkingOrbStyleId, UiFontName,
 };
-pub use cron::{CRON_SCHEMA_VERSION, CronConfig, CronDeliveryConfig, CronJobConfig};
+pub use cron::{
+    CRON_SCHEMA_VERSION, CronConfig, CronDeliveryConfig, CronJobConfig, CronModelConfig,
+};
 pub use index::{
     HostKind, INDEX_SCHEMA_VERSION, IndexManifest, SessionMode, SessionSummary,
     compute_content_hash,

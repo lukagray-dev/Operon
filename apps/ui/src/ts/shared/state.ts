@@ -59,7 +59,6 @@ export interface AppStateSnapshot {
   terminalOpen: boolean;
   settingsOpen: boolean;
   activeSettingsTab: SettingsTabId;
-  automationOpen: boolean;
   libraryOpen: boolean;
   connectorsOpen: boolean;
   activeMode: SessionMode;
@@ -195,7 +194,6 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   terminalOpen: false,
   settingsOpen: false,
   activeSettingsTab: "general",
-  automationOpen: false,
   libraryOpen: false,
   connectorsOpen: false,
   activeMode: "research",
@@ -484,20 +482,6 @@ export class AppStateManager {
         opts.notifyOnResponseComplete ?? this.state.notifyOnResponseComplete,
       autoUpdateChecks: opts.autoUpdateChecks ?? this.state.autoUpdateChecks,
     });
-  }
-
-  public getAutomationOpen(): boolean {
-    return this.state.automationOpen;
-  }
-
-  public setAutomationOpen(open: boolean): void {
-    this.update({ automationOpen: open });
-  }
-
-  public toggleAutomation(): boolean {
-    const next = !this.state.automationOpen;
-    this.update({ automationOpen: next });
-    return next;
   }
 
   public getLibraryOpen(): boolean {

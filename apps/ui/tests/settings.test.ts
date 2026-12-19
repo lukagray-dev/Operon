@@ -95,7 +95,10 @@ test("appState.openSettings & resolveUiFontAttributes map bundled fonts and tabs
 });
 
 test("Settings categories and Desktop-only capability badges", () => {
-  assert.equal(SETTINGS_CATEGORIES.length, 7);
+  assert.equal(SETTINGS_CATEGORIES.length, 8);
+  assert.equal(detectInitialSettingsTab({ search: "?tab=schedule" }), "schedule");
+  assert.equal(getCategoryAvailability("schedule", "mobile").badgeLabel, "Desktop only");
+  assert.equal(getCategoryAvailability("schedule", "desktop").desktopOnly, false);
   const connectorsCat = SETTINGS_CATEGORIES.find((cat) => cat.id === "connectors");
   assert.equal(connectorsCat?.label, "Connectors");
 

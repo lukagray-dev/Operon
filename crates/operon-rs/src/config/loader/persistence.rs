@@ -337,8 +337,30 @@ impl ConfigStore {
     /// Validates and saves `config/cron.json`.
     pub async fn save_cron(&self, next: CronConfig) -> Result<CronConfig> {
         validate_version("config/cron.json", next.version, CRON_SCHEMA_VERSION)?;
-        write_json_locked(&self.locks, &self.paths.cron_json(), &next).await?;
-        Ok(next)
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return crate::cron::jobs::mutate(self, move |current| {
+            // Legacy clients save the full document. Keep the runtime fields
+            // from disk so a stale Settings snapshot cannot undo a run claim.
+            let mut next = next;
+            let mut ids = std::collections::HashSet::new();
+            for job in &mut next.jobs {
+                if !ids.insert(job.id.clone()) {
+                    return Err(OperonError::Validation(format!("Duplicate schedule ID: {}", job.id)));
+                }
+                let current_job = current.jobs.iter().find(|existing| existing.id == job.id);
+                job.last_run_at = current_job.and_then(|old| old.last_run_at.clone());
+                job.last_status = current_job.and_then(|old| old.last_status.clone());
+                job.last_session_id = current_job.and_then(|old| old.last_session_id.clone());
+            }
+            *current = next;
+            Ok(current.clone())
+        })
+        .await;
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            write_json_locked(&self.locks, &self.paths.cron_json(), &next).await?;
+            Ok(next)
+        }
     }
 
     /// Loads all 5 config files into a [`SettingsBundle`] with `profile_redacted` masked.

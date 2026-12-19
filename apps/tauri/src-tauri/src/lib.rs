@@ -1213,6 +1213,14 @@ pub fn run() {
         .setup(|app| {
             let bridge = app.state::<DaemonBridge>();
             bridge.set_app_handle(app.handle().clone());
+            // Start the desktop worker even when the Schedule view has never been opened.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let bridge = handle.state::<DaemonBridge>();
+                if let Err(error) = bridge.call(r#"{"jsonrpc":"2.0","id":"desktop-startup","method":"system.info","params":{}}"#).await {
+                    eprintln!("Could not start the Operon daemon: {error}");
+                }
+            });
 
             let initial_behavior = DesktopBehaviorState::load_from_disk();
             let behavior_state = DesktopBehaviorState::new(initial_behavior.clone());

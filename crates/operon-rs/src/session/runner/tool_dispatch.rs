@@ -144,6 +144,12 @@ where
         let validation_error = check_malformed_tool_args(name, input);
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let validation_error = validation_error.or_else(|| {
+            if crate::tools::cron::NAMES.contains(&name.as_str())
+                && (bundle.host != Some(crate::config::schema::HostKind::Desktop)
+                    || bundle.connector_id.is_some() || ctx.subagent_id.is_some())
+            {
+                return Some(format_policy_denied(name, "Schedule tools require an interactive Desktop Work session."));
+            }
             if bundle.mode == SessionMode::Work
                 && name.starts_with("mcp__")
                 && ctx.mcp.route(name).is_none()
@@ -441,15 +447,18 @@ where
         });
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        let loaded_mcp = emit_parent_tool_events && bundle.mode == SessionMode::Work
-            && name == "load_mcp_tools" && !outcome.is_error;
+        let loaded_mcp = emit_parent_tool_events
+            && bundle.mode == SessionMode::Work
+            && name == "load_mcp_tools"
+            && !outcome.is_error;
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let loaded_mcp = false;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if loaded_mcp {
             ctx.mcp.remember_in(&mut bundle.mcp_server_ids);
         }
-        let checkpoint = loaded_mcp || (emit_parent_tool_events && !outcome.file_outcomes.is_empty());
+        let checkpoint =
+            loaded_mcp || (emit_parent_tool_events && !outcome.file_outcomes.is_empty());
         results.push(ContentBlock::ToolResult {
             tool_use_id: call_id.clone(),
             name: name.clone(),

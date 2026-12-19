@@ -11,6 +11,8 @@
 //! - Calls into `operon_rs` and reads/updates per-session handles in `BridgeState`.
 
 pub mod approval;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod cron;
 pub mod provider;
 pub mod remote;
 pub mod session;
@@ -65,6 +67,9 @@ pub async fn dispatch_method(
         m if m.starts_with("settings.") || matches!(m, "mcp.test" | "mcp.list" | "mcp.browse" | "mcp.marketplace" | "mcp.signin" | "mcp.install_npm" | "mcp.import_archive" | "mcp.icon") => {
             settings::handle(state, m, params).await
         }
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        m if m.starts_with("cron.") => cron::handle(state, m, params).await,
 
         m if m.starts_with("provider.") => provider::handle(state, m, params).await,
 

@@ -691,7 +691,6 @@ fn collect_syncable_local_files(
             "config/permissions.json".to_string(),
         ),
         (paths.mcp_json(), "config/mcp.json".to_string()),
-        (paths.cron_json(), "config/cron.json".to_string()),
     ];
 
     for (abs_path, rel_posix) in candidates {
@@ -795,7 +794,6 @@ fn is_valid_sync_relative_path(rel_posix: &str) -> bool {
             | "config/profile.json"
             | "config/permissions.json"
             | "config/mcp.json"
-            | "config/cron.json"
     ) {
         return true;
     }

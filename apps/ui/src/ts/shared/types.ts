@@ -507,7 +507,7 @@ export type AppViewKind = "workspace" | "settings";
 
 /** Canonical 7 Settings categories matching `apps/ui/src/ts/settings/main-content/`. */
 export type SettingsTabId =
-  "general" | "appearance" | "models" | "permissions" | "connectors" | "memory" | "about";
+  "general" | "appearance" | "models" | "permissions" | "connectors" | "schedule" | "memory" | "about";
 
 /** Bundled monospace font names persisted in `config/config.json`. */
 export type MonoFontName = "KodeMono" | "JetBrains Mono" | "Fira Code";
@@ -679,6 +679,10 @@ export interface CronJobConfig {
   name: string;
   enabled: boolean;
   schedule: string;
+  timezone?: string | null;
+  workspace_dir?: string | null;
+  last_session_id?: string | null;
+  model_selection?: { provider: string; model: string } | null;
   mode: SessionMode;
   prompt: string;
   delivery: {

@@ -223,6 +223,18 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
     let inbound_handle = (mode == FramingMode::StdioLines
         && env::var("OPERON_ENABLE_INBOUND").as_deref() == Ok("1"))
     .then(|| tokio::spawn(operon_bridge::inbound::run(Arc::clone(router.state()))));
+    let scheduler_handle = (mode == FramingMode::StdioLines
+        && env::var("OPERON_ENABLE_SCHEDULER").as_deref() == Ok("1"))
+    .then(|| {
+        let state = router.state();
+        let store = state.session_store.clone();
+        let http = state.provider_http.clone();
+        tokio::spawn(async move {
+            if let Err(error) = operon_rs::cron::scheduler::run(store, http).await {
+                tracing::warn!("Schedule worker unavailable: {error}");
+            }
+        })
+    });
     let remote_host_handle = if mode == FramingMode::StdioLines {
         Some(spawn_remote_host_loop(router.clone(), HostKind::Desktop))
     } else {
@@ -239,6 +251,10 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
         }
     };
 
+    if let Some(handle) = scheduler_handle {
+        handle.abort();
+        let _ = handle.await;
+    }
     sync_handle.abort();
     if let Some(handle) = inbound_handle {
         handle.abort();

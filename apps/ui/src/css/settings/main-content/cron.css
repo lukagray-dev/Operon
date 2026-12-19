@@ -1,0 +1,167 @@
+#cron-view {
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  /* Match the sidebar controls and Settings forms at the same app zoom. */
+  font-size: 13px;
+}
+
+#cron-view[hidden],
+#cron-view [hidden] {
+  display: none;
+}
+
+.cron-header,
+.cron-toolbar,
+.cron-job,
+#cron-form footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#cron-view h1,
+#cron-view h2,
+#cron-view p {
+  margin: 0;
+}
+#cron-view h1 {
+  font-size: 18px;
+}
+#cron-view h2 {
+  font-size: 14px;
+}
+#cron-view p,
+.cron-templates span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.cron-toolbar {
+  margin: 24px 0 12px;
+}
+#cron-search {
+  flex: 1;
+  min-width: 0;
+}
+#cron-status:not(:empty),
+#cron-form-status:not(:empty) {
+  padding-block: 8px;
+}
+
+#cron-jobs,
+.cron-templates {
+  display: grid;
+  gap: 12px;
+}
+.cron-templates {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+
+.cron-job,
+.cron-templates button,
+#cron-dialog {
+  background: var(--glass-bg-elevated);
+  border: var(--glass-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--glass-specular-top);
+  padding: 16px;
+}
+
+.cron-job p {
+  margin-top: 5px !important;
+  overflow-wrap: anywhere;
+}
+.cron-templates button {
+  text-align: start;
+}
+.cron-templates span {
+  display: block;
+  margin-top: 6px;
+}
+.cron-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 6px;
+}
+
+#cron-view input,
+#cron-view textarea,
+#cron-view select,
+#cron-view button {
+  font: inherit;
+  color: inherit;
+  background: var(--bg-surface-2);
+  border: var(--glass-border);
+  border-radius: var(--radius-badge);
+  padding: 8px 12px;
+}
+
+#cron-view button {
+  cursor: pointer;
+}
+#cron-view button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+#cron-view button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+#cron-view .cron-primary {
+  background: var(--accent-mono-bg);
+  color: var(--accent-mono-fg);
+  border-radius: var(--radius-pill);
+}
+#cron-view .cron-primary:hover:not(:disabled) {
+  opacity: 0.85;
+  background: var(--accent-mono-bg);
+}
+#cron-view .cron-danger {
+  border-color: var(--danger-border);
+  background: var(--danger-glass);
+}
+
+#cron-dialog {
+  color: var(--text-primary);
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  backdrop-filter: var(--glass-blur);
+  color-scheme: dark;
+}
+#cron-dialog::backdrop {
+  background: rgb(0 0 0 / 68%);
+}
+#cron-form {
+  display: grid;
+  gap: 14px;
+}
+#cron-form label {
+  display: grid;
+  gap: 5px;
+}
+#cron-form textarea {
+  resize: vertical;
+}
+#cron-form fieldset {
+  display: grid;
+  gap: 8px;
+  border: var(--glass-border);
+  border-radius: var(--radius-card);
+}
+#cron-form details > label {
+  margin-top: 10px;
+}
+#cron-form .cron-checkbox {
+  display: flex;
+  align-items: center;
+}
+#cron-form footer {
+  justify-content: end;
+}
+@media (max-width: 720px) {
+  .cron-job {
+    align-items: start;
+    flex-direction: column;
+  }
+}

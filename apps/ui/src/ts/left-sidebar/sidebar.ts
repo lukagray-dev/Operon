@@ -203,8 +203,8 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
   const scheduleBtn = document.getElementById("btn-sidebar-schedule");
   if (scheduleBtn) {
     // Schedule is a Work-only feature and must stay hidden in Research mode.
-    scheduleBtn.hidden = snapshot.activeMode === "research";
-    scheduleBtn.classList.toggle("active", snapshot.automationOpen);
+    scheduleBtn.hidden = snapshot.hostKind !== "desktop" || snapshot.activeMode === "research";
+    scheduleBtn.classList.toggle("active", snapshot.settingsOpen && snapshot.activeSettingsTab === "schedule");
   }
 
   document.getElementById("btn-sidebar-library")?.classList.toggle("active", snapshot.libraryOpen);
@@ -329,7 +329,7 @@ function setupTopActions(): void {
   });
 
   document.getElementById("btn-sidebar-schedule")?.addEventListener("click", () => {
-    appState.toggleAutomation();
+    if (appState.getHostKind() === "desktop") appState.openSettings("schedule");
     if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
       closeHoverOverlayImmediately();
