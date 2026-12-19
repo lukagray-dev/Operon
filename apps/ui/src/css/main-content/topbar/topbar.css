@@ -89,18 +89,6 @@ html[data-host="desktop"] .main-sidebar-toggle-btn {
 }
 
 /* ----------------------------------------------------------------------------
- * Center Capsule (Hidden on Desktop/VS Code/Chrome; Liquid Glass Pill on Mobile)
- * ---------------------------------------------------------------------------- */
-.topbar-center-capsule {
-  display: none;
-}
-
-.topbar-mobile-mode-title[hidden],
-.topbar-mobile-session-title[hidden] {
-  display: none;
-}
-
-/* ----------------------------------------------------------------------------
  * Right Section & Action Buttons
  * ---------------------------------------------------------------------------- */
 .topbar-right-section {
@@ -158,7 +146,7 @@ html[data-host="desktop"] .main-sidebar-toggle-btn {
 }
 
 /* ----------------------------------------------------------------------------
- * Mobile 3-Capsule Floating Liquid Glass Bar (Modeled on Nexus TopCapsuleBar.kt)
+ * Mobile Topbar with Floating Side Controls
  * ---------------------------------------------------------------------------- */
 html[data-host="mobile"] .main-topbar {
   height: auto;
@@ -193,58 +181,6 @@ html[data-host="mobile"] .main-sidebar-toggle-btn:hover {
 
 html[data-host="mobile"] .main-sidebar-toggle-btn .ui-icon {
   background-color: var(--text-primary);
-}
-
-html[data-host="mobile"] .topbar-center-capsule {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  height: 38px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: var(--glass-border);
-  box-shadow: var(--glass-specular-top);
-  align-items: center;
-  justify-content: center;
-}
-
-html[data-host="mobile"] .topbar-mobile-mode-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  font-family: var(--ui-font);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-html[data-host="mobile"] .topbar-mobile-brand {
-  color: var(--text-primary);
-}
-
-html[data-host="mobile"] .topbar-mobile-mode-value.is-research {
-  color: var(--mode-research-color);
-}
-
-html[data-host="mobile"] .topbar-mobile-mode-value.is-work {
-  color: var(--text-secondary);
-}
-
-html[data-host="mobile"] .topbar-mobile-session-title {
-  font-family: var(--ui-font);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
 }
 
 html[data-host="mobile"] .topbar-right-section {

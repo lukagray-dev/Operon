@@ -3,7 +3,7 @@
  *
  * Renders and synchronizes `#main-content-topbar` across Desktop, Mobile, VS Code,
  * and Chrome using `appState` and `sidebarState`:
- * - Mobile: 3-capsule Liquid Glass bar (`[Sidebar] [Operon <Mode> | Title] [•••/Settings | New Chat]`).
+ * - Mobile: sidebar and action controls (`[Sidebar] [•••/Settings | New Chat]`).
  * - Desktop: Left session title (hidden when idle); Right `•••`, Share, Summary, Right Sidebar.
  * - VS Code & Chrome: Left sidebar toggle + title (when open); Right `•••`, New Chat, Right Sidebar.
  */
@@ -54,19 +54,6 @@ function renderTopbar(): void {
     } else {
       leftTitle.removeAttribute("title");
     }
-  }
-
-  const mobileModeTitle = document.getElementById("topbar-mobile-mode-title");
-  const mobileModeValue = document.getElementById("topbar-mobile-mode-value");
-  const mobileSessionTitle = document.getElementById("topbar-mobile-session-title");
-  if (mobileModeTitle && mobileModeValue && mobileSessionTitle) {
-    mobileModeTitle.hidden = !model.showMobileModeTitle;
-    mobileModeValue.textContent = model.mobileModeLabel;
-    mobileModeValue.classList.toggle("is-research", model.isResearchMode);
-    mobileModeValue.classList.toggle("is-work", !model.isResearchMode);
-
-    mobileSessionTitle.hidden = !model.showMobileSessionTitle;
-    mobileSessionTitle.textContent = model.showMobileSessionTitle ? model.sessionTitle : "";
   }
 
   const moreBtn = document.getElementById("btn-topbar-more");

@@ -1,7 +1,7 @@
 /**
  * Comprehensive unit tests for the cross-surface Main Content Topbar:
  * - Surface & session visibility matrix (`desktop`, `mobile`, `vscode`, `chrome`)
- * - Mobile 3-capsule idle (`Operon <Mode>`, `Settings` + `New Chat`) vs active session rules
+ * - Mobile idle vs active controls
  * - `•••` overflow & capability flags (`Copy working directory`, `Open in`, `Move to project`)
  * - Floating menu & cascading submenu viewport clamping (`computeDropdownCoordinates`, `computeSubmenuCoordinates`)
  * - `formatSessionAsMarkdown` & `buildSessionDeeplink`
@@ -10,6 +10,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   getSessionBundleIpc,
@@ -111,17 +112,23 @@ test("buildTopbarDisplayModel enforces Desktop empty vs active session rules", (
   appState.resetForTests();
 });
 
-test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", () => {
+test("the shared topbar places the two control sections side by side", async () => {
+  const page = await readFile(new URL("../../src/index.html", import.meta.url), "utf8");
+  const header = page.match(/<header id="main-content-topbar"[^>]*>([\s\S]*?)<\/header>/)?.[1];
+  assert.ok(header);
+  assert.match(
+    header,
+    /class="topbar-left-section"[\s\S]*?<\/div>\s*(?:<!--[\s\S]*?-->\s*)?<div id="topbar-right-section"/,
+  );
+});
+
+test("buildTopbarDisplayModel keeps mobile titles hidden in idle and active sessions", () => {
   appState.resetForTests();
   appState.initHostDefaults("mobile");
 
-  // Idle: middle capsule shows `Operon Research`, right capsule shows Settings + New Chat.
+  // Idle: the center is empty and the right capsule shows Settings and New Chat.
   const idle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(idle.showLeftTitle, false);
-  assert.equal(idle.showMobileModeTitle, true);
-  assert.equal(idle.showMobileSessionTitle, false);
-  assert.equal(idle.mobileModeLabel, "Research");
-  assert.equal(idle.isResearchMode, true);
   assert.equal(idle.showMoreButton, false);
   assert.equal(idle.showSettingsButton, true);
   assert.equal(idle.showNewChatButton, true);
@@ -130,8 +137,7 @@ test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", (
   // Active Research session on Mobile: Summary requires a connected cockpit on mobile.
   appState.selectSession("res_01", null);
   const active = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
-  assert.equal(active.showMobileModeTitle, false);
-  assert.equal(active.showMobileSessionTitle, true);
+  assert.equal(active.showLeftTitle, false);
   assert.equal(active.sessionTitle, "Tauri IPC Latency Study");
   assert.equal(active.showMoreButton, true);
   assert.equal(active.showSettingsButton, false);
@@ -154,6 +160,13 @@ test("buildTopbarDisplayModel enforces Mobile 3-capsule idle vs active rules", (
   const mobileRemoteWork = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(mobileRemoteWork.showSummaryButton, false);
   assert.equal(mobileRemoteWork.overflowSummaryInMore, true);
+  assert.equal(mobileRemoteWork.showLeftTitle, false);
+
+  // Closing a Work session clears the title without exposing a mode label.
+  appState.selectSession(null, null);
+  const workIdle = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
+  assert.equal(workIdle.showLeftTitle, false);
+  assert.equal(workIdle.showSettingsButton, true);
 
   appState.resetForTests();
 });

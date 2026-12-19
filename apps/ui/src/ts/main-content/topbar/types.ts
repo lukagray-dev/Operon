@@ -22,13 +22,9 @@ export interface TopbarDisplayModel {
   activeSession: SessionSummary | null;
   hasActiveSession: boolean;
   sessionTitle: string;
-  mobileModeLabel: "Research" | "Work";
-  isResearchMode: boolean;
 
   // Visibility of main topbar regions & buttons
   showLeftTitle: boolean;
-  showMobileModeTitle: boolean;
-  showMobileSessionTitle: boolean;
   showMoreButton: boolean;
   showSettingsButton: boolean;
   showNewChatButton: boolean;

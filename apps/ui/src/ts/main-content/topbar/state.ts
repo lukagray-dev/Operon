@@ -18,7 +18,7 @@ const VIEWPORT_MARGIN_PX = 8;
  * Surface rules:
  * - `desktop`: Left shows session title (nothing when idle); Right shows `•••`, Share,
  *   Summary, and Right Sidebar when open, or only Right Sidebar when no session is open.
- * - `mobile`: Center capsule shows `Operon <Mode>` when idle or the session title when open;
+ * - `mobile`: The left side shows the sidebar toggle.
  *   Right capsule shows `Settings` + `New Chat` when idle, or `•••` + `New Chat` when open.
  * - `vscode`: Left shows sidebar toggle + session title when open; Right shows `•••`
  *   (when open) and Right Sidebar (New Conversation & Settings live in VS Code's view
@@ -49,14 +49,10 @@ export function buildTopbarDisplayModel(
     activeSession,
     hasActiveSession,
     sessionTitle: activeSession ? activeSession.title : "",
-    mobileModeLabel: isResearchMode ? "Research" : "Work",
-    isResearchMode,
 
     showLeftTitle: !isMobile && hasActiveSession,
-    showMobileModeTitle: isMobile && !hasActiveSession,
-    showMobileSessionTitle: isMobile && hasActiveSession,
     showMoreButton: hasActiveSession,
-    // On Mobile, when no session is open, Capsule 3 hosts Settings alongside New Chat.
+    // On Mobile, when no session is open, the right capsule hosts Settings alongside New Chat.
     // On Chrome, Settings and New Chat live in the topbar; VS Code hosts them in its own view titlebar.
     showSettingsButton: isMobile ? !hasActiveSession : !isDesktop && !isVsCode,
     showNewChatButton: !isDesktop && !isVsCode,
