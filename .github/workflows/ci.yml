@@ -40,13 +40,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android and Tauri build tools
         shell: bash
         run: |
-          sdkmanager "platforms;android-36" "ndk;27.2.12479018" "build-tools;36.0.0"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          # The runner ships the command-line tools under its SDK root.
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          "$sdk_root/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk_root" "platforms;android-36" "ndk;27.2.12479018" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$sdk_root/ndk/27.2.12479018" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android
           cargo install tauri-cli --version 2.11.2 --locked
       - name: Build Android smoke APK
