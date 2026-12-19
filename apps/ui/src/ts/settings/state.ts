@@ -12,12 +12,14 @@ import type { MobileSettingsView, SettingsAvailability, SettingsStateSnapshot } 
 type SettingsListener = (snapshot: SettingsStateSnapshot) => void;
 
 /**
- * Determines whether a Settings category is restricted to Desktop (`host === "desktop"`).
- * Per user preference, all categories remain visible across every surface, while
- * Desktop-only sections display a `"Desktop only"` badge on Mobile, VS Code, and Chrome.
+ * All categories stay visible. Connectors are managed on Desktop, VS Code,
+ * and Chrome, while Schedule is managed only in the Desktop app.
  */
 export function getCategoryAvailability(tab: SettingsTabId, host: HostKind): SettingsAvailability {
-  if ((tab === "connectors" || tab === "schedule") && host !== "desktop") {
+  if (tab === "connectors" && host === "mobile") {
+    return { desktopOnly: true, badgeLabel: "Runs on Work host" };
+  }
+  if (tab === "schedule" && host !== "desktop") {
     return { desktopOnly: true, badgeLabel: "Desktop only" };
   }
   return { desktopOnly: false, badgeLabel: null };

@@ -26,7 +26,7 @@ import {
   createToggleSwitch,
 } from "../../dom.js";
 import { pickDirectoryWithFallback } from "../../ipc.js";
-import { settingsState } from "../../state.js";
+import { getCategoryAvailability, settingsState } from "../../state.js";
 import { catalogConnector, catalogPresentation, isImportableRemote, renderCatalogSetup, renderMcpCatalog } from "./browse.js";
 import { importConnectorArchive, installCatalogPackage } from "./install.js";
 import { persistMcpConfigIpc, signInMcpIpc, testMcpConnectionIpc, type InstalledMcpConnector, type McpCatalogServer } from "./ipc.js";
@@ -214,14 +214,14 @@ function renderConnectorDetailView(opts: {
 
   const { card, appendDivider } = createSettingsCard(
     "Setup",
-    host !== "desktop" ? "Desktop only" : null,
+    getCategoryAvailability("connectors", host).badgeLabel,
   );
 
   // Enable Toggle
   card.appendChild(
     createSettingsRow({
       title: "Enable Connector",
-      description: "Connect this MCP server on Desktop Work sessions",
+      description: "Make this MCP server available in Work sessions on the connected host",
       control: createToggleSwitch({
         checked: server.enabled,
         ariaLabel: `Enable ${serverId}`,
@@ -644,12 +644,12 @@ export function renderConnectorsPanel(
 
   const mcp: McpConfig = structuredClone(bundle.mcp);
 
-  if (host !== "desktop") {
+  if (host === "mobile") {
     const { card: noticeCard } = createSettingsCard();
     const note = document.createElement("div");
     note.className = "settings-info-banner";
     note.textContent =
-      "MCP connectors execute locally inside the Operon Desktop daemon. You can inspect or edit synced configuration here; connectors run on Desktop.";
+      "MCP connectors run on the computer hosting the Work session. This page shows your synced connector settings.";
     noticeCard.appendChild(note);
     container.appendChild(noticeCard);
   }

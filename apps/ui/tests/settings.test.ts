@@ -102,10 +102,17 @@ test("Settings categories and Desktop-only capability badges", () => {
   const connectorsCat = SETTINGS_CATEGORIES.find((cat) => cat.id === "connectors");
   assert.equal(connectorsCat?.label, "Connectors");
 
-  assert.equal(getCategoryAvailability("connectors", "desktop").desktopOnly, false);
-  assert.equal(getCategoryAvailability("connectors", "mobile").badgeLabel, "Desktop only");
-  assert.equal(getCategoryAvailability("connectors", "vscode").badgeLabel, "Desktop only");
-  assert.equal(getCategoryAvailability("connectors", "chrome").badgeLabel, "Desktop only");
+  // Connector badges describe the Work host, independently of Schedule's desktop restriction.
+  for (const host of ["desktop", "vscode", "chrome"] as const) {
+    assert.deepEqual(getCategoryAvailability("connectors", host), {
+      desktopOnly: false,
+      badgeLabel: null,
+    });
+  }
+  assert.deepEqual(getCategoryAvailability("connectors", "mobile"), {
+    desktopOnly: true,
+    badgeLabel: "Runs on Work host",
+  });
 
   settingsState.resetForTests();
   settingsState.setActiveTab("appearance");
