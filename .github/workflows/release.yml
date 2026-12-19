@@ -10,6 +10,10 @@ on:
       release_title:
         type: string
     secrets:
+      OPERON_GOOGLE_CLIENT_ID:
+        required: false
+      OPERON_GOOGLE_CLIENT_SECRET:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: false
       ANDROID_KEYSTORE_PASSWORD:
@@ -97,6 +101,9 @@ jobs:
       - run: npm ci --prefix apps/vscode
       - name: Build the Windows installer and extension packages
         shell: pwsh
+        env:
+          OPERON_GOOGLE_CLIENT_ID: ${{ secrets.OPERON_GOOGLE_CLIENT_ID }}
+          OPERON_GOOGLE_CLIENT_SECRET: ${{ secrets.OPERON_GOOGLE_CLIENT_SECRET }}
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
           (Get-Content Cargo.toml -Raw) -replace '(?m)^version = "[^"]+"', ('version = "' + $version + '"') | Set-Content Cargo.toml
@@ -174,6 +181,8 @@ jobs:
       - name: Package Android APK
         shell: bash
         env:
+          OPERON_GOOGLE_CLIENT_ID: ${{ secrets.OPERON_GOOGLE_CLIENT_ID }}
+          OPERON_GOOGLE_CLIENT_SECRET: ${{ secrets.OPERON_GOOGLE_CLIENT_SECRET }}
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
