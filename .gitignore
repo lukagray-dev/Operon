@@ -87,7 +87,6 @@ client_secret*.json
 *.key
 *.p12
 .operon/
-crates/operon-rs/src/providers/data/models.json
 
 # ------------------------------------------------------------------------------
 # Testing, Coverage & Artifacts
