@@ -26,7 +26,7 @@
     <tr>
       <td align="center" valign="middle">
         <a href="assets/screenshots/Operon%20Mobile.mp4" target="_blank" rel="noopener noreferrer">
-          <img src="assets/screenshots/Operon%20Mobile.png" height="480" alt="Operon Mobile App" />
+          <img src="assets/screenshots/Operon%20Mobile.jpg" height="480" alt="Operon Mobile App" />
         </a>
       </td>
       <td align="center" valign="middle">
