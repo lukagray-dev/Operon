@@ -33,6 +33,6 @@
   ],
   "host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; media-src data:; img-src 'self' data: https://*.googleusercontent.com; style-src 'self'; script-src 'self';"
+    "extension_pages": "default-src 'self'; media-src data:; img-src 'self' data: https://*.googleusercontent.com; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; script-src 'self';"
   }
 }

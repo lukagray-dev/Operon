@@ -16,8 +16,9 @@ const MAX_SCREENSHOT_BASE64_CHARS = 650_000;
 /** @type {chrome.runtime.Port | null} */
 let nativePort = null;
 
-/** @type {Map<string, (resp: { ok: boolean; payload?: string; error?: string }) => void>} */
+/** @type {Map<string, { pageId: number | string, respond: Function }>} */
 const pendingRequests = new Map();
+let nextNativeRequestId = 1;
 
 class BrowserRpcError extends Error {
   /**
@@ -45,7 +46,7 @@ function toIdKey(id) {
 }
 
 function rejectAllPending(reason) {
-  for (const [key, respond] of pendingRequests.entries()) {
+  for (const [key, { respond }] of pendingRequests.entries()) {
     pendingRequests.delete(key);
     respond({ ok: false, error: reason });
   }
@@ -818,24 +819,28 @@ function ensureNativePort() {
   const port = chrome.runtime.connectNative(NATIVE_HOST_NAME);
 
   port.onMessage.addListener((msg) => {
-    if (!msg || typeof msg !== "object") {
+    if (nativePort !== port || !msg || typeof msg !== "object") {
       return;
     }
 
     const key = toIdKey(msg.id);
-    if (key && pendingRequests.has(key)) {
-      const respond = pendingRequests.get(key);
-      pendingRequests.delete(key);
-      respond({
-        ok: true,
-        payload: JSON.stringify(msg),
-      });
-      return;
-    }
-
     // Incoming reverse-RPC request from `operon-bridge` (e.g. `browser.call` with `rev_<ULID>`).
     if (key && typeof msg.method === "string") {
       void handleReverseRpcRequest(port, msg);
+      return;
+    }
+
+    if (key && pendingRequests.has(key)) {
+      const { pageId, respond } = pendingRequests.get(key);
+      pendingRequests.delete(key);
+      if (
+        msg.jsonrpc !== "2.0" ||
+        Object.hasOwn(msg, "result") === Object.hasOwn(msg, "error")
+      ) {
+        respond({ ok: false, error: "Invalid JSON-RPC response from the native host" });
+        return;
+      }
+      respond({ ok: true, payload: JSON.stringify({ ...msg, id: pageId }) });
       return;
     }
 
@@ -853,6 +858,7 @@ function ensureNativePort() {
   });
 
   port.onDisconnect.addListener(() => {
+    if (nativePort !== port) return;
     const errMsg = chrome.runtime.lastError
       ? `${chrome.runtime.lastError.message} (Run scripts/register-chrome-host.mjs with your extension ID)`
       : "Native messaging host disconnected";
@@ -1002,12 +1008,15 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return false;
   }
 
-  const key = toIdKey(parsedRequest?.id);
+  const pageId = parsedRequest?.id;
+  // Each extension page starts its RPC counter at 1, so IDs need a worker-wide namespace.
+  const nativeId = toIdKey(pageId) ? `chrome_${nextNativeRequestId++}` : null;
+  const key = toIdKey(nativeId);
   try {
     const port = ensureNativePort();
     if (key) {
-      pendingRequests.set(key, sendResponse);
-      port.postMessage(parsedRequest);
+      pendingRequests.set(key, { pageId, respond: sendResponse });
+      port.postMessage({ ...parsedRequest, id: nativeId });
       return true;
     }
     port.postMessage(parsedRequest);
