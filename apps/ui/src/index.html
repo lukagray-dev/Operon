@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Operon</title>
+    <link rel="stylesheet" href="./css/shared/scrollbars.css" />
     <link rel="stylesheet" href="./assets/vendor/highlight/github-dark.min.css" />
     <link rel="stylesheet" href="./assets/vendor/katex/katex.min.css" />
     <link rel="stylesheet" href="./assets/vendor/markdown/github-markdown-dark.css" />
@@ -154,7 +155,7 @@
                   </span>
                 </button>
                 <button
-                  id="menu-item-view-git-diff"
+                  id="menu-item-view-review"
                   class="dropdown-item"
                   type="button"
                   role="menuitemcheckbox"
@@ -162,9 +163,8 @@
                 >
                   <span class="dropdown-item-main">
                     <span class="dropdown-item-check" aria-hidden="true"></span>
-                    <span>Git Diff</span>
+                    <span>Review</span>
                   </span>
-                  <span class="dropdown-item-shortcut">Ctrl+G</span>
                 </button>
                 <button
                   id="menu-item-view-terminal"
@@ -177,7 +177,18 @@
                     <span class="dropdown-item-check" aria-hidden="true"></span>
                     <span>Terminal</span>
                   </span>
-                  <span class="dropdown-item-shortcut">Ctrl+`</span>
+                </button>
+                <button id="menu-item-view-files" class="dropdown-item" type="button" role="menuitemcheckbox" aria-checked="false">
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Open File</span>
+                  </span>
+                </button>
+                <button id="menu-item-view-browser" class="dropdown-item" type="button" role="menuitemcheckbox" aria-checked="false">
+                  <span class="dropdown-item-main">
+                    <span class="dropdown-item-check" aria-hidden="true"></span>
+                    <span>Browser</span>
+                  </span>
                 </button>
               </div>
             </div>
@@ -420,7 +431,7 @@
             </div>
           </div>
 
-          <!-- Top Actions (Expandable Search + Schedule / Library / Connectors) -->
+          <!-- Top Actions (Expandable Search + Schedule / Connectors) -->
           <div class="sidebar-top">
             <div id="sidebar-search-container" class="sidebar-search-container" hidden>
               <span class="ui-icon icon-sidebar-search" aria-hidden="true"></span>
@@ -451,17 +462,6 @@
               <span class="sidebar-top-action-left">
                 <span class="ui-icon icon-sidebar-automation" aria-hidden="true"></span>
                 <span class="sidebar-top-action-label">Schedule</span>
-              </span>
-            </button>
-
-            <button
-              id="btn-sidebar-library"
-              class="sidebar-top-action-btn btn-sidebar-library"
-              type="button"
-            >
-              <span class="sidebar-top-action-left">
-                <span class="ui-icon icon-sidebar-library" aria-hidden="true"></span>
-                <span class="sidebar-top-action-label">Library</span>
               </span>
             </button>
 

@@ -391,16 +391,18 @@ export class MessagesStateManager {
 
   /** Clears all messages (used when returning to Empty State). */
   public clear(): void {
+    this.resetTranscript();
+    for (const listener of this.resetListeners) listener();
+    this.notifyChange();
+  }
+
+  private resetTranscript(): void {
     this.stopTimer();
     this.sessionId = null;
     this.isReadOnly = false;
     this.sources = [];
     this.items = [];
     this.streamingTurnId = null;
-    for (const listener of this.resetListeners) {
-      listener();
-    }
-    this.notifyChange();
   }
 
   /** Appends an optimistic user turn and opens a live streaming assistant turn. */
@@ -409,6 +411,8 @@ export class MessagesStateManager {
     text: string,
     attachments: UserAttachmentBadge[] = [],
   ): string {
+    // Never append the first prompt of a new session to a previous transcript.
+    if (this.sessionId !== sessionId) this.resetTranscript();
     this.stopTimer();
     this.sessionId = sessionId;
     const nowIso = new Date().toISOString();

@@ -26,6 +26,7 @@ import { renderAboutPanel } from "./main-content/about/about.js";
 import {
   cleanupAppearanceOrbs,
   renderAppearancePanel,
+  waitForAppearanceSaves,
 } from "./main-content/appearance/appearance.js";
 import {
   isConnectorsSubViewOpen,
@@ -283,6 +284,7 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
   const refreshBundle = async (forceRerender = false) => {
     settingsState.setLoading(true);
     try {
+      await waitForAppearanceSaves();
       const bundle = await getSettingsBundleIpc();
       settingsState.setBundle(bundle);
       applyBootBundleToAppState(bundle);

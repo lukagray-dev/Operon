@@ -33,7 +33,7 @@
   overflow: hidden;
 }
 
-/* Override xterm default padding/scrollbar contrast to stay Strict OLED */
+/* Keep the terminal canvas OLED and inherit the shared scrollbar styling. */
 .terminal-xterm-mount .xterm {
   height: 100%;
   background-color: var(--bg-canvas);
@@ -44,8 +44,6 @@
 
 .terminal-xterm-mount .xterm-viewport {
   background-color: var(--bg-canvas) !important;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 /* Headless / Fallback DOM Terminal Surface */

@@ -589,11 +589,10 @@ async function submitPrompt(): Promise<void> {
       localState.isVoiceListening = false;
       renderAttachments();
 
-      // Seed the optimistic turn and streaming flag BEFORE `selectSession` fires `appState`
-      // subscribers so `messages.ts` does not race an empty `session.get` over the live turn.
+      // Activate the new transcript before publishing its first optimistic turn.
+      appState.selectSession(created.id, created.workspace_dir);
       notifyUserPromptSubmitted(sessionId, text, attachments);
       appState.setActiveStreamingSessionId(sessionId);
-      appState.selectSession(created.id, created.workspace_dir);
     } else {
       voiceController.stop();
       localState.draftText = "";

@@ -4,15 +4,13 @@
  * Manages:
  * 1. Google Account & Cloud Drive Sync (`auth.*`, `sync.now`, `config.sync`).
  * 2. Default Workspace (`config.workspace.default_dir`).
- * 3. Browser & Form Autofill (`profile.autofill` + custom fields for `browser_fill`).
- * 4. System & Window Behavior (Desktop-only badge on Mobile/VS Code/Chrome).
- * 5. Session & Chat Defaults (`global_auto_approve_default`, `auto_scroll_stream`, etc.).
+ * 3. System & Window Behavior (Desktop-only badge on Mobile/VS Code/Chrome).
+ * 4. Session & Chat Defaults (`global_auto_approve_default`, `auto_scroll_stream`, etc.).
  */
 
 import { formatRpcErrorMessage } from "../../../shared/authError.js";
 import { resolveSafeAvatarUrl } from "../../../shared/avatar.js";
 import { resolveAssetUrl } from "../../../shared/host.js";
-import { showPromptDialog } from "../../../shared/dialog.js";
 import { appState } from "../../../shared/state.js";
 import type { HostKind, SettingsBundle } from "../../../shared/types.js";
 import {
@@ -27,7 +25,6 @@ import { pickDirectoryWithFallback } from "../../ipc.js";
 import { settingsState } from "../../state.js";
 import {
   persistGeneralAppConfigIpc,
-  persistGeneralProfileIpc,
   signInGoogleIpc,
   signOutGoogleIpc,
   syncNowIpc,
@@ -53,7 +50,7 @@ export function renderGeneralPanel(
   container.replaceChildren();
 
   const app = structuredClone(bundle.app);
-  const profile = structuredClone(bundle.profile_redacted);
+  const profile = bundle.profile_redacted;
   const nonDesktopBadge = host !== "desktop" ? "Desktop only" : null;
   const mobileOnlyBadge = host === "mobile" ? "Desktop only" : null;
 
@@ -77,18 +74,6 @@ export function renderGeneralPanel(
     } catch (err) {
       console.warn("[GeneralSettings] Failed to save config.json:", err);
       return false;
-    }
-  };
-
-  const persistProfile = async () => {
-    try {
-      const res = await persistGeneralProfileIpc(profile);
-      const current = settingsState.getBundle();
-      if (current) {
-        settingsState.setBundle({ ...current, profile_redacted: res.profile_redacted });
-      }
-    } catch (err) {
-      console.warn("[GeneralSettings] Failed to save profile.json:", err);
     }
   };
 
@@ -412,201 +397,7 @@ export function renderGeneralPanel(
   );
   container.appendChild(wsCard);
 
-  // ── Section 3: Browser & Form Autofill (`profile.autofill`) ────────────────
-  const { card: autofillCard, appendDivider: appendAutoDiv } =
-    createSettingsCard("Browser & Form Autofill");
-
-  const autofillFields: Array<{
-    title: string;
-    desc: string;
-    value: string;
-    placeholder: string;
-    assign: (val: string) => void;
-  }> = [
-    {
-      title: "Full Name",
-      desc: "Used by browser_fill for contact and application forms",
-      value: profile.autofill.full_name,
-      placeholder: "Alex Mercer",
-      assign: (v) => {
-        profile.autofill.full_name = v;
-      },
-    },
-    {
-      title: "Email Address",
-      desc: "Primary contact email for form autofill",
-      value: profile.autofill.email,
-      placeholder: "alex@example.com",
-      assign: (v) => {
-        profile.autofill.email = v;
-      },
-    },
-    {
-      title: "Phone Number",
-      desc: "Contact phone number including country code",
-      value: profile.autofill.phone,
-      placeholder: "+1 415 555 0142",
-      assign: (v) => {
-        profile.autofill.phone = v;
-      },
-    },
-    {
-      title: "Location",
-      desc: "City, state/region, or country for autofill",
-      value: profile.autofill.location,
-      placeholder: "San Francisco, CA",
-      assign: (v) => {
-        profile.autofill.location = v;
-      },
-    },
-    {
-      title: "GitHub URL",
-      desc: "Profile link inserted into developer forms",
-      value: profile.autofill.links.github,
-      placeholder: "https://github.com/username",
-      assign: (v) => {
-        profile.autofill.links.github = v;
-      },
-    },
-    {
-      title: "LinkedIn URL",
-      desc: "LinkedIn profile link",
-      value: profile.autofill.links.linkedin,
-      placeholder: "https://linkedin.com/in/username",
-      assign: (v) => {
-        profile.autofill.links.linkedin = v;
-      },
-    },
-    {
-      title: "Portfolio / Website",
-      desc: "Personal website or portfolio URL",
-      value: profile.autofill.links.portfolio,
-      placeholder: "https://example.dev",
-      assign: (v) => {
-        profile.autofill.links.portfolio = v;
-      },
-    },
-  ];
-
-  autofillFields.forEach((field, idx) => {
-    if (idx > 0) {
-      appendAutoDiv();
-    }
-    const tf = createTextField({
-      value: field.value,
-      placeholder: field.placeholder,
-      ariaLabel: field.title,
-      onBlur: (val) => {
-        field.assign(val.trim());
-        void persistProfile();
-      },
-    });
-    autofillCard.appendChild(
-      createSettingsRow({
-        title: field.title,
-        description: field.desc,
-        control: tf.wrapper,
-      }),
-    );
-  });
-
-  // Custom Autofill Fields
-  appendAutoDiv();
-  const customFieldsWrap = document.createElement("div");
-  customFieldsWrap.className = "settings-custom-fields-wrap";
-
-  const customList = document.createElement("div");
-  customList.className = "settings-custom-fields-list";
-
-  const renderCustomFields = () => {
-    customList.replaceChildren();
-    const entries = Object.entries(profile.autofill.custom_fields);
-    if (entries.length === 0) {
-      const hint = document.createElement("div");
-      hint.className = "settings-empty-inline";
-      hint.textContent = "No custom autofill fields added.";
-      customList.appendChild(hint);
-      return;
-    }
-
-    for (const [k, v] of entries) {
-      const chip = document.createElement("div");
-      chip.className = "settings-kv-row";
-
-      const keyLabel = document.createElement("span");
-      keyLabel.className = "settings-kv-key";
-      keyLabel.textContent = k;
-
-      const valInput = document.createElement("input");
-      valInput.type = "text";
-      valInput.className = "settings-input settings-kv-input";
-      valInput.value = v;
-      valInput.setAttribute("aria-label", `Value for ${k}`);
-      valInput.addEventListener("blur", () => {
-        profile.autofill.custom_fields[k] = valInput.value.trim();
-        void persistProfile();
-      });
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "settings-icon-danger-btn";
-      delBtn.title = `Remove ${k}`;
-      delBtn.setAttribute("aria-label", `Remove ${k}`);
-      const delIcon = document.createElement("span");
-      delIcon.className = "ui-icon icon-settings-delete";
-      delIcon.setAttribute("aria-hidden", "true");
-      delBtn.appendChild(delIcon);
-      delBtn.addEventListener("click", () => {
-        delete profile.autofill.custom_fields[k];
-        renderCustomFields();
-        void persistProfile();
-      });
-
-      chip.appendChild(keyLabel);
-      chip.appendChild(valInput);
-      chip.appendChild(delBtn);
-      customList.appendChild(chip);
-    }
-  };
-  renderCustomFields();
-
-  const addCustomBtn = document.createElement("button");
-  addCustomBtn.type = "button";
-  addCustomBtn.className = "settings-btn-secondary";
-  addCustomBtn.textContent = "+ Add Custom Field";
-  addCustomBtn.addEventListener("click", () => {
-    void showPromptDialog({
-      title: "Add Autofill Field",
-      message: "Enter a field key name (e.g., twitter, resume_url, timezone):",
-      placeholder: "field_key",
-      confirmText: "Add",
-      icon: "info",
-    }).then((key) => {
-      const cleanKey = key?.trim();
-      if (!cleanKey) {
-        return;
-      }
-      if (!(cleanKey in profile.autofill.custom_fields)) {
-        profile.autofill.custom_fields[cleanKey] = "";
-        renderCustomFields();
-        void persistProfile();
-      }
-    });
-  });
-
-  customFieldsWrap.appendChild(customList);
-  customFieldsWrap.appendChild(addCustomBtn);
-  autofillCard.appendChild(
-    createSettingsRow({
-      title: "Custom Fields",
-      description: "Additional key-value hints available to browser_fill",
-      control: customFieldsWrap,
-      alignStart: true,
-    }),
-  );
-  container.appendChild(autofillCard);
-
-  // ── Section 4: System & Window Behavior (Desktop-only badge on other hosts) ─
+  // ── Section 3: System & Window Behavior (Desktop-only badge on other hosts) ─
   const { card: sysCard, appendDivider: appendSysDiv } = createSettingsCard(
     "System & Window Behavior",
     nonDesktopBadge,
@@ -698,7 +489,7 @@ export function renderGeneralPanel(
   );
   container.appendChild(sysCard);
 
-  // ── Section 5: Session & Chat Defaults ─────────────────────────────────────
+  // ── Section 4: Session & Chat Defaults ─────────────────────────────────────
   const { card: chatCard, appendDivider: appendChatDiv } =
     createSettingsCard("Session & Chat Defaults");
 

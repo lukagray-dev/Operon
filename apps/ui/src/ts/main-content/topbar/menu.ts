@@ -55,9 +55,8 @@ let activeMenuContext: { session: SessionSummary; model: TopbarDisplayModel } | 
 
 /** Writes text safely to the system clipboard when available in the current host WebView. */
 export async function writeClipboardText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-  }
+  if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
+  await navigator.clipboard.writeText(text);
 }
 
 /** Returns whether the Topbar `•••` dropdown menu is currently open. */

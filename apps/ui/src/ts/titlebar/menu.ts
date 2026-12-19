@@ -7,6 +7,8 @@
  */
 
 import { refreshSidebarContent } from "../left-sidebar/sidebar.js";
+import { openBrowser } from "../right-sidebar/main-content/browser/browser.js";
+import { mapTargetToTabKind, rightSidebarState } from "../right-sidebar/state.js";
 import { pickDirectoryWithFallback } from "../shared/directoryPicker.js";
 import { appState, type AppStateSnapshot, type TitlebarMenuId } from "../shared/state.js";
 import {
@@ -76,8 +78,9 @@ function syncMenuDomWithState(
   // View menu checkmarks (reflect current open state of each panel).
   setMenuItemChecked("menu-item-view-left-sidebar", snapshot.sidebarOpen);
   setMenuItemChecked("menu-item-view-right-sidebar", snapshot.rightSidebarOpen);
-  setMenuItemChecked("menu-item-view-git-diff", snapshot.gitDiffOpen);
-  setMenuItemChecked("menu-item-view-terminal", snapshot.terminalOpen);
+  for (const tab of ["review", "terminal", "files", "browser"] as const) {
+    setMenuItemChecked("menu-item-view-" + tab, snapshot.rightSidebarOpen && rightSidebarState.getActiveTab()?.kind === mapTargetToTabKind(tab));
+  }
 
   // Mode menu radio checkmarks (Work vs Research).
   setMenuItemChecked("menu-item-mode-work", snapshot.activeMode === "work");
@@ -112,6 +115,10 @@ export function setupMenus(): void {
   syncMenuDomWithState(appState.getSnapshot(), menuTriggers, dropdownMenus);
   appState.subscribe((snapshot) => {
     syncMenuDomWithState(snapshot, menuTriggers, dropdownMenus);
+  });
+
+  rightSidebarState.subscribe(() => {
+    syncMenuDomWithState(appState.getSnapshot(), menuTriggers, dropdownMenus);
   });
 
   window.addEventListener("click", () => {
@@ -179,13 +186,18 @@ function setupViewMenuActions(): void {
     appState.toggleRightSidebar();
   });
 
-  bindMenuAction("menu-item-view-git-diff", () => {
-    appState.toggleGitDiff();
-  });
-
-  bindMenuAction("menu-item-view-terminal", () => {
-    appState.toggleTerminal();
-  });
+  // Use the same panel routing as the Summary actions.
+  for (const tab of ["review", "terminal", "files", "browser"] as const) {
+    bindMenuAction("menu-item-view-" + tab, () => {
+      const kind = mapTargetToTabKind(tab);
+      if (tab === "browser" && !rightSidebarState.getTabs().some((entry) => entry.kind === kind)) {
+        openBrowser();
+      } else {
+        rightSidebarState.openTab({ kind });
+        appState.openSummaryTarget(tab);
+      }
+    });
+  }
 }
 
 function setupModeMenuActions(): void {

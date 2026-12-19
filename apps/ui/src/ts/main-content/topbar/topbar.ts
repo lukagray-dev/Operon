@@ -143,29 +143,29 @@ async function handleShareSessionJson(sessionId: string): Promise<void> {
   const jsonContent = JSON.stringify(bundle, null, 2);
 
   const choice = await showActionDialog({
-    title: "Share Conversation JSON",
-    message: `Choose how to share "${bundle.title || "Conversation"}" (${filename}):`,
-    icon: "info",
+    title: "Share conversation",
+    message: filename,
+    icon: "share",
     options: [
-      {
+      ...(navigator.userAgent.includes("Windows") ? [{
         value: "native_share",
-        label: "Desktop Share Options...",
-        description: "Open the OS Share dialog (Nearby Share, Mail, installed apps)",
-      },
+        label: "Share with Windows",
+        iconClass: "icon-dialog-share",
+      }] : []),
       {
         value: "save_json",
-        label: "Save JSON File...",
-        description: "Save the conversation JSON file to your computer",
+        label: "Save JSON file",
+        iconClass: "icon-dialog-download",
       },
       {
         value: "copy_json",
         label: "Copy JSON",
-        description: "Copy the full conversation JSON to clipboard",
+        iconClass: "icon-dialog-copy",
       },
       {
         value: "copy_link",
-        label: "Copy Deep Link",
-        description: "Copy the operon://session link to clipboard",
+        label: "Copy conversation link",
+        iconClass: "icon-dialog-link",
       },
     ],
   });
@@ -178,13 +178,14 @@ async function handleShareSessionJson(sessionId: string): Promise<void> {
     case "native_share": {
       try {
         const res = await shareSessionFileIpc(filename, bundle.title || filename, jsonContent);
-        if (!res.supported) {
-          downloadJsonInBrowser(filename, jsonContent);
-        }
-      } catch {
-        downloadJsonInBrowser(filename, jsonContent);
+        if (!res.supported) throw new Error("Windows sharing is unavailable on this device.");
+      } catch (err) {
+        await showActionDialog({
+          title: "Could not open Windows Share",
+          message: err instanceof Error ? err.message : String(err),
+          options: [],
+        });
       }
-      showShareCopiedFeedback();
       break;
     }
     case "save_json": {
@@ -202,12 +203,13 @@ async function handleShareSessionJson(sessionId: string): Promise<void> {
       break;
     }
     case "copy_json":
-      await writeClipboardText(jsonContent);
-      showShareCopiedFeedback();
-      break;
     case "copy_link":
-      await writeClipboardText(buildSessionDeeplink(sessionId));
-      showShareCopiedFeedback();
+      try {
+        await writeClipboardText(choice === "copy_json" ? jsonContent : buildSessionDeeplink(sessionId));
+        showShareCopiedFeedback();
+      } catch {
+        await showActionDialog({ title: "Could not copy to clipboard", options: [] });
+      }
       break;
   }
 }

@@ -183,6 +183,11 @@ impl Browsers {
             let initial = url.clone();
             let builder = WebviewBuilder::new(&tab.label, WebviewUrl::External(initial))
                 .focused(false)
+                .initialization_script_for_all_frames(format!(
+                    "({})({});",
+                    include_str!("scrollbars.js"),
+                    json!(include_str!("../../../../ui/src/css/shared/scrollbars.css")),
+                ))
                 .devtools(false)
                 .disable_drag_drop_handler()
                 .on_navigation(|next| next.as_str() == "about:blank" || uri(next.as_str()).is_ok())

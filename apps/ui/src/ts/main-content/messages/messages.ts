@@ -364,7 +364,8 @@ function syncIncrementalMessages(): void {
 
   listEl.hidden = false;
   const existingRows = listEl.querySelectorAll<HTMLElement>("[data-message-id]");
-  if (existingRows.length === 0 || existingRows.length > items.length) {
+  // Incremental appending is safe only when the existing rows match the transcript prefix.
+  if (existingRows.length === 0 || Array.from(existingRows).some((row, i) => row.dataset.messageId !== items[i]?.id)) {
     renderAllMessages();
     return;
   }
@@ -600,6 +601,9 @@ export function notifyUserPromptSubmitted(
   attachments: Array<{ filename: string; mime_type: string; size_bytes: number }> = [],
 ): void {
   lastPromptDispatchTime = Date.now();
+  // A history request started during session selection may resolve with an empty bundle.
+  sessionLoadGeneration += 1;
+  messagesState.setIsLoading(false);
   currentLoadedSessionId = sessionId;
   messagesState.startOptimisticTurn(
     sessionId,

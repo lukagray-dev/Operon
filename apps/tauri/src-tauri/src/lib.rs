@@ -9,6 +9,8 @@
 
 #[cfg(not(mobile))]
 mod browser;
+#[cfg(target_os = "windows")]
+mod share_windows;
 #[cfg(not(mobile))]
 mod daemon;
 #[cfg(not(mobile))]
@@ -289,7 +291,8 @@ pub(crate) fn create_desktop_window_with_label(
         .inner_size(980.0, 720.0)
         .min_inner_size(420.0, 520.0)
         .decorations(false)
-        .shadow(false)
+        // Keep Tauri's native undecorated resize frame on additional windows too.
+        .shadow(true)
         .build()
         .map_err(|err| err.to_string())?;
     apply_window_dwm_styling(&win);
@@ -713,106 +716,6 @@ $dialog.Dispose()
     }
 }
 
-/// Writes `content` to a temporary `.json` file and invokes the Windows Share Sheet
-/// (`IDataTransferManagerInterop::ShowShareUIForWindow`) on Windows Desktop.
-#[cfg(not(mobile))]
-fn share_native_json_file(
-    hwnd_value: isize,
-    filename: &str,
-    title: &str,
-    content: &str,
-) -> Result<bool, String> {
-    let safe_name = sanitize_export_filename(filename);
-    let temp_dir = std::env::temp_dir().join("operon-share");
-    std::fs::create_dir_all(&temp_dir)
-        .map_err(|err| format!("failed to create share temp dir: {err}"))?;
-    let temp_path = temp_dir.join(&safe_name);
-    std::fs::write(&temp_path, content.as_bytes())
-        .map_err(|err| format!("failed to write temp share file: {err}"))?;
-
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-        let script = r#"
-$ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.WindowsRuntime;
-
-public static class OperonWinShare {
-    [ComImport]
-    [Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IDataTransferManagerInterop {
-        IntPtr GetForWindow([In] IntPtr appWindow, [In] ref Guid riid);
-        void ShowShareUIForWindow(IntPtr appWindow);
-    }
-
-    [ComImport]
-    [Guid("00000035-0000-0000-C000-000000000046")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IActivationFactory { }
-
-    [DllImport("api-ms-win-core-winrt-l1-1-0.dll", PreserveSig = false)]
-    static extern void RoGetActivationFactory(
-        [MarshalAs(UnmanagedType.HString)] string activatableClassId,
-        [In] ref Guid iid,
-        [Out, MarshalAs(UnmanagedType.IUnknown)] out object factory);
-
-    public static void ShowForFile(long hwndVal, string filePath, string shareTitle) {
-        IntPtr hwnd = new IntPtr(hwndVal);
-        Guid dtmInteropGuid = new Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8");
-        object factoryObj;
-        RoGetActivationFactory("Windows.ApplicationModel.DataTransfer.DataTransferManager", ref dtmInteropGuid, out factoryObj);
-        var interop = (IDataTransferManagerInterop)factoryObj;
-        Guid dtmGuid = new Guid("a5caee9b-8708-49d1-8d36-67d25a8da00c");
-        IntPtr dtmPtr = interop.GetForWindow(hwnd, ref dtmGuid);
-        var dtm = (Windows.ApplicationModel.DataTransfer.DataTransferManager)Marshal.GetObjectForIUnknown(dtmPtr);
-        dtm.DataRequested += (sender, args) => {
-            var deferral = args.Request.GetDeferral();
-            try {
-                var data = args.Request.Data;
-                data.Properties.Title = string.IsNullOrEmpty(shareTitle) ? "Operon Conversation" : shareTitle;
-                data.Properties.Description = "Operon conversation JSON export";
-                var sf = Windows.Storage.StorageFile.GetFileFromPathAsync(filePath).GetAwaiter().GetResult();
-                data.SetStorageItems(new[] { sf });
-            } finally {
-                deferral.Complete();
-            }
-        };
-        interop.ShowShareUIForWindow(hwnd);
-    }
-}
-"@ -ReferencedAssemblies System.Runtime.WindowsRuntime, Windows.Foundation, Windows.ApplicationModel.DataTransfer, Windows.Storage
-[OperonWinShare]::ShowForFile([long]$env:OPERON_SHARE_HWND, $env:OPERON_SHARE_FILE, $env:OPERON_SHARE_TITLE)
-"#;
-        let path_str = temp_path.to_string_lossy().into_owned();
-        let output = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
-            .env("OPERON_SHARE_HWND", hwnd_value.to_string())
-            .env("OPERON_SHARE_FILE", &path_str)
-            .env("OPERON_SHARE_TITLE", title)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|err| format!("failed to launch Windows Share UI: {err}"))?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("Windows Share UI failed: {}", stderr.trim()));
-        }
-        Ok(true)
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (hwnd_value, title, temp_path);
-        Ok(false)
-    }
-}
-
 /// Fetches a Google user avatar (`https://*.googleusercontent.com`) in Rust and returns a
 /// `data:image/...;base64,...` URI so Edge WebView2 never logs Tracking Prevention warnings.
 #[cfg(not(mobile))]
@@ -1001,15 +904,12 @@ async fn rpc_call(
                 .to_string();
 
             #[cfg(target_os = "windows")]
-            let hwnd_val = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+            let shared = share_windows::share(window.clone(), sanitize_export_filename(&filename), title, content).await;
             #[cfg(not(target_os = "windows"))]
-            let hwnd_val: isize = 0;
-
-            let shared = tauri::async_runtime::spawn_blocking(move || {
-                share_native_json_file(hwnd_val, &filename, &title, &content)
-            })
-            .await
-            .map_err(|err| format!("share file task failed: {err}"))?;
+            let shared: Result<bool, String> = {
+                let _ = (filename, title, content);
+                Ok(false)
+            };
 
             return Ok(match shared {
                 Ok(supported) => rpc_ok(id, json!({ "supported": supported })),

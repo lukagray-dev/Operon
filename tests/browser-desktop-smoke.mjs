@@ -131,6 +131,51 @@ async function run(scenario) {
   })()`),
       "shared UI startup",
     );
+    if (scenario === "resize-polish") {
+      // Ask Windows which non-client action it resolves at the right frame edge.
+      // This exercises native hit testing without moving the user's pointer.
+      const script = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class OperonResizeSmoke {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+}
+"@
+$window = (Get-Process -Id ${desktop.pid}).MainWindowHandle
+$rect = New-Object OperonResizeSmoke+Rect
+if ($window -eq 0 -or ![OperonResizeSmoke]::GetWindowRect($window, [ref]$rect)) { throw "Could not locate the test window" }
+$x = $rect.Right - 2
+$y = [int](($rect.Top + $rect.Bottom) / 2)
+$point = ($x -band 65535) -bor (($y -band 65535) -shl 16)
+[OperonResizeSmoke]::SendMessage($window, 0x84, [IntPtr]::Zero, [IntPtr]$point).ToInt64()
+`;
+      const hit = await new Promise((resolve, reject) => {
+        execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, timeout: 10000 }, (error, stdout) => {
+          if (error) reject(error);
+          else resolve(Number(stdout.trim()));
+        });
+      });
+      assert.equal(hit, 11, "Windows should resolve HTRIGHT for native resizing");
+      console.log("PASS: Windows recognizes the native resize edge");
+      return;
+    }
+
+    if (scenario === "share-polish") {
+      // Exercise the native share RPC with fixture data. Opening the OS picker does
+      // not send anything to an external recipient.
+      assert.equal((await rpc("shell.share_file", {
+        filename: "smoke-conversation.json",
+        title: "Operon Share Smoke Test",
+        content: JSON.stringify({ fixture: true }),
+      })).supported, true);
+      console.log("PASS: Windows opened the native JSON share sheet");
+      return;
+    }
+
     if (scenario === "session-polish") {
       // Use the seeded mock transcript for deterministic render and edit checks.
       const mockUrl = new URL(target.url);
@@ -157,6 +202,59 @@ async function run(scenario) {
       );
       await waitForWorkspace();
       assert.equal(await until(quote, "daily quote after reload"), firstQuote);
+
+      // Hold the send RPC open so the real composer must render the prompt from
+      // optimistic state. No mocked model event can make the assertion pass.
+      await ev(`(async () => {
+        const { appState } = await import('/js/shared/state.js');
+        const { getRpc } = await import('/js/shared/rpc.js');
+        if (appState.getActiveSessionId() !== null) throw Error('Expected fresh workspace');
+        const transport = getRpc();
+        const original = transport.call.bind(transport);
+        transport.call = (method, params) => {
+          if (method !== 'session.send') return original(method, params);
+          window.operonPolishSendStarted = true;
+          return new Promise(() => {});
+        };
+        const input = document.getElementById('prompt-textarea');
+        input.value = 'First prompt after restart';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('btn-input-send').click();
+      })()`);
+      await until(() => ev("window.operonPolishSendStarted"), "startup send RPC");
+      assert.equal(await ev("document.querySelector('#messages-list .user-message-row')?.textContent.includes('First prompt after restart')"), true);
+
+      for (const [id, kind] of [['terminal', 'terminal'], ['review', 'review'], ['files', 'explorer']]) {
+        await ev(`document.getElementById('menu-item-view-${id}').click()`);
+        assert.equal(await ev(`import('/js/right-sidebar/state.js').then(({rightSidebarState}) => rightSidebarState.getActiveTab()?.kind)`), kind);
+        assert.equal(await ev(`document.getElementById('menu-item-view-${id}').getAttribute('aria-checked')`), "true");
+      }
+      console.log("PASS: first prompt visible before streaming and View actions opened their panels");
+      // Reload to drop the intentionally unresolved mock send before the other checks.
+      const polishNavigation = await ev("performance.timeOrigin");
+      await app.call("Page.reload");
+      await until(() => ev(`performance.timeOrigin !== ${polishNavigation}`).catch(() => false), "polish page reloaded");
+      await waitForWorkspace();
+
+      await ev(`import('/js/shared/state.js').then(({ appState }) => appState.openSettings('appearance'))`);
+      await until(() => ev("!!document.querySelector('#toggle-app-line-numbers')"), "appearance settings");
+      await ev(`(() => {
+        const find = (name) => Array.from(document.querySelectorAll('.theme-preview-card'))
+          .find((card) => card.querySelector('.theme-card-title')?.textContent === name);
+        find('Zebra Striped').click();
+        find('Boxed Grid').click();
+        find('Inter').click();
+      })()`);
+      assert.deepEqual(
+        await ev("[document.documentElement.dataset.tableTheme, document.documentElement.dataset.uiFont]"),
+        ["boxed-grid", "inter"],
+      );
+      await until(() => ev(`import('/js/shared/rpc.js').then(async ({ getRpc }) => {
+        const { app } = await getRpc().call('settings.get', {});
+        return app.ui.table_theme === 'boxed-grid' && app.ui.ui_font === 'Inter';
+      })`), "persisted appearance preferences after rapid changes");
+      await ev(`import('/js/shared/state.js').then(({ appState }) => appState.setSettingsOpen(false))`);
+      console.log("PASS: appearance changes apply immediately and persist in order");
 
       const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
       const exists = (selector) => ev(`Boolean(${query(selector)})`);
@@ -385,6 +483,10 @@ async function run(scenario) {
             () => panel.evaluate(`!!document.querySelector('#browser-panel h1')`),
             button + " renderer",
           );
+          assert.equal(
+            await panel.evaluate("getComputedStyle(document.documentElement, '::-webkit-scrollbar').width"),
+            "6px",
+          );
           assert.deepEqual(await child.evaluate("[innerWidth,innerHeight]"), size);
           assert.equal(await child.evaluate("document.visibilityState"), "visible");
           return panel;
@@ -479,7 +581,9 @@ async function run(scenario) {
       }
       return;
     }
-    console.log("PASS: embedded fixture and native viewport dimensions");
+    assert.equal(await child.evaluate("getComputedStyle(document.documentElement, '::-webkit-scrollbar').width"), "6px");
+    assert.equal(await ev("getComputedStyle(document.documentElement, '::-webkit-scrollbar').width"), "6px");
+    console.log("PASS: embedded fixture and native viewport dimensions use shared scrollbars");
     assert.equal(
       await child.evaluate(`(async()=> {
     try {

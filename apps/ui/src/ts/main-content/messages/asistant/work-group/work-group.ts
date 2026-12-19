@@ -566,6 +566,11 @@ function mountOrbCanvas(
   beforeEl: Element | null,
   existingOrbRenderer: ThinkingOrbRenderer | null,
 ): ThinkingOrbRenderer | null {
+  const preferences = appState.getUiPreferences();
+  if (!preferences.show_live_orb) {
+    existingOrbRenderer?.destroy();
+    return null;
+  }
   const orbContainer = document.createElement("div");
   orbContainer.className = "work-group-orb-container";
 
@@ -576,17 +581,17 @@ function mountOrbCanvas(
 
   if (existingOrbRenderer) {
     existingOrbRenderer.attachCanvas(canvas);
-    existingOrbRenderer.setState("composing");
-    existingOrbRenderer.setSpeed(3.0);
+    existingOrbRenderer.setState(preferences.thinking_orb_style);
+    existingOrbRenderer.setSpeed(preferences.orb_speed_multiplier);
     existingOrbRenderer.start();
     return existingOrbRenderer;
   }
 
   try {
     const renderer = new ThinkingOrbRenderer(canvas, {
-      state: "composing",
+      state: preferences.thinking_orb_style,
       size: 20,
-      speed: 3.0,
+      speed: preferences.orb_speed_multiplier,
       dark: true,
     });
     renderer.start();
@@ -653,10 +658,14 @@ export function syncWorkGroupElement(
   header?.setAttribute("aria-expanded", String(data.is_expanded));
   const summary = existingContainer.querySelector(".work-group-summary-text") as HTMLElement | null;
 
-  if (data.is_active) {
+  const preferences = appState.getUiPreferences();
+  if (data.is_active && preferences.show_live_orb) {
     const existingOrb = existingContainer.querySelector(".work-group-orb-container");
     if (!existingOrb && header) {
       orbRenderer = mountOrbCanvas(header, summary || header.firstElementChild, orbRenderer);
+    } else if (orbRenderer) {
+      orbRenderer.setState(preferences.thinking_orb_style);
+      orbRenderer.setSpeed(preferences.orb_speed_multiplier);
     }
   } else {
     existingContainer.querySelector(".work-group-orb-container")?.remove();

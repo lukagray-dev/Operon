@@ -1021,11 +1021,6 @@ html[data-host="mobile"] .key-badge {
   mask-image: url("../../assets/icons/left-sidebar/automation.svg");
 }
 
-.icon-sidebar-library {
-  -webkit-mask-image: url("../../assets/icons/left-sidebar/library.svg");
-  mask-image: url("../../assets/icons/left-sidebar/library.svg");
-}
-
 .icon-sidebar-connectors {
   -webkit-mask-image: url("../../assets/icons/left-sidebar/connectors.svg");
   mask-image: url("../../assets/icons/left-sidebar/connectors.svg");

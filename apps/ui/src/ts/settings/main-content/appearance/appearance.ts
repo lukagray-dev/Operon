@@ -29,6 +29,16 @@ import {
   type FontOption,
 } from "./types.js";
 
+let pendingAppearanceSave = Promise.resolve();
+/** Prevents config watcher reads from replacing appearance changes still being saved. */
+export async function waitForAppearanceSaves(): Promise<void> {
+  let pending: Promise<void>;
+  do {
+    pending = pendingAppearanceSave;
+    await pending;
+  } while (pending !== pendingAppearanceSave);
+}
+
 let activeOrbRenderers: ThinkingOrbRenderer[] = [];
 
 /** Stops any running 60fps orb preview animations when leaving Appearance or closing Settings. */
@@ -108,17 +118,20 @@ export function renderAppearancePanel(
 
   const app = structuredClone(bundle.app);
 
-  const persistUi = async () => {
-    appState.setUiPreferences(app.ui);
-    try {
-      const res = await persistAppearanceConfigIpc(app);
-      const current = settingsState.getBundle();
-      if (current) {
-        settingsState.setBundle({ ...current, app: res.app });
+  const persistUi = () => {
+    const ui = { ...app.ui };
+    appState.setUiPreferences(ui);
+    const current = settingsState.getBundle();
+    if (current) settingsState.setBundle({ ...current, app: { ...current.app, ui } });
+
+    // Serialize rapid changes so disk writes cannot restore an older selection.
+    pendingAppearanceSave = pendingAppearanceSave.then(async () => {
+      try {
+        await persistAppearanceConfigIpc({ ...(settingsState.getBundle()?.app ?? app), ui });
+      } catch (err) {
+        console.warn("[AppearanceSettings] Failed to save config.json:", err);
       }
-    } catch (err) {
-      console.warn("[AppearanceSettings] Failed to save config.json:", err);
-    }
+    });
   };
 
   // Header Banner

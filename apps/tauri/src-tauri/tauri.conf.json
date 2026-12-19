@@ -19,7 +19,7 @@
         "minWidth": 420,
         "minHeight": 520,
         "decorations": false,
-        "shadow": false,
+        "shadow": true,
         "backgroundColor": "#000000",
         "resizable": true,
         "dragDropEnabled": false,

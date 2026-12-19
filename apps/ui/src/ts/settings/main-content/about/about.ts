@@ -3,7 +3,7 @@
  *
  * Displays:
  * 1. Header banner
- * 2. Runtime & Capabilities specifications (`system.info`)
+ * 2. Runtime specifications (`system.info`)
  * 3. Repository `README.md` Markdown preview (fetched from GitHub raw with
  *    bundled `readmeData.js` fallback for strict-CSP/offline surfaces)
  * 4. Bottom external links row (`GitHub`, `Documentation`, `Report Issue`)
@@ -60,8 +60,8 @@ export function renderAboutPanel(
 
   container.append(createSettingsPageHeading("About Operon"));
 
-  // Technical Specifications Card (`Runtime & Capabilities`)
-  const { card: specsCard } = createSettingsCard("Runtime & Capabilities");
+  // Technical Specifications Card (`Runtime`)
+  const { card: specsCard } = createSettingsCard("Runtime");
   const specsList = document.createElement("dl");
   specsList.className = "settings-overview-facts about-specs-list";
   specsCard.appendChild(specsList);
@@ -70,25 +70,11 @@ export function renderAboutPanel(
   const renderSpecs = (info: SystemInfoResult | null) => {
     specsList.replaceChildren();
 
-    const caps = info?.capabilities;
-    const capSummary = caps
-      ? [
-          caps.has_shell ? "Shell" : null,
-          caps.has_browser ? "Browser" : null,
-          caps.has_connectors ? "Connectors" : null,
-          caps.has_remote ? "Remote" : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : "Loading...";
-
     const rows: Array<[string, string]> = [
       ["Version", info?.version ?? "0.1.0"],
       ["Host Surface", host],
       ["Operating System", info?.os ?? "Detecting..."],
       ["Data Directory", info?.operon_home ?? "~/.operon"],
-      ["Surface Capabilities", capSummary],
-      ["UI Architecture", "Static TypeScript + Liquid Glass CSS"],
     ];
 
     for (const [k, v] of rows) {

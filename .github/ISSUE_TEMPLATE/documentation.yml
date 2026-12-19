@@ -1,0 +1,22 @@
+name: Documentation Improvement
+description: Report missing, unclear, or outdated Operon documentation.
+title: "[Docs]: "
+labels: [documentation, needs-triage]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page or section
+      placeholder: "docs/ui/SETTINGS.md"
+    validations:
+      required: true
+  - type: textarea
+    id: issue
+    attributes:
+      label: What needs to change?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested correction

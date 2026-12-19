@@ -8,6 +8,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   clampDrawerProgress,
@@ -35,6 +36,14 @@ import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { resetRpcForTests, RpcClient } from "../src/ts/shared/rpc.js";
 import { appState, canSwitchModeOnHost, resolveHostDefaults } from "../src/ts/shared/state.js";
 import type { SessionSummary, StorageChangedNotification } from "../src/ts/shared/types.js";
+
+test("the shared sidebar ships Schedule and Connectors without a Library action", async () => {
+  // Every host renders its sidebar from this shared HTML template.
+  const page = await readFile(new URL("../../src/index.html", import.meta.url), "utf8");
+  assert.match(page, /id="btn-sidebar-schedule"/);
+  assert.match(page, /id="btn-sidebar-connectors"/);
+  assert.doesNotMatch(page, /id="btn-sidebar-library"|>\s*Library\s*<\/span>/);
+});
 
 test("resolveHostDefaults and initHostDefaults configure surface-specific mode and drawer state", () => {
   assert.deepEqual(resolveHostDefaults("desktop"), {

@@ -2986,9 +2986,11 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tokio",
+ "uuid",
  "webkit2gtk",
  "webview2-com",
  "windows 0.62.2",
+ "windows-collections 0.3.2",
  "winreg 0.56.0",
 ]
 

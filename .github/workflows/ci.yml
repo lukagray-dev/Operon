@@ -1,0 +1,53 @@
+name: CI
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci --prefix apps/ui
+      - run: npm --prefix apps/ui test
+      - run: npm --prefix apps/ui run build
+      - run: npm ci --prefix apps/vscode
+      - run: npm --prefix apps/vscode run build
+      - run: cargo test --locked --workspace
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci --prefix apps/ui
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android and Tauri build tools
+        shell: bash
+        run: |
+          sdkmanager "platforms;android-36" "ndk;27.2.12479018" "build-tools;36.0.0"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          cargo install tauri-cli --version 2.11.2 --locked
+      - name: Build Android smoke APK
+        working-directory: apps/tauri
+        run: cargo tauri android build --debug --target aarch64 --apk

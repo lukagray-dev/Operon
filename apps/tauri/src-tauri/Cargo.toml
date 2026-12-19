@@ -43,8 +43,10 @@ portable-pty = "0.8.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.56"
+uuid.workspace = true
+windows-collections = "0.3.2"
 webview2-com = "0.39.1"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", features = ["ApplicationModel_DataTransfer", "Foundation_Collections", "Storage_Streams", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

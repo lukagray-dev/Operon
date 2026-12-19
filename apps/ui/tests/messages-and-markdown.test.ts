@@ -578,3 +578,21 @@ test("Messages IPC integrates end-to-end with mockTransport for feedback, fork, 
     resetRpcForTests(null);
   }
 });
+
+test("the first prompt in a newly selected session replaces stale transcript rows immediately", () => {
+  const messages = new MessagesStateManager();
+  messages.startOptimisticTurn("previous-session", "Previous prompt");
+
+  const snapshots: string[][] = [];
+  messages.subscribe(() => {
+    snapshots.push(messages.getItems().flatMap((item) => item.kind === "user" ? [item.text] : []));
+  });
+  const turnId = messages.startOptimisticTurn("fresh-session", "First prompt after restart");
+
+  // The only change published for the new session contains the prompt and a live assistant turn.
+  assert.deepEqual(snapshots, [["First prompt after restart"]]);
+  assert.equal(messages.getSessionId(), "fresh-session");
+  assert.equal(messages.getStreamingTurnId(), turnId);
+  assert.equal(messages.getItems().length, 2);
+  messages.clear();
+});

@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report unexpected behavior in Operon.
+title: "[Bug]: "
+labels: [bug, needs-triage]
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected surface
+      options: [Desktop, Android, VS Code, Chrome, CLI or daemon, Multiple surfaces]
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operon version and environment
+      placeholder: "v0.1.0-alpha, Windows 11, Work mode"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the starting state and the sequence of actions.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Attach screenshots or relevant logs with credentials and private conversation data removed.
+    validations:
+      required: true

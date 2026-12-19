@@ -1,0 +1,254 @@
+name: Build Operon release
+on:
+  workflow_call:
+    inputs:
+      prerelease:
+        required: true
+        type: boolean
+      version:
+        type: string
+      release_title:
+        type: string
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+# Serialize version selection and publication across stable and alpha runs.
+concurrency:
+  group: operon-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate or calculate the next tag
+        id: version
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          git tag --list > "$RUNNER_TEMP/operon-tags"
+          python - <<'PY'
+          import os, pathlib, re
+          if os.environ["GITHUB_REF"] != "refs/heads/main":
+              raise SystemExit("Dispatch releases from main.")
+          suffix = "-alpha" if os.environ["PRERELEASE"] == "true" else ""
+          pattern = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)" + suffix)
+          tags = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "operon-tags").read_text().splitlines()
+          version = os.environ["VERSION"].strip()
+          if not version:
+              versions = [tuple(map(int, m.groups())) for t in tags if (m := pattern.fullmatch(t))]
+              if versions:
+                  major, minor, patch = max(versions)
+                  minor, patch = minor + (patch + 1) // 10, (patch + 1) % 10
+                  major, minor = major + minor // 10, minor % 10
+              else:
+                  major, minor, patch = 0, 1, 0
+              version = f"v{major}.{minor}.{patch}{suffix}"
+          if not pattern.fullmatch(version) or version in tags:
+              raise SystemExit(f"Invalid or existing release tag: {version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"tag={version}", file=out)
+          PY
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            arch: x86_64
+          - target: aarch64-pc-windows-msvc
+            arch: arm64
+    env:
+      RUST_TARGET: ${{ matrix.target }}
+      RELEASE_ARCH: ${{ matrix.arch }}
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci --prefix apps/ui
+      - run: npm --prefix apps/ui test
+      - run: cargo install tauri-cli --version 2.11.2 --locked
+      - run: npm ci --prefix apps/vscode
+      - name: Build the Windows installer and extension packages
+        shell: pwsh
+        run: |
+          $version = $env:RELEASE_TAG.Substring(1)
+          (Get-Content Cargo.toml -Raw) -replace '(?m)^version = "[^"]+"', ('version = "' + $version + '"') | Set-Content Cargo.toml
+          rustup target add $env:RUST_TARGET
+          cargo build --release --target $env:RUST_TARGET -p operon-bridge
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $output = "target/$env:RUST_TARGET/release"
+          $daemon = (Resolve-Path "$output/operon.exe").Path
+          $config = @{ version = $version; bundle = @{ resources = @{ $daemon = 'operon.exe' } } } | ConvertTo-Json -Depth 5 -Compress
+          $configPath = Join-Path $env:RUNNER_TEMP 'operon-release.json'
+          $config | Set-Content $configPath
+          Push-Location apps/tauri
+          cargo tauri build --target $env:RUST_TARGET --bundles nsis --config $configPath
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          New-Item -ItemType Directory release | Out-Null
+          $prefix = "operon-desktop-$env:RELEASE_TAG-windows-$env:RELEASE_ARCH"
+          $installer = @(Get-ChildItem "$output/bundle/nsis/*-setup.exe")
+          if ($installer.Count -ne 1) { throw 'Expected one NSIS installer' }
+          Copy-Item -LiteralPath $installer[0].FullName -Destination "release/$prefix-setup.exe"
+          npm --prefix apps/vscode run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./.github/scripts/package-extensions.ps1 -Tag $env:RELEASE_TAG -Architecture $env:RELEASE_ARCH -Daemon $daemon -OutputDirectory release
+          Get-ChildItem release -File | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)" | Set-Content -Encoding ascii "$($_.FullName).sha256"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: release/
+          if-no-files-found: error
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            targets: aarch64
+            rust_targets: aarch64-linux-android
+          - abi: universal
+            targets: aarch64 armv7 x86_64 i686
+            rust_targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+    env:
+      APK_ABI: ${{ matrix.abi }}
+      APK_TARGETS: ${{ matrix.targets }}
+      RUST_TARGETS: ${{ matrix.rust_targets }}
+      RELEASE_TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci --prefix apps/ui
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android and Tauri build tools
+        shell: bash
+        run: |
+          sdkmanager "platforms;android-36" "ndk;27.2.12479018" "build-tools;36.0.0"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          read -ra rust_targets <<< "$RUST_TARGETS"
+          rustup target add "${rust_targets[@]}"
+          cargo install tauri-cli --version 2.11.2 --locked
+      - name: Package Android APK
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export VERSION="${RELEASE_TAG#v}"
+          python - <<'PY'
+          import json, os, pathlib, re
+          version = os.environ["VERSION"]
+          for path in map(pathlib.Path, ["Cargo.toml", "apps/tauri/src-tauri/tauri.conf.json"]):
+              text = path.read_text()
+              if path.suffix == ".json":
+                  config = json.loads(text)
+                  config["version"] = version
+                  text = json.dumps(config, indent=2) + "\n"
+              else:
+                  text = re.sub(r'^version = "[^"]+"', f'version = "{version}"', text, count=1, flags=re.M)
+              path.write_text(text)
+          PY
+          mkdir -p release
+          out="$PWD/release/operon-android-$RELEASE_TAG-$APK_ABI.apk"
+          read -ra apk_targets <<< "$APK_TARGETS"
+          cd apps/tauri
+          if [[ -n "$KEYSTORE" && -n "$STORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+            cargo tauri android build --target "${apk_targets[@]}" --apk
+            mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk')
+            [[ "${#apks[@]}" == 1 ]]
+            keystore="$RUNNER_TEMP/operon-release.jks"
+            trap 'rm -f "$keystore"' EXIT
+            printf '%s' "$KEYSTORE" | base64 --decode > "$keystore"
+            tools="$ANDROID_HOME/build-tools/36.0.0"
+            "$tools/zipalign" -P 16 -f 4 "${apks[0]}" "$RUNNER_TEMP/aligned.apk"
+            "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$out" "$RUNNER_TEMP/aligned.apk"
+            "$tools/apksigner" verify "$out"
+          else
+            echo "::warning::Android signing secrets are absent. The release will include a debug-signed APK."
+            cargo tauri android build --debug --target "${apk_targets[@]}" --apk
+            mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*-debug.apk')
+            [[ "${#apks[@]}" == 1 ]]
+            cp "${apks[0]}" "${out%.apk}-debug.apk"
+          fi
+          cd ../../release
+          for apk in *.apk; do sha256sum "$apk" > "$apk.sha256"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.abi }}
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: [version, windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Publish the tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          TITLE: ${{ inputs.release_title }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          args=()
+          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease --latest=false); fi
+          notes=$(cat <<'EOF'
+          ### Install the extensions
+
+          **Chrome on Windows:** Extract the ZIP. Open chrome://extensions, enable Developer mode, and load the apps/chrome folder using **Load unpacked**. Copy the extension ID shown on that page. From the extracted folder, run node scripts/register-chrome-host.mjs <extension-id> with Node.js installed, then reopen the Operon side panel.
+
+          **VS Code on Windows:** Choose the VSIX for your VS Code architecture and use **Extensions > Install from VSIX**.
+          EOF
+          )
+          gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "${TITLE:-Operon $TAG}" --notes "$notes" --generate-notes "${args[@]}"

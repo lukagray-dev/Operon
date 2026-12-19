@@ -207,7 +207,6 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
     scheduleBtn.classList.toggle("active", snapshot.settingsOpen && snapshot.activeSettingsTab === "schedule");
   }
 
-  document.getElementById("btn-sidebar-library")?.classList.toggle("active", snapshot.libraryOpen);
   document
     .getElementById("btn-sidebar-connectors")
     ?.classList.toggle(
@@ -330,14 +329,6 @@ function setupTopActions(): void {
 
   document.getElementById("btn-sidebar-schedule")?.addEventListener("click", () => {
     if (appState.getHostKind() === "desktop") appState.openSettings("schedule");
-    if (shouldAutoCloseSidebarDrawer()) {
-      appState.setSidebarOpen(false);
-      closeHoverOverlayImmediately();
-    }
-  });
-
-  document.getElementById("btn-sidebar-library")?.addEventListener("click", () => {
-    appState.toggleLibrary();
     if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
       closeHoverOverlayImmediately();

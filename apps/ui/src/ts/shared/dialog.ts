@@ -6,7 +6,7 @@
  * string interpolation of user titles or workspace names).
  */
 
-export type DialogIconKind = "info" | "warning" | "trash" | "pencil" | "folder";
+export type DialogIconKind = "info" | "warning" | "trash" | "pencil" | "folder" | "share";
 
 export interface ConfirmDialogOptions {
   title: string;
@@ -32,6 +32,7 @@ export interface SelectDialogOption {
   value: string;
   label: string;
   description?: string;
+  iconClass?: string;
 }
 
 export interface SelectDialogOptions {
@@ -50,6 +51,7 @@ const ICON_CLASS_BY_KIND: Record<DialogIconKind, string> = {
   trash: "icon-dialog-trash",
   pencil: "icon-dialog-pencil",
   folder: "icon-dialog-folder",
+  share: "icon-dialog-share",
 };
 
 /** Builds the shared Liquid Glass modal shell (`overlay`, `card`, `body`, `footer`). */
@@ -363,6 +365,13 @@ export function showActionDialog(options: {
       btn.className = "dialog-choice-btn";
       btn.dataset.value = item.value;
 
+      if (item.iconClass) {
+        btn.classList.add("dialog-choice-with-icon");
+        const icon = document.createElement("span");
+        icon.className = "ui-icon " + item.iconClass;
+        icon.setAttribute("aria-hidden", "true");
+        btn.appendChild(icon);
+      }
       const labelSpan = document.createElement("span");
       labelSpan.textContent = item.label;
       btn.appendChild(labelSpan);
