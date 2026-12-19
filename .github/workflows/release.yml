@@ -191,6 +191,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          # GitHub releases ship only signed release APKs.
+          if [[ -z "$KEYSTORE" || -z "$STORE_PASS" || -z "$KEY_ALIAS" || -z "$KEY_PASS" ]]; then
+            echo "::error::Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD to publish signed release APKs."
+            exit 1
+          fi
           export VERSION="${RELEASE_TAG#v}"
           python - <<'PY'
           import json, os, pathlib, re
@@ -209,24 +214,16 @@ jobs:
           out="$PWD/release/operon-android-$RELEASE_TAG-$APK_ABI.apk"
           read -ra apk_targets <<< "$APK_TARGETS"
           cd apps/tauri
-          if [[ -n "$KEYSTORE" && -n "$STORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
-            cargo tauri android build --target "${apk_targets[@]}" --apk
-            mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk')
-            [[ "${#apks[@]}" == 1 ]]
-            keystore="$RUNNER_TEMP/operon-release.jks"
-            trap 'rm -f "$keystore"' EXIT
-            printf '%s' "$KEYSTORE" | base64 --decode > "$keystore"
-            tools="$ANDROID_HOME/build-tools/36.0.0"
-            "$tools/zipalign" -P 16 -f 4 "${apks[0]}" "$RUNNER_TEMP/aligned.apk"
-            "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$out" "$RUNNER_TEMP/aligned.apk"
-            "$tools/apksigner" verify "$out"
-          else
-            echo "::warning::Android signing secrets are absent. The release will include a debug-signed APK."
-            cargo tauri android build --debug --target "${apk_targets[@]}" --apk
-            mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*-debug.apk')
-            [[ "${#apks[@]}" == 1 ]]
-            cp "${apks[0]}" "${out%.apk}-debug.apk"
-          fi
+          cargo tauri android build --target "${apk_targets[@]}" --apk
+          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk')
+          [[ "${#apks[@]}" == 1 ]]
+          keystore="$RUNNER_TEMP/operon-release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$keystore"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 -f 4 "${apks[0]}" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$out" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify "$out"
           cd ../../release
           for apk in *.apk; do sha256sum "$apk" > "$apk.sha256"; done
       - uses: actions/upload-artifact@v4
