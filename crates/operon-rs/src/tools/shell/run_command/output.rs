@@ -5,17 +5,25 @@ use std::path::Path;
 /// Maximum merged `stdout` + `stderr` character count returned to the LLM.
 pub const MAX_COMMAND_OUTPUT_CHARS: usize = 10_000;
 
-/// Truncates `raw` cleanly at `MAX_COMMAND_OUTPUT_CHARS`, preserving head + tail.
+/// Truncates `raw` cleanly at `MAX_COMMAND_OUTPUT_CHARS`, preserving head + tail
+/// and reporting the omitted character count.
 #[must_use]
 pub fn cap_command_output(raw: &str) -> String {
-    let total_chars = raw.chars().count();
+    let normalized = raw.replace("\r\n", "\n");
+    let total_chars = normalized.chars().count();
     if total_chars <= MAX_COMMAND_OUTPUT_CHARS {
-        return raw.to_string();
+        return normalized;
     }
     let half = MAX_COMMAND_OUTPUT_CHARS / 2;
-    let head: String = raw.chars().take(half).collect();
-    let tail: String = raw.chars().skip(total_chars.saturating_sub(half)).collect();
-    format!("{head}\n[... output truncated at {MAX_COMMAND_OUTPUT_CHARS} characters ...]\n{tail}")
+    let omitted = total_chars.saturating_sub(half * 2);
+    let head: String = normalized.chars().take(half).collect();
+    let tail: String = normalized
+        .chars()
+        .skip(total_chars.saturating_sub(half))
+        .collect();
+    format!(
+        "{head}\n[... omitted {omitted} characters (showing first {half} and last {half}) ...]\n{tail}"
+    )
 }
 
 /// Formats command exit status and output (`docs/TOOLS-AND-RESEARCH.md` §3.1).
@@ -48,4 +56,18 @@ pub fn format_command_result(
         "=== Command failed with exit code {exit_code} (duration: {duration_ms}ms) ===\nContext: cwd='{}'\n{body}",
         cwd.display()
     )
+}
+
+/// Combines stdout and stderr streams with a clear `--- stderr ---` separator
+/// when both streams contain output.
+#[must_use]
+pub fn merge_streams(stdout: &str, stderr: &str) -> String {
+    let out = stdout.trim_end();
+    let err = stderr.trim_end();
+    match (out.trim().is_empty(), err.trim().is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => out.to_string(),
+        (true, false) => err.to_string(),
+        (false, false) => format!("{out}\n--- stderr ---\n{err}"),
+    }
 }

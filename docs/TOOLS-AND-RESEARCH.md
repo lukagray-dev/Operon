@@ -435,8 +435,7 @@ Global tools do not take workspace directory paths and are evaluated under `prof
 
 ### 3.1 `run_command`
 
-* **LLM Tool Description (`description`):**
-  > Execute a non-interactive shell command in a stateless subprocess (runs in `workspace_dir` if set, otherwise `~/.operon/workspace`). Returns exit code, duration, and merged `stdout` + `stderr` capped at 10,000 characters. Use this for running builds, tests, git commands, linters, or deleting files (`rm` / `del`) since there is no dedicated file-deletion tool. Chain dependent commands with `&&` in a single call where appropriate instead of making many tiny sequential calls.
+* **LLM Tool Description (`description`):** OS-aware at runtime (`pwsh` if on `PATH`, else Windows PowerShell 5.1 `powershell.exe` on Windows, or `sh -c` on Unix). Explicitly notes chaining rules (`&&` on `pwsh` / `sh -c`, `;` + `$LASTEXITCODE` on PowerShell 5.1), warns against assuming POSIX utilities on PowerShell 5.1, documents the `--- stderr ---` separator, and steers models toward dedicated `fs_tools` over shell equivalents (`cat`, `sed`, `grep`, `find`).
 
 * **Input Schema:**
 
@@ -446,7 +445,11 @@ Global tools do not take workspace directory paths and are evaluated under `prof
     "properties": {
       "command": {
         "type": "string",
-        "description": "Shell command to execute (runs via `sh -c` on Unix or `cmd /C` on Windows)."
+        "description": "OS-specific shell command to execute (PowerShell on Windows, sh -c on Unix)."
+      },
+      "cwd": {
+        "type": "string",
+        "description": "Optional working directory (relative to workspace_dir or absolute; must be inside allowed_directories)."
       },
       "timeout_secs": {
         "type": "integer",
@@ -460,9 +463,12 @@ Global tools do not take workspace directory paths and are evaluated under `prof
   ```
 
 * **Execution Rules:**
-  * Sets `CI=true`, `GIT_TERMINAL_PROMPT=0`, and `NO_COLOR=1` to prevent interactive hangs or ANSI escape noise.
-  * Terminates the subprocess cleanly on timeout; caps merged `stdout` + `stderr` at **10,000 characters** (retaining head + tail with `[... output truncated at 10,000 characters ...]`).
-  * Sets `is_error: true` when `exit_code != 0` or on timeout, reporting working directory (`cwd`), exit code (or timeout limit), captured output, and a hint to split long commands or pass non-interactive flags if timed out.
+  * **OS Shell:** On Windows, prefers `pwsh.exe` if found on `PATH`, else `powershell.exe` (`-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command`). On Unix, runs `sh -c` in an isolated process group (`process_group(0)`).
+  * **Policy-Guarded `cwd`:** When `cwd` is provided, Step 2 of `PermissionEvaluator` enforces `allowed_directories` and `~/.operon/memory/` isolation identically to `fs_tools`.
+  * **Env & Stdin:** Sets `stdin(null)`, `CI=true`, `GIT_TERMINAL_PROMPT=0`, and `NO_COLOR=1` to prevent interactive hangs or ANSI escape noise.
+  * **Process-Tree Timeout & Bounded Draining:** On timeout, terminates the full process tree (`taskkill /T /F /PID <pid>` on Windows; `kill -KILL -- -<pgid>` on Unix) and bounds post-kill pipe draining to 2 seconds so orphaned grandchildren can never hang the call.
+  * **Bounded Output Buffering & Formatting:** Streams are drained in bounded head+tail buffers (20 KB per end) to prevent OOM while continuing to drain EOF. When both `stdout` and `stderr` are non-empty, inserts a `--- stderr ---` separator. Output is capped at **10,000 characters** with an explicit omitted-character count (`[... omitted N characters (showing first 5000 and last 5000) ...]`).
+  * Sets `is_error: true` when `exit_code != 0` or on timeout, reporting working directory (`cwd`), exit code (or timeout limit), captured output, and a recovery hint.
   * If `exit_code == 0` and output is empty, returns `=== Command exited with code 0 (duration: <ms>ms) | (no stdout/stderr output) ===`.
 
 * **Raw-Text Output Format:**

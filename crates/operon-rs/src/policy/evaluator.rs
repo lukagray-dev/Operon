@@ -189,14 +189,27 @@ pub fn evaluate_tool_call(
         };
     }
 
-    // Step 2: Directory Boundary Check (`fs_tools` only)
+    // Step 2: Directory Boundary Check (`fs_tools`, plus optional `cwd` on `run_command`)
     let mut primary_display_path: Option<String> = None;
-    if is_fs_tool(tool_name) {
+    let boundary_targets = if is_fs_tool(tool_name) {
         let (targets, is_dir_tool) = extract_fs_tool_targets(tool_name, input);
         if targets.is_empty() {
             // Let tool argument validator report the clean missing-field 3-part error.
             return evaluate_step_3_and_4(permissions, tool_name, None);
         }
+        Some((targets, is_dir_tool))
+    } else if tool_name == "run_command" {
+        input
+            .get("cwd")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|cwd| (vec![cwd.to_string()], true))
+    } else {
+        None
+    };
+
+    if let Some((targets, is_dir_tool)) = boundary_targets {
 
         for raw_target in targets {
             let resolved = match resolve_fs_target_path(paths, workspace_dir, &raw_target) {
@@ -496,6 +509,29 @@ mod tests {
             &json!({ "path": "../memory/SOUL.md" }),
         );
         assert!(matches!(mem, PolicyEvaluation::Deny { .. }));
+
+        // `run_command` with `cwd` enforces the same allowlist and memory boundaries.
+        let oob_cmd = evaluate_tool_call(
+            &env.1,
+            &perms,
+            Some(&ext.to_string_lossy()),
+            false,
+            false,
+            "run_command",
+            &json!({ "command": "echo hi", "cwd": "." }),
+        );
+        assert!(matches!(oob_cmd, PolicyEvaluation::OutOfBounds { .. }));
+
+        let mem_cmd = evaluate_tool_call(
+            &env.1,
+            &perms,
+            Some("~/.operon/workspace"),
+            false,
+            false,
+            "run_command",
+            &json!({ "command": "echo hi", "cwd": "../memory" }),
+        );
+        assert!(matches!(mem_cmd, PolicyEvaluation::Deny { .. }));
 
         let _ = std::fs::remove_dir_all(&ext);
     }

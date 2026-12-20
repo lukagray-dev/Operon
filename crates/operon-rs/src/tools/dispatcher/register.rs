@@ -313,9 +313,11 @@ pub fn build_turn_tools_with_host(
                     | "memory_write"
                     | "memory_edit"
                     | "memory_delete"
+                    | "run_command"
             )
         });
-        let refreshed_specs = [
+        #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(unused_mut))]
+        let mut refreshed_specs = vec![
             (
                 "read_file",
                 read_file::args::tool_description(),
@@ -382,6 +384,12 @@ pub fn build_turn_tools_with_host(
                 memory_delete::args::tool_input_schema(),
             ),
         ];
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        refreshed_specs.push((
+            "run_command",
+            run_command::args::tool_description(),
+            run_command::args::tool_input_schema(),
+        ));
         for (name, desc, schema) in refreshed_specs {
             let decision = static_tool_decision(permissions, name);
             if decision != PermissionPolicyDecision::Deny {

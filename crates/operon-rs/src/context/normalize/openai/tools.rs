@@ -241,5 +241,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name} schema must be compatible with OpenAI strict mode"));
             assert_eq!(strict["additionalProperties"], false, "{name}");
         }
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let run_cmd_schema = crate::tools::shell::run_command::args::tool_input_schema();
+            let strict = to_openai_strict_schema(&run_cmd_schema)
+                .expect("run_command schema must be compatible with OpenAI strict mode");
+            assert_eq!(strict["additionalProperties"], false);
+            assert_eq!(strict["properties"]["cwd"]["type"], json!(["string", "null"]));
+        }
     }
 }
