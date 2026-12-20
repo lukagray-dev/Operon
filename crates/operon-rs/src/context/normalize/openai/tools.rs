@@ -220,4 +220,26 @@ mod tests {
         });
         assert!(to_openai_strict_schema(&with_one_of).is_none());
     }
+
+    #[test]
+    fn all_memory_tool_schemas_compile_to_openai_strict_mode() {
+        use crate::tools::memory::{
+            memory_delete, memory_edit, memory_list, memory_read, memory_search, memory_write,
+        };
+
+        let schemas = [
+            ("memory_list", memory_list::args::tool_input_schema()),
+            ("memory_read", memory_read::args::tool_input_schema()),
+            ("memory_search", memory_search::args::tool_input_schema()),
+            ("memory_write", memory_write::args::tool_input_schema()),
+            ("memory_edit", memory_edit::args::tool_input_schema()),
+            ("memory_delete", memory_delete::args::tool_input_schema()),
+        ];
+
+        for (name, schema) in schemas {
+            let strict = to_openai_strict_schema(&schema)
+                .unwrap_or_else(|| panic!("{name} schema must be compatible with OpenAI strict mode"));
+            assert_eq!(strict["additionalProperties"], false, "{name}");
+        }
+    }
 }

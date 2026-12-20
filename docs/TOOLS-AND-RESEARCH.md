@@ -25,7 +25,7 @@ Every built-in tool in Operon belongs to one of three categories based on whethe
 ### 1.2 Universal Raw-Text Format, Cross-Provider Schemas & Small-Model Ergonomics
 
 * **Pure Raw Text Output:** Every tool returns **pure raw text** (never serialized JSON) inside `ContentBlock::ToolResult.content`, framed by uniform `=== <Summary Header> ===` banners. This eliminates JSON-escaping overhead, reduces token usage, and keeps LLM context windows clean.
-* **Flat Single-File `fs_tools` & Parallel Calls:** Every tool in `fs_tools` targets a single `path: string` per call with typed parameters (no nested `operations` wrappers or `#start-end` string suffixes) so small models make fewer schema errors. Models issue multiple tool calls in parallel in the same turn for multi-file operations. Only `edit_file` keeps a single-file `edits` array for atomic multi-hunk patches. Memory and session batch tools (`memory_read`, `memory_write`, `memory_edit`, `todo_create`, `todo_update`, `browser_fill`) still document their respective shapes.
+* **Flat Single-File `fs_tools` & `memory_*` Tools (Parallel Calls):** Every tool in `fs_tools` targets a single `path: string` and every file-scoped tool in `memory_*` targets a single `file: string` per call, with typed parameters (no nested `operations` wrappers or `#start-end` string suffixes) so small models make fewer schema errors. Models issue multiple tool calls in parallel in the same turn for multi-file operations. Only `edit_file` and `memory_edit` keep a single-file `edits` array for atomic multi-hunk patches. Session batch tools (`todo_create`, `todo_update`, `browser_fill`) still document their respective shapes.
 * **Shallow, Non-Conditional Schemas (1B–3B Friendly):** Full-file writes (`write_file`, `memory_write`) are separated from search-and-replace edits (`edit_file`, `memory_edit`) so every tool avoids conditional `content`-vs-`edits` branching and keeps nesting shallow with clear `required` fields.
 * **Cross-Provider Schema Portability:**
   * **No `oneOf` or `default` in JSON Schemas:** Union operators (`oneOf`) and `"default"` keys are omitted from `input_schema` (because Google Gemini's OpenAPI-subset `FunctionDeclaration.parameters` rejects them and small models perform better on single uniform types). All defaults are documented inside each parameter's `description` and applied deterministically in Rust.
@@ -577,25 +577,33 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/`. Any path
 
 2. **`memory_read`**
    * **LLM Tool Description (`description`):**
-     > Read one or multiple Markdown files from Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Supports targeted `#start-end` and `#start-EOF` line suffixes. Prefer reading multiple memory files together in one call.
+     > Read a single Markdown file from Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) with `L<n>: ` line numbers prefixed to every line. Optionally pass `start_line` and/or `end_line` (1-indexed, inclusive) to inspect a targeted range. To read multiple memory files, issue multiple `memory_read` calls in parallel in the same turn.
    * **Input Schema:**
 
      ```json
      {
        "type": "object",
        "properties": {
-         "paths": {
-           "type": "array",
-           "items": { "type": "string" },
-           "minItems": 1,
-           "description": "One or more memory filenames (e.g., ['MEMORY.md', 'project-operon.md#1-50'])."
+         "file": {
+           "type": "string",
+           "description": "Memory Markdown filename inside ~/.operon/memory/ (e.g., 'MEMORY.md', 'SOUL.md', or 'project-operon.md')."
+         },
+         "start_line": {
+           "type": "integer",
+           "minimum": 1,
+           "description": "Optional first line to read (1-indexed, inclusive). Defaults to line 1."
+         },
+         "end_line": {
+           "type": "integer",
+           "minimum": 1,
+           "description": "Optional last line to read (1-indexed, inclusive). Omit to read through EOF (capped at 1,000 lines when neither bound is set)."
          }
        },
-       "required": ["paths"]
+       "required": ["file"]
      }
      ```
 
-   * **Raw-Text Output:** Unnumbered `=== <file> | Line <start> to <end> ===` banner format (with `1,000`-line full-read cap).
+   * **Raw-Text Output:** Numbered `=== <file> | Line <start> to <end> ===` format with `L<n>: ` line prefixes (matching `read_file` and `memory_search`, with `1,000`-line full-read cap).
 
 3. **`memory_search`**
    * **LLM Tool Description (`description`):**
@@ -618,91 +626,73 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/`. Any path
 
 4. **`memory_write`**
    * **LLM Tool Description (`description`):**
-     > Create, overwrite, or append to one or multiple Markdown files in Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Each operation requires `file`, `mode`, and `content`. Batch multiple memory writes together into `operations`. Use `memory_edit` instead when patching specific lines inside an existing memory file.
+     > Create a new `<topic>.md` file, overwrite an existing memory file, or append Markdown text to a file in Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`). Fails safely if the file already exists unless `overwrite: true` or `append: true` is set. To write multiple memory files, issue multiple `memory_write` calls in parallel in the same turn. Use `memory_edit` instead when patching specific lines inside an existing memory file.
    * **Input Schema:**
 
      ```json
      {
        "type": "object",
        "properties": {
-         "operations": {
-           "type": "array",
-           "minItems": 1,
-           "description": "One or more memory write operations to execute together.",
-           "items": {
-             "type": "object",
-             "properties": {
-               "file": {
-                 "type": "string",
-                 "description": "Target Markdown filename inside ~/.operon/memory/ (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
-               },
-               "mode": {
-                 "type": "string",
-                 "enum": ["append", "create", "overwrite"],
-                 "description": "'append' adds content to the end (creating <topic>.md if absent); 'create' creates a new <topic>.md (errors if exists); 'overwrite' replaces the full file."
-               },
-               "content": {
-                 "type": "string",
-                 "description": "Markdown content to write or append."
-               }
-             },
-             "required": ["file", "mode", "content"]
-           }
+         "file": {
+           "type": "string",
+           "description": "Target Markdown filename inside ~/.operon/memory/ (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
+         },
+         "content": {
+           "type": "string",
+           "description": "Markdown content to write or append."
+         },
+         "overwrite": {
+           "type": "boolean",
+           "description": "Set true to replace an existing memory file (defaults to false: fails safely if the file already exists)."
+         },
+         "append": {
+           "type": "boolean",
+           "description": "Set true to append content to the end of the memory file, creating it if missing (defaults to false; cannot be combined with overwrite=true)."
          }
        },
-       "required": ["operations"]
+       "required": ["file", "content"]
      }
      ```
 
-   * **Raw-Text Output:**
+   * **Execution & Raw-Text Output:** `append` holds the per-path lock across read-modify-write via `append_memory_file` in `guard.rs`. Refuses `overwrite: true` + `append: true`.
 
      ```text
-     === Wrote 2 memory file(s) ===
+     === Wrote 1 memory file(s) ===
      [OK] MEMORY.md (appended: +4 lines, total 94 lines)
-     [OK] project-operon.md (created: 18 lines, 620B)
      ```
 
 5. **`memory_edit`**
    * **LLM Tool Description (`description`):**
-     > Apply surgical `old_string` -> `new_string` search-and-replace edits to one or multiple existing Markdown files in Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`). Read the file with `memory_read` first. Use `memory_write` to create, append to, or replace whole memory files.
+     > Apply one or more surgical `old_string` -> `new_string` search-and-replace edits to a single existing Markdown file in Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) atomically. If any hunk fails, no changes are written to disk for that file. Read the file with `memory_read` first. To edit multiple memory files, issue multiple `memory_edit` calls in parallel in the same turn. Use `memory_write` to create, append to, or replace whole memory files.
    * **Input Schema:**
 
      ```json
      {
        "type": "object",
        "properties": {
-         "operations": {
+         "file": {
+           "type": "string",
+           "description": "Existing Markdown filename inside ~/.operon/memory/ (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
+         },
+         "edits": {
            "type": "array",
            "minItems": 1,
-           "description": "One or more memory edit operations to execute together.",
+           "description": "One or more sequential search-and-replace hunks to apply atomically to this memory file.",
            "items": {
              "type": "object",
              "properties": {
-               "file": {
-                 "type": "string",
-                 "description": "Existing Markdown filename inside ~/.operon/memory/ (e.g., 'MEMORY.md', 'SOUL.md', or 'rust-notes.md')."
-               },
-               "edits": {
-                 "type": "array",
-                 "minItems": 1,
-                 "description": "Sequential search-and-replace hunks.",
-                 "items": {
-                   "type": "object",
-                   "properties": {
-                     "old_string": { "type": "string", "description": "Existing text block to replace." },
-                     "new_string": { "type": "string", "description": "Replacement text." }
-                   },
-                   "required": ["old_string", "new_string"]
-                 }
-               }
+               "old_string": { "type": "string", "description": "Existing text block to replace." },
+               "new_string": { "type": "string", "description": "Replacement text." }
              },
-             "required": ["file", "edits"]
+             "required": ["old_string", "new_string"]
            }
          }
        },
-       "required": ["operations"]
+       "required": ["file", "edits"]
      }
      ```
+
+   * **Matching & Atomicity:** Uses all 6 fuzzy passes (including case-insensitive passes 5 & 6 for natural-language Markdown prose), and writes to disk **only when all hunks succeed** (`disk unmodified` on any hunk failure).
 
    * **Raw-Text Output:**
 

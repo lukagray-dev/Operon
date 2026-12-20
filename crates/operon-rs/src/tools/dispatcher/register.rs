@@ -307,9 +307,15 @@ pub fn build_turn_tools_with_host(
                     | "write_file"
                     | "edit_file"
                     | "view_media"
+                    | "memory_list"
+                    | "memory_read"
+                    | "memory_search"
+                    | "memory_write"
+                    | "memory_edit"
+                    | "memory_delete"
             )
         });
-        let fs_specs = [
+        let refreshed_specs = [
             (
                 "read_file",
                 read_file::args::tool_description(),
@@ -345,8 +351,38 @@ pub fn build_turn_tools_with_host(
                 view_media::args::tool_description(),
                 view_media::args::tool_input_schema(),
             ),
+            (
+                "memory_list",
+                memory_list::args::tool_description(),
+                memory_list::args::tool_input_schema(),
+            ),
+            (
+                "memory_read",
+                memory_read::args::tool_description(),
+                memory_read::args::tool_input_schema(),
+            ),
+            (
+                "memory_search",
+                memory_search::args::tool_description(),
+                memory_search::args::tool_input_schema(),
+            ),
+            (
+                "memory_write",
+                memory_write::args::tool_description(),
+                memory_write::args::tool_input_schema(),
+            ),
+            (
+                "memory_edit",
+                memory_edit::args::tool_description(),
+                memory_edit::args::tool_input_schema(),
+            ),
+            (
+                "memory_delete",
+                memory_delete::args::tool_description(),
+                memory_delete::args::tool_input_schema(),
+            ),
         ];
-        for (name, desc, schema) in fs_specs {
+        for (name, desc, schema) in refreshed_specs {
             let decision = static_tool_decision(permissions, name);
             if decision != PermissionPolicyDecision::Deny {
                 tools.push(builtin_tool(name, decision, desc, schema));

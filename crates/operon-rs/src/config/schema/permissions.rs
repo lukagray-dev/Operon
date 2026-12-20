@@ -193,17 +193,29 @@ impl Default for PermissionsConfig {
 }
 
 impl PermissionsConfig {
-    /// Migrates legacy tool keys in-place (currently `"read_files"` -> `"read_file"`).
-    /// Returns `true` if any key was migrated.
+    /// Migrates legacy tool keys in-place (currently `"read_files"` -> `"read_file"`)
+    /// and ensures non-mobile hosts always expose `browser_tools` defaults (e.g., after
+    /// loading or syncing a mobile-created `permissions.json`).
+    /// Returns `true` if any field was updated.
     pub fn migrate_legacy_tool_names(&mut self) -> bool {
+        let mut changed = false;
         if let Some(legacy_decision) = self.fs_tools.tools.remove("read_files") {
             self.fs_tools
                 .tools
                 .entry("read_file".to_string())
                 .or_insert(legacy_decision);
-            return true;
+            changed = true;
         }
-        false
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if self.browser_tools.is_none() {
+            self.browser_tools = Some(ToolGroupPolicy::with_mode_and_tools(
+                PermissionGroupMode::AskAll,
+                BROWSER_TOOL_NAMES,
+                PermissionPolicyDecision::Ask,
+            ));
+            changed = true;
+        }
+        changed
     }
 }
 
@@ -267,5 +279,20 @@ mod tests {
             perms.fs_tools.effective_decision("read_file"),
             PermissionPolicyDecision::Allow
         );
+
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let mut mobile_synced = PermissionsConfig::default();
+            mobile_synced.browser_tools = None;
+            assert!(mobile_synced.migrate_legacy_tool_names());
+            let bt = mobile_synced
+                .browser_tools
+                .expect("desktop must backfill browser_tools");
+            assert_eq!(bt.mode, PermissionGroupMode::AskAll);
+            assert_eq!(
+                bt.effective_decision("browser_navigate"),
+                PermissionPolicyDecision::Ask
+            );
+        }
     }
 }

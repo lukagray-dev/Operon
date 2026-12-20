@@ -91,7 +91,12 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
 
   if (n === "read_file" || n === "read_files" || n === "memory_read") {
     const paths = Array.isArray(args.paths) ? (args.paths as string[]) : [];
-    const rawFirst = typeof args.path === "string" ? args.path : paths[0] ?? "";
+    const rawFirst =
+      typeof args.path === "string"
+        ? args.path
+        : typeof args.file === "string"
+          ? args.file
+          : (paths[0] ?? "");
     const first = rawFirst
       ? rawFirst
           .split(/[/\\]/)
@@ -105,7 +110,7 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
     const ops = Array.isArray(args.operations)
       ? (args.operations as Array<Record<string, unknown>>)
       : [];
-    const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? "");
+    const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? args.file ?? "");
     const base = rawPath ? rawPath.split(/[/\\]/).pop() : "";
     if (ops.length > 1 && base) {
       return `Editing ${base} (+${ops.length - 1})`;
@@ -117,7 +122,7 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
     const ops = Array.isArray(args.operations)
       ? (args.operations as Array<Record<string, unknown>>)
       : [];
-    const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? "");
+    const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? args.file ?? "");
     const base = rawPath ? rawPath.split(/[/\\]/).pop() : "";
     return base ? `Writing ${base}` : "Writing file";
   }

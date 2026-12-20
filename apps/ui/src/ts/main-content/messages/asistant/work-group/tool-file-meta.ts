@@ -358,7 +358,9 @@ export function buildToolHeaderPresentation(
     const ops = Array.isArray(args.operations)
       ? (args.operations as Array<Record<string, unknown>>)
       : [];
-    const rawPath = String(ops[0]?.path ?? ops[0]?.file ?? args.path ?? args.file_path ?? "");
+    const rawPath = String(
+      ops[0]?.path ?? ops[0]?.file ?? args.path ?? args.file ?? args.file_path ?? "",
+    );
     const base = rawPath.split(/[/\\]/).pop() || "";
     const verb = isRunning ? "Editing" : "Edited";
 

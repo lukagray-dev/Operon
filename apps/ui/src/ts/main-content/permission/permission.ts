@@ -37,6 +37,8 @@ export function formatApprovalDisplayInfo(
         target = first.split(/[/\\]/).pop() || first;
       } else if (typeof parsed.path === "string") {
         target = parsed.path.split(/[/\\]/).pop() || parsed.path;
+      } else if (typeof parsed.file === "string") {
+        target = parsed.file.split(/[/\\]/).pop() || parsed.file;
       } else if (typeof parsed.url === "string" && parsed.url.trim().length > 0) {
         target = parsed.url.trim();
       } else if (typeof parsed.ref === "string" && parsed.ref.trim().length > 0) {

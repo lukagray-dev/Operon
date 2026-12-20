@@ -1,4 +1,5 @@
-//! Executor for `memory_edit` scoped to `~/.operon/memory/` reusing `apply_sequential_edits`.
+//! Executor for `memory_edit` scoped to `~/.operon/memory/` reusing `apply_sequential_edits`
+//! (6-pass fuzzy matching including case-insensitive prose fallback) with strict per-file atomicity.
 
 use std::sync::Arc;
 
@@ -16,85 +17,77 @@ use super::output::format_memory_edit_reports;
 pub struct MemoryEditExecution {
     /// Formatted raw-text summary.
     pub content: String,
-    /// `true` if any file or hunk failed.
+    /// `true` if any hunk or pre-check failed (`disk unmodified`).
     pub is_error: bool,
 }
 
-/// Applies sequential surgical edits to existing Markdown memory files atomically.
+/// Applies sequential surgical edits to a single existing Markdown memory file atomically.
 pub async fn execute(
     paths: &OperonPaths,
     locks: &Arc<PathLockRegistry>,
     args: &MemoryEditArgs,
 ) -> MemoryEditExecution {
-    let mut reports = Vec::with_capacity(args.operations.len());
-    let mut any_failed = false;
-
-    for op in &args.operations {
-        let valid_name = match validate_memory_filename(&op.file) {
-            Ok(name) => name,
-            Err(err) => {
-                any_failed = true;
-                reports.push(FileEditReport {
-                    path: op.file.clone(),
-                    total_hunks: op.edits.len(),
-                    applied_hunks: 0,
-                    failed_hunks: op.edits.len(),
-                    file_error: Some(err.to_string()),
-                    hunks: Vec::new(),
-                });
-                continue;
-            }
+    let total_hunks = args.edits.len();
+    let fail = |path: String, file_error: String| {
+        let report = FileEditReport {
+            path,
+            total_hunks,
+            applied_hunks: 0,
+            failed_hunks: total_hunks,
+            file_error: Some(file_error),
+            hunks: Vec::new(),
         };
-
-        let existing = match read_memory_file(paths, locks, &valid_name).await {
-            Ok(f) => f,
-            Err(err) => {
-                any_failed = true;
-                reports.push(FileEditReport {
-                    path: valid_name,
-                    total_hunks: op.edits.len(),
-                    applied_hunks: 0,
-                    failed_hunks: op.edits.len(),
-                    file_error: Some(err.to_string()),
-                    hunks: Vec::new(),
-                });
-                continue;
-            }
-        };
-
-        let outcome = apply_sequential_edits(&valid_name, &existing.content, &op.edits);
-        if outcome.failed_count > 0 {
-            any_failed = true;
+        MemoryEditExecution {
+            content: format_memory_edit_reports(&[report]),
+            is_error: true,
         }
+    };
 
-        if outcome.applied_count > 0
-            && let Err(err) =
-                write_memory_file(paths, locks, &valid_name, outcome.updated_text).await
-        {
-            any_failed = true;
-            reports.push(FileEditReport {
-                path: valid_name,
-                total_hunks: op.edits.len(),
-                applied_hunks: 0,
-                failed_hunks: op.edits.len(),
-                file_error: Some(format!("Atomic memory write failed: {err}")),
-                hunks: outcome.hunk_results,
-            });
-            continue;
-        }
+    let valid_name = match validate_memory_filename(&args.file) {
+        Ok(name) => name,
+        Err(err) => return fail(args.file.clone(), err.to_string()),
+    };
 
-        reports.push(FileEditReport {
+    let existing = match read_memory_file(paths, locks, &valid_name).await {
+        Ok(f) => f,
+        Err(err) => return fail(valid_name, err.to_string()),
+    };
+
+    // Keep all 6 fuzzy passes (including case-insensitive) for natural-language Markdown notes.
+    let outcome = apply_sequential_edits(&valid_name, &existing.content, &args.edits);
+
+    // Strictly atomic per file: write to disk ONLY when every hunk succeeded.
+    if outcome.failed_count > 0 {
+        let report = FileEditReport {
             path: valid_name,
-            total_hunks: op.edits.len(),
-            applied_hunks: outcome.applied_count,
+            total_hunks,
+            applied_hunks: 0,
             failed_hunks: outcome.failed_count,
             file_error: None,
             hunks: outcome.hunk_results,
-        });
+        };
+        return MemoryEditExecution {
+            content: format_memory_edit_reports(&[report]),
+            is_error: true,
+        };
     }
 
+    if outcome.applied_count > 0
+        && let Err(err) = write_memory_file(paths, locks, &valid_name, outcome.updated_text).await
+    {
+        return fail(valid_name, format!("Atomic memory write failed: {err}"));
+    }
+
+    let report = FileEditReport {
+        path: valid_name,
+        total_hunks,
+        applied_hunks: outcome.applied_count,
+        failed_hunks: 0,
+        file_error: None,
+        hunks: outcome.hunk_results,
+    };
     MemoryEditExecution {
-        content: format_memory_edit_reports(&reports),
-        is_error: any_failed,
+        content: format_memory_edit_reports(&[report]),
+        is_error: false,
     }
 }

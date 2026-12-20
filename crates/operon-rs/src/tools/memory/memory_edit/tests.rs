@@ -29,30 +29,46 @@ impl Drop for TempMem {
 }
 
 #[tokio::test]
-async fn edits_memory_file_with_fuzzy_fallback() {
+async fn edits_memory_file_atomically_with_prose_fuzzy_fallback() {
     let env = TempMem::new("edit");
-    fs::write(
-        env.1.memory_dir().join("notes.md"),
-        "# Notes\n- User prefers light theme   \n",
-    )
-    .unwrap();
+    let notes = env.1.memory_dir().join("notes.md");
+    fs::write(&notes, "# Notes\n- User prefers light theme   \n").unwrap();
 
-    let args = parse_args(&json!({
-        "operations": [{
-            "file": "notes.md",
-            "edits": [{
-                "old_string": "- User prefers light theme",
-                "new_string": "- User prefers dark theme"
-            }]
+    assert!(parse_args(&json!({ "operations": [] })).is_err());
+
+    // Partial failure MUST leave disk unmodified (atomic per file).
+    let mixed = parse_args(&json!({
+        "file": "notes.md",
+        "edits": [
+            { "old_string": "- User prefers light theme", "new_string": "- User prefers dark theme" },
+            { "old_string": "- nonexistent bullet", "new_string": "- nope" }
+        ]
+    }))
+    .unwrap();
+    let fail_res = execute(&env.1, &env.2, &mixed).await;
+    assert!(fail_res.is_error);
+    assert!(fail_res.content.contains("disk unmodified"));
+    assert!(
+        fs::read_to_string(&notes)
+            .unwrap()
+            .contains("- User prefers light theme")
+    );
+
+    // Case-insensitive + rstrip fuzzy fallback still works for Markdown prose.
+    let ok = parse_args(&json!({
+        "file": "notes.md",
+        "edits": [{
+            "old_string": "- USER PREFERS LIGHT THEME",
+            "new_string": "- User prefers dark theme"
         }]
     }))
     .unwrap();
 
-    let res = execute(&env.1, &env.2, &args).await;
+    let res = execute(&env.1, &env.2, &ok).await;
     assert!(!res.is_error);
     assert!(res.content.contains("=== Edited 1 memory file(s) ==="));
     assert!(
-        fs::read_to_string(env.1.memory_dir().join("notes.md"))
+        fs::read_to_string(&notes)
             .unwrap()
             .contains("- User prefers dark theme")
     );

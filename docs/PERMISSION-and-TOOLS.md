@@ -184,7 +184,7 @@ Tools that do not depend on a local workspace directory path:
 
 ### Browser Tools (`browser_tools`)
 
-Browser automation tools executed through `BrowserHost` via Chrome Native Messaging (`host == "chrome"`) or Desktop CDP / an attached Chrome bridge (`host == "desktop"`, `vscode`, etc.). Automatically omitted on Mobile:
+Browser automation tools executed through `BrowserHost` via Chrome Native Messaging (`host == "chrome"`) or Desktop CDP / an attached Chrome bridge (`host == "desktop"`, `vscode`, etc.). Automatically omitted on Mobile (and automatically backfilled on non-mobile hosts when loading/saving a `permissions.json` synced from Mobile or an older version):
 
 * `browser_tabs` — List open tabs, switch the active tab, open a new tab, or close a tab.
 * `browser_navigate` — Navigate a tab to an HTTP(S) URL or trigger `back`, `forward`, or `reload`.

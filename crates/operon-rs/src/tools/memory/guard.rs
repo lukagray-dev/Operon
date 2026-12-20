@@ -225,6 +225,65 @@ pub async fn write_memory_file(
     })
 }
 
+/// Atomically appends `content` to a Markdown memory file inside `~/.operon/memory/`
+/// (creating it if absent) while holding the per-path lock across read + write.
+///
+/// Inserts a separating `\n` when existing content is non-empty and does not end with `\n`.
+/// Returns `(entry, added_lines, total_lines)`.
+pub async fn append_memory_file(
+    paths: &OperonPaths,
+    locks: &PathLockRegistry,
+    filename: &str,
+    content: &str,
+) -> Result<(MemoryFileEntry, usize, usize)> {
+    let valid_name = validate_memory_filename(filename)?;
+    let target = resolve_memory_path(paths, &valid_name)?;
+    let lock = locks.lock_for(&target);
+    let _guard = lock.lock().await;
+
+    let added_lines = content.lines().count();
+    let addition = content.to_string();
+    let path_owned = target.clone();
+    let (size_bytes, total_lines, updated_at) = tokio::task::spawn_blocking(move || {
+        let mut next_content = if path_owned.exists() {
+            let mut existing =
+                fs::read_to_string(&path_owned).map_err(|e| OperonError::io(&path_owned, e))?;
+            if !existing.is_empty()
+                && !existing.ends_with('\n')
+                && !addition.is_empty()
+                && !addition.starts_with('\n')
+            {
+                existing.push('\n');
+            }
+            existing.push_str(&addition);
+            existing
+        } else {
+            addition
+        };
+        let total_lines = next_content.lines().count();
+        let bytes = std::mem::take(&mut next_content).into_bytes();
+        let size_bytes = bytes.len() as u64;
+        crate::config::atomic::atomic_write_bytes(&path_owned, &bytes)?;
+        let updated_at = fs::metadata(&path_owned)
+            .ok()
+            .and_then(|m| m.modified().ok());
+        Ok::<_, OperonError>((size_bytes, total_lines, updated_at))
+    })
+    .await
+    .map_err(|e| OperonError::Session(format!("blocking memory append failed: {e}")))??;
+
+    Ok((
+        MemoryFileEntry {
+            filename: valid_name.clone(),
+            size_bytes,
+            updated_at: format_modified_iso(updated_at),
+            protected: is_protected_memory_file(&valid_name),
+        },
+        added_lines,
+        total_lines,
+    ))
+}
+
 /// Deletes a non-protected `<topic>.md` memory file from `~/.operon/memory/`.
 ///
 /// Rejects deleting `SOUL.md` or `MEMORY.md` with [`OperonError::ProtectedFile`].
@@ -337,6 +396,19 @@ mod tests {
             .await
             .expect("read topic");
         assert_eq!(read_back.content, "# Topic\nHello");
+
+        // Appending under lock creates separating newline when missing.
+        let (appended, added, total) =
+            append_memory_file(&ctx.paths, &ctx.locks, "a-topic.md", "World")
+                .await
+                .expect("append topic");
+        assert_eq!(added, 1);
+        assert_eq!(total, 3);
+        assert!(!appended.protected);
+        let after_append = read_memory_file(&ctx.paths, &ctx.locks, "a-topic.md")
+            .await
+            .expect("read after append");
+        assert_eq!(after_append.content, "# Topic\nHello\nWorld");
 
         // Deleting SOUL.md or MEMORY.md must fail with ProtectedFile (-32001).
         let err = delete_memory_file(&ctx.paths, &ctx.locks, "SOUL.md")
