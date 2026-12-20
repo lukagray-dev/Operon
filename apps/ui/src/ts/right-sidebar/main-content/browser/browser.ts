@@ -181,16 +181,58 @@ function init(): void {
     const tab = rightSidebarState.openTab({ kind: "browser", forceNew: true });
     void navigateBrowser(tab.id, url);
   });
+  getRpc().onNotification<{ url: string }>("browser.popup_open_tab", ({ url }) => {
+    openBrowser(url);
+  });
+  getRpc().onNotification<{ tabId: string; url: string }>(
+    "browser.agent_open_tab",
+    ({ tabId, url }) => {
+      const existing = rightSidebarState.getTabs().find((t) => t.id === tabId);
+      if (existing) {
+        rightSidebarState.selectTab(existing.id);
+      } else {
+        rightSidebarState.openTab({ id: tabId, kind: "browser", forceNew: true });
+      }
+      browserTab(tabId).page = {
+        url,
+        title: "",
+        back: false,
+        forward: false,
+        loading: true,
+      };
+      appState.setRightSidebarOpen(true);
+      layoutKey = "";
+      scheduleLayout();
+      publish();
+    },
+  );
+  getRpc().onNotification<{ tabId: string }>("browser.agent_focus_tab", ({ tabId }) => {
+    const existing = rightSidebarState.getTabs().find((t) => t.id === tabId);
+    if (existing) {
+      rightSidebarState.selectTab(existing.id);
+      appState.setRightSidebarOpen(true);
+    }
+  });
+  getRpc().onNotification<{ tabId: string }>("browser.agent_close_tab", ({ tabId }) => {
+    tabs.delete(tabId);
+    rightSidebarState.closeTab(tabId);
+  });
   getRpc().onNotification("browser.downloads", () => {
     document.dispatchEvent(new Event("operon-browser-downloads"));
   });
+}
+
+/** Registers Desktop browser notification listeners at startup so agent-opened tabs open the right sidebar even before a manual Browser tab exists. */
+export function initBrowserNotifications(): void {
+  init();
 }
 
 export function openBrowser(input?: string): void {
   init();
   const tab = rightSidebarState.openTab({ kind: "browser", forceNew: true });
   appState.setRightSidebarOpen(true);
-  void navigateBrowser(tab.id, input?.trim() || "https://www.google.com/");
+  const homeUrl = appState.getBrowserPreferences().home_url?.trim() || "https://www.google.com/";
+  void navigateBrowser(tab.id, input?.trim() || homeUrl);
 }
 
 export function renderBrowser(container: HTMLElement, id: string): void {
@@ -227,7 +269,7 @@ export function suspendBrowser(): void {
 export async function navigateBrowser(id: string, input: string): Promise<void> {
   const tab = browserTab(id);
   try {
-    const url = resolveBrowserAddress(input);
+    const url = resolveBrowserAddress(input, appState.getBrowserPreferences());
     if (!url) return;
     const revision = ++tab.revision;
     tab.error = "";

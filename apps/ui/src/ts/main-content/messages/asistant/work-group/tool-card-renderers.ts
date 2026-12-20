@@ -8,7 +8,7 @@
  */
 
 import { getRpc } from "../../../../shared/rpc.js";
-import type { SessionGetResult } from "../../../../shared/types.js";
+import type { SessionGetResult, TodoItem, TodoStatus } from "../../../../shared/types.js";
 import { copyTextToClipboard } from "../../markdown/markdown.js";
 import { escapeHtml } from "../../markdown/parser.js";
 import {
@@ -534,6 +534,80 @@ export function renderSubagentCard(item: WorkGroupToolItem): HTMLElement {
   }
 
   card.appendChild(body);
+  return card;
+}
+
+/** Parses the canonical `format_todos` raw-text banner into structured `TodoItem` rows. */
+export function parseTodoBannerItems(rawResult: string): TodoItem[] {
+  if (!rawResult) return [];
+  const items: TodoItem[] = [];
+  const lineRe = /^\[([ x~])\]\s+([^:]+):\s+(.*?)(?:\s+\((pending|in_progress|completed)\))?\s*$/;
+  for (const line of rawResult.split(/\r?\n/)) {
+    const match = lineRe.exec(line.trim());
+    if (!match) continue;
+    const [, marker, id, content, label] = match;
+    const status: TodoStatus =
+      label === "completed" || marker === "x"
+        ? "completed"
+        : label === "in_progress" || marker === "~"
+          ? "in_progress"
+          : "pending";
+    items.push({ id: id.trim(), content: content.trim(), status });
+  }
+  return items;
+}
+
+/** Builds a clean monochrome status indicator matching the minimal checklist UI. */
+export function createTodoStatusIndicator(status: TodoStatus): HTMLSpanElement {
+  const indicator = document.createElement("span");
+  indicator.className = `todo-status-indicator status-${status}`;
+  indicator.setAttribute("aria-hidden", "true");
+  return indicator;
+}
+
+/** Minimalist inline checklist card for `todo_create`, `todo_update`, and `todo_list`. */
+export function renderTodoCard(item: WorkGroupToolItem): HTMLElement {
+  const parsed = parseTodoBannerItems(item.tool_result);
+  let rows = parsed;
+  if (rows.length === 0 && item.tool_name.toLowerCase() === "todo_create") {
+    const args = parseJsonSafe(item.tool_args);
+    if (Array.isArray(args.items)) {
+      rows = args.items.map((text, idx) => ({
+        id: `todo_${String(idx + 1).padStart(2, "0")}`,
+        content: String(text),
+        status: "pending" as const,
+      }));
+    }
+  }
+
+  const card = document.createElement("div");
+  card.className = `tool-custom-card todo-checklist-card status-${item.tool_status}`;
+
+  if (rows.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "todo-checklist-empty";
+    empty.textContent =
+      item.tool_status === "running"
+        ? "Updating checklist..."
+        : item.tool_result || "Checklist is empty.";
+    card.appendChild(empty);
+    return card;
+  }
+
+  const list = document.createElement("ul");
+  list.className = "todo-checklist";
+  list.setAttribute("role", "list");
+  for (const todo of rows) {
+    const li = document.createElement("li");
+    li.className = `todo-item-row status-${todo.status}`;
+    li.appendChild(createTodoStatusIndicator(todo.status));
+    const label = document.createElement("span");
+    label.className = "todo-item-text";
+    label.textContent = todo.content;
+    li.appendChild(label);
+    list.appendChild(li);
+  }
+  card.appendChild(list);
   return card;
 }
 

@@ -177,6 +177,11 @@ pub enum SessionEvent {
         /// Generated compaction checkpoint summary.
         summary: String,
     },
+    /// Signals that the model's session-scoped todo checklist changed (`todo_create` / `todo_update`).
+    TodosUpdated {
+        /// Full updated checklist matching `bundle.todos`.
+        todos: Vec<crate::context::types::TodoItem>,
+    },
     /// Updates the UI context usage gauge after a model response.
     TokenUsageUpdated {
         /// Prompt/input tokens consumed.

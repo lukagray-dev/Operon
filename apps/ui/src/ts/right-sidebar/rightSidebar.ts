@@ -9,7 +9,11 @@
  * - Main Content (`main-content/`): Empty State or dedicated Explorer + Editor (and future tabs)
  */
 
-import { renderBrowser, suspendBrowser } from "./main-content/browser/browser.js";
+import {
+  initBrowserNotifications,
+  renderBrowser,
+  suspendBrowser,
+} from "./main-content/browser/browser.js";
 import { messagesState } from "../main-content/messages/shared/state.js";
 import { appState } from "../shared/state.js";
 import type { HostKind } from "../shared/types.js";
@@ -255,7 +259,10 @@ function setupDesktopResizeHandle(host: HostKind): void {
 /** Initializes the cross-surface Right Sidebar (`apps/ui/src/ts/right-sidebar/`). */
 export function initRightSidebar(host: HostKind): void {
   setupDesktopResizeHandle(host);
-  if (host === "desktop") initTerminalNotifications();
+  if (host === "desktop") {
+    initTerminalNotifications();
+    initBrowserNotifications();
+  }
   initSideChats();
 
   setExplorerCacheUpdateListener(() => {

@@ -11,10 +11,11 @@ pub mod permissions;
 pub mod profile;
 
 pub use app::{
-    APP_CONFIG_SCHEMA_VERSION, AppBehaviorConfig, AppConfig, AppSyncConfig, AppUiPreferences,
-    AppWorkspaceConfig, AssistantFontName, CloseButtonAction, CodeBlockThemeId,
-    DEFAULT_MAX_MEDIA_SYNC_BYTES, DEFAULT_WORKSPACE_DIR, MonoFontName, TableThemeId,
-    ThinkingOrbStyleId, UiFontName,
+    APP_CONFIG_SCHEMA_VERSION, AgentBrowserTarget, AppBehaviorConfig, AppBrowserConfig, AppConfig,
+    AppSyncConfig, AppUiPreferences, AppWorkspaceConfig, AssistantFontName, BrowserLinkTarget,
+    BrowserPopupPolicy, BrowserSearchEngine, CloseButtonAction, CodeBlockThemeId,
+    DEFAULT_BROWSER_HOME_URL, DEFAULT_MAX_MEDIA_SYNC_BYTES, DEFAULT_WORKSPACE_DIR, MonoFontName,
+    TableThemeId, ThinkingOrbStyleId, UiFontName, validate_browser_http_url,
 };
 pub use cron::{
     CRON_SCHEMA_VERSION, CronConfig, CronDeliveryConfig, CronJobConfig, CronModelConfig,

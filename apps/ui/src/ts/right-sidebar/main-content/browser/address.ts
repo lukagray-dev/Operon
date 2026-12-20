@@ -1,5 +1,38 @@
-﻿/** Apply the same address rules in the empty state and the Browser toolbar. */
-export function resolveBrowserAddress(input: string): string | null {
+﻿import type { AppBrowserConfig } from "../../../shared/types.js";
+
+/** Builds a search URL for a non-URL omnibox query using the configured search engine. */
+export function buildSearchQueryUrl(
+  query: string,
+  browser?: Pick<AppBrowserConfig, "search_engine" | "custom_search_url">,
+): string {
+  const engine = browser?.search_engine ?? "google";
+  if (engine === "duckduckgo") {
+    const search = new URL("https://duckduckgo.com/");
+    search.searchParams.set("q", query);
+    return search.href;
+  }
+  if (engine === "bing") {
+    const search = new URL("https://www.bing.com/search");
+    search.searchParams.set("q", query);
+    return search.href;
+  }
+  if (engine === "custom" && browser?.custom_search_url?.includes("{query}")) {
+    const raw = browser.custom_search_url.replace("{query}", encodeURIComponent(query));
+    const parsed = new URL(raw);
+    if (["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password) {
+      return parsed.href;
+    }
+  }
+  const search = new URL("https://www.google.com/search");
+  search.searchParams.set("q", query);
+  return search.href;
+}
+
+/** Apply the same address rules in the empty state and the Browser toolbar. */
+export function resolveBrowserAddress(
+  input: string,
+  browser?: Pick<AppBrowserConfig, "search_engine" | "custom_search_url">,
+): string | null {
   const value = input.trim();
   if (!value) return null;
 
@@ -20,7 +53,5 @@ export function resolveBrowserAddress(input: string): string | null {
     throw new Error("Only HTTP and HTTPS addresses are supported.");
   }
 
-  const search = new URL("https://www.google.com/search");
-  search.searchParams.set("q", value);
-  return search.href;
+  return buildSearchQueryUrl(value, browser);
 }

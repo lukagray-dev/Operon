@@ -17,6 +17,9 @@ pub const DEFAULT_MAX_MEDIA_SYNC_BYTES: u64 = 10 * 1024 * 1024;
 /// Default portable workspace directory path.
 pub const DEFAULT_WORKSPACE_DIR: &str = "~/.operon/workspace";
 
+/// Default start page URL for Operon's built-in browser.
+pub const DEFAULT_BROWSER_HOME_URL: &str = "https://www.google.com/";
+
 /// Bundled monospace font names persisted in `config/config.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum MonoFontName {
@@ -270,6 +273,162 @@ impl Default for AppBehaviorConfig {
     }
 }
 
+/// Target browser used when opening web links from chat or UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserLinkTarget {
+    /// Host built-in browser (Operon WebView on Desktop, Simple Browser on VS Code).
+    #[default]
+    Builtin,
+    /// OS default external browser.
+    External,
+}
+
+/// Target browser used when executing agent `browser_*` automation tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentBrowserTarget {
+    /// Built-in browser (Operon WebView on Desktop, active Chrome window on Chrome).
+    #[default]
+    Builtin,
+    /// External Chromium browser connected over CDP.
+    External,
+}
+
+/// Policy for `window.open` / `target="_blank"` popups inside Desktop's built-in browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserPopupPolicy {
+    /// Block popups and show a non-intrusive toast notification.
+    #[default]
+    BlockNotify,
+    /// Open popups automatically in a new Right Sidebar Browser tab.
+    NewTab,
+    /// Open popups in the OS default external browser.
+    External,
+}
+
+/// Search engine used for non-URL omnibox queries in the built-in browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserSearchEngine {
+    /// Google Search (`https://www.google.com/search?q=...`).
+    #[default]
+    Google,
+    /// DuckDuckGo (`https://duckduckgo.com/?q=...`).
+    Duckduckgo,
+    /// Bing (`https://www.bing.com/search?q=...`).
+    Bing,
+    /// User-supplied template URL containing `{query}`.
+    Custom,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+fn default_browser_home_url() -> String {
+    DEFAULT_BROWSER_HOME_URL.to_string()
+}
+
+/// Built-in & agent browser preferences stored under `config.json -> browser`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppBrowserConfig {
+    /// Where clicking web links opens (`builtin` or `external`).
+    pub open_links_in: BrowserLinkTarget,
+    /// Where agent `browser_*` tools execute (`builtin` or `external`).
+    pub agent_browser_target: AgentBrowserTarget,
+    /// Default search engine for non-URL queries in the built-in browser.
+    pub search_engine: BrowserSearchEngine,
+    /// Custom search URL template containing `{query}` when `search_engine == custom`.
+    pub custom_search_url: String,
+    /// Start page URL opened for blank built-in browser tabs on Desktop.
+    #[serde(default = "default_browser_home_url")]
+    pub home_url: String,
+    /// Prompt for a folder before saving every download on Desktop.
+    #[serde(default = "default_true")]
+    pub ask_download_location: bool,
+    /// Optional default download directory when `ask_download_location` is `false`.
+    pub default_download_dir: String,
+    /// Popup handling policy for Desktop's built-in browser.
+    pub popup_policy: BrowserPopupPolicy,
+    /// Keep cookies and site data across sessions in Desktop's built-in browser.
+    #[serde(default = "default_true")]
+    pub persistent_profile: bool,
+    /// Enable DevTools inspection on newly opened Desktop built-in browser tabs.
+    pub devtools_enabled: bool,
+    /// Run agent browser automation without opening the right sidebar or a visible browser window.
+    pub headless_browser: bool,
+}
+
+impl Default for AppBrowserConfig {
+    fn default() -> Self {
+        Self {
+            open_links_in: BrowserLinkTarget::Builtin,
+            agent_browser_target: AgentBrowserTarget::Builtin,
+            search_engine: BrowserSearchEngine::Google,
+            custom_search_url: String::new(),
+            home_url: DEFAULT_BROWSER_HOME_URL.to_string(),
+            ask_download_location: true,
+            default_download_dir: String::new(),
+            popup_policy: BrowserPopupPolicy::BlockNotify,
+            persistent_profile: true,
+            devtools_enabled: false,
+            headless_browser: false,
+        }
+    }
+}
+
+/// Validates an HTTP(S) URL without embedded credentials (used for `home_url` and search templates).
+pub fn validate_browser_http_url(raw: &str, label: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let parsed = url::Url::parse(trimmed).map_err(|_| format!("Invalid {label}: expected an HTTP or HTTPS URL."))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err(format!(
+            "Invalid {label}: only HTTP and HTTPS URLs without credentials are supported."
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+impl AppBrowserConfig {
+    /// Normalizes defaults and validates URLs before persisting `config/config.json`.
+    pub fn validate_and_normalize(&mut self) -> Result<(), String> {
+        let home = self.home_url.trim();
+        self.home_url = if home.is_empty() {
+            DEFAULT_BROWSER_HOME_URL.to_string()
+        } else {
+            validate_browser_http_url(home, "home_url")?
+        };
+        let custom = self.custom_search_url.trim();
+        if !custom.is_empty() {
+            if !custom.contains("{query}") {
+                return Err(
+                    "Invalid custom_search_url: template must include the {query} placeholder."
+                        .to_string(),
+                );
+            }
+            let sample = custom.replace("{query}", "operon");
+            validate_browser_http_url(&sample, "custom_search_url")?;
+            self.custom_search_url = custom.to_string();
+        } else if self.search_engine == BrowserSearchEngine::Custom {
+            return Err(
+                "Invalid custom_search_url: provide a URL template with {query} when search_engine is custom."
+                    .to_string(),
+            );
+        } else {
+            self.custom_search_url.clear();
+        }
+        self.default_download_dir = self.default_download_dir.trim().to_string();
+        Ok(())
+    }
+}
+
 /// Root `~/.operon/config/config.json` application configuration schema.
 ///
 /// Matches `AppConfig` in `apps/ui/src/ts/shared/types.ts` 1:1.
@@ -285,6 +444,9 @@ pub struct AppConfig {
     pub sync: AppSyncConfig,
     /// Desktop and session behavior flags.
     pub behavior: AppBehaviorConfig,
+    /// Built-in and agent browser preferences.
+    #[serde(default)]
+    pub browser: AppBrowserConfig,
 }
 
 impl Default for AppConfig {
@@ -295,6 +457,7 @@ impl Default for AppConfig {
             workspace: AppWorkspaceConfig::default(),
             sync: AppSyncConfig::default(),
             behavior: AppBehaviorConfig::default(),
+            browser: AppBrowserConfig::default(),
         }
     }
 }
@@ -322,5 +485,57 @@ mod tests {
     fn close_button_action_rejects_invalid_numbers() {
         let err = serde_json::from_str::<CloseButtonAction>("2").unwrap_err();
         assert!(err.to_string().contains("invalid close_button_action"));
+    }
+
+    #[test]
+    fn legacy_app_config_without_browser_section_uses_builtin_defaults() {
+        let legacy = serde_json::json!({
+            "version": 1,
+            "ui": AppUiPreferences::default(),
+            "workspace": AppWorkspaceConfig::default(),
+            "sync": AppSyncConfig::default(),
+            "behavior": AppBehaviorConfig::default(),
+        });
+        let cfg: AppConfig = serde_json::from_value(legacy).expect("deserialize legacy AppConfig");
+        assert_eq!(cfg.browser.open_links_in, BrowserLinkTarget::Builtin);
+        assert_eq!(cfg.browser.agent_browser_target, AgentBrowserTarget::Builtin);
+        assert_eq!(cfg.browser.search_engine, BrowserSearchEngine::Google);
+        assert_eq!(cfg.browser.home_url, DEFAULT_BROWSER_HOME_URL);
+        assert!(cfg.browser.ask_download_location);
+        assert_eq!(cfg.browser.popup_policy, BrowserPopupPolicy::BlockNotify);
+        assert!(cfg.browser.persistent_profile);
+        assert!(!cfg.browser.devtools_enabled);
+        assert!(!cfg.browser.headless_browser);
+    }
+
+    #[test]
+    fn browser_config_validates_home_and_custom_search_urls() {
+        let mut bad_home = AppBrowserConfig {
+            home_url: "javascript:alert(1)".to_string(),
+            ..Default::default()
+        };
+        assert!(bad_home.validate_and_normalize().is_err());
+
+        let mut cred_home = AppBrowserConfig {
+            home_url: "https://user:pass@example.com".to_string(),
+            ..Default::default()
+        };
+        assert!(cred_home.validate_and_normalize().is_err());
+
+        let mut missing_placeholder = AppBrowserConfig {
+            search_engine: BrowserSearchEngine::Custom,
+            custom_search_url: "https://kagi.com/search?q=test".to_string(),
+            ..Default::default()
+        };
+        assert!(missing_placeholder.validate_and_normalize().is_err());
+
+        let mut ok_custom = AppBrowserConfig {
+            search_engine: BrowserSearchEngine::Custom,
+            custom_search_url: "https://kagi.com/search?q={query}".to_string(),
+            home_url: "   ".to_string(),
+            ..Default::default()
+        };
+        ok_custom.validate_and_normalize().expect("valid custom search");
+        assert_eq!(ok_custom.home_url, DEFAULT_BROWSER_HOME_URL);
     }
 }

@@ -20,6 +20,7 @@ import {
   renderGenericToolCard,
   renderSearchCard,
   renderSubagentCard,
+  renderTodoCard,
   renderWebCard,
 } from "./tool-card-renderers.js";
 import { buildToolHeaderPresentation } from "./tool-file-meta.js";
@@ -51,6 +52,11 @@ export function isSearchTool(name: string): boolean {
   return n === "grep_search" || n === "glob_search" || n === "memory_search";
 }
 
+export function isTodoTool(name: string): boolean {
+  const n = name.toLowerCase();
+  return n === "todo_create" || n === "todo_update" || n === "todo_list";
+}
+
 export function isWebTool(name: string): boolean {
   const n = name.toLowerCase();
   return (
@@ -69,6 +75,7 @@ export function getItemIconClass(name: string): string {
   if (isReadTool(n)) return "icon-tool-read";
   if (isEditTool(n)) return "icon-tool-edit";
   if (isSearchTool(n)) return "icon-tool-search";
+  if (isTodoTool(n)) return "icon-tool-list";
   if (isWebTool(n)) return "icon-tool-web";
   return "icon-tool-general";
 }
@@ -155,6 +162,19 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
 
   if (n === "subagent") {
     return typeof args.title === "string" ? `Subagent: ${args.title}` : "Running subagent";
+  }
+
+  if (n === "todo_create") {
+    const count = Array.isArray(args.items) ? args.items.length : 0;
+    return count > 0 ? `Created ${count} todo${count === 1 ? "" : "s"}` : "Created todos";
+  }
+
+  if (n === "todo_update") {
+    return "Updated todos";
+  }
+
+  if (n === "todo_list") {
+    return "Listed todos";
   }
 
   if (n === "browser_tabs") {
@@ -251,6 +271,9 @@ function createSpecificToolCard(item: WorkGroupItem & { kind: "tool" }): HTMLEle
   }
   if (isSearchTool(name) || isListTool(name)) {
     return renderSearchCard(item);
+  }
+  if (isTodoTool(name)) {
+    return renderTodoCard(item);
   }
   if (isWebTool(name)) {
     return renderWebCard(item);

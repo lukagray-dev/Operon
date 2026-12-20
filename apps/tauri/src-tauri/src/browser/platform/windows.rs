@@ -235,6 +235,25 @@ pub(in crate::browser) async fn clear_site_data(view: &Webview, url: &tauri::Url
     Ok(())
 }
 
+/// Clears only cookies and site storage (preserving cache and browsing history).
+pub(in crate::browser) async fn clear_all_cookies_and_site_data(view: &Webview) -> Result<()> {
+    cdp(view, "Network.clearBrowserCookies", json!({})).await?;
+    if let Ok(url) = view.url()
+        && matches!(url.scheme(), "http" | "https")
+    {
+        let _ = cdp(
+            view,
+            "Storage.clearDataForOrigin",
+            json!({
+                "origin": url.origin().ascii_serialization(),
+                "storageTypes": "cookies,local_storage,indexeddb,service_workers,websql"
+            }),
+        )
+        .await;
+    }
+    Ok(())
+}
+
 /// Keep only the engine's visible security state and certificate summary.
 /// The raw certificate chain has no role in the site information panel.
 pub(in crate::browser) async fn watch_security(

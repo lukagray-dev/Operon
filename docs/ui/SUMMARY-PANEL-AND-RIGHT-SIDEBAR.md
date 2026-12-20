@@ -20,6 +20,7 @@ This document specifies the **Session Summary / Overview Panel** (`apps/ui/src/t
 * **Header:** `Overview` title + `⋮` overflow menu (`Dock Panel` / `Float Panel` when wide, `Refresh`, `Close Overview`).
 * **Primary Navigation Rows:** `Review`, `Files`, `Terminal`, and `Side Chat` (calling `appState.openSummaryTarget(...)` and rendering lightweight inline previews inside `#summary-panel` until full Right Sidebar sub-views are mounted).
 * **Session-Derived Sections:**
+  * **Todos (Work mode only, Desktop & VS Code):** Live checklist hydrated from `bundle.todos` and updated mid-turn via `SessionEvent::TodosUpdated`, with completed/total badge (`2/5`) and monochrome status indicators. Mobile shows todos inline only.
   * **Artifacts:** Extracted from `create_plan` and `.operon/` / `SUMMARY.md` / `PLAN.md` writes with count badge and inline preview.
   * **Media:** Extracted from `media_ref` user attachments and `view_media` calls with count badge and size metadata.
 

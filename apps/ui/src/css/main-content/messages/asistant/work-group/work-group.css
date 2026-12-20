@@ -240,6 +240,112 @@
   padding: 1px 4px;
 }
 
+/* Minimalist Monochrome Todo Checklist (inline tool card + shared session section) */
+.todo-checklist-card {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: var(--bg-surface-1);
+}
+
+.todo-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.todo-checklist-empty {
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.todo-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.right-sidebar-todo-row {
+  padding: 4px 8px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+
+.todo-item-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.todo-item-row.status-completed .todo-item-text {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
+}
+
+.todo-status-indicator {
+  position: relative;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Pending: thin monochrome outline circle */
+.todo-status-indicator.status-pending::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1.25px solid var(--text-secondary);
+  box-sizing: border-box;
+}
+
+/* In progress: crisp monochrome double vertical bars matching reference UI */
+.todo-status-indicator.status-in_progress::before,
+.todo-status-indicator.status-in_progress::after {
+  content: "";
+  width: 2.5px;
+  height: 9px;
+  border: 1px solid var(--text-secondary);
+  border-radius: 1px;
+  box-sizing: border-box;
+}
+
+.todo-status-indicator.status-in_progress {
+  gap: 2px;
+}
+
+/* Completed: subtle monochrome check circle */
+.todo-status-indicator.status-completed::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1.25px solid var(--text-primary);
+  box-sizing: border-box;
+}
+
+.todo-status-indicator.status-completed::after {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 3px;
+  border-left: 1.5px solid var(--text-primary);
+  border-bottom: 1.5px solid var(--text-primary);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+}
+
 .work-group-tool-header {
   height: 22px;
   width: 100%;

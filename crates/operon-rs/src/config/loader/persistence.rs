@@ -125,6 +125,9 @@ impl ConfigStore {
         if next.workspace.default_dir.trim().is_empty() {
             next.workspace.default_dir = DEFAULT_WORKSPACE_DIR.to_string();
         }
+        next.browser
+            .validate_and_normalize()
+            .map_err(|msg| OperonError::Validation(format!("{msg} (config/config.json -> browser)")))?;
         write_json_locked(&self.locks, &self.paths.app_config_json(), &next).await?;
         Ok(next)
     }

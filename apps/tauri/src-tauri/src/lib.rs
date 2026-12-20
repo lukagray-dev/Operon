@@ -959,18 +959,28 @@ async fn rpc_call(
 
     let reply = bridge.call(&payload).await?;
 
-    // Apply updated Desktop System & Window Behavior immediately after `settings.save_app`.
+    // Apply updated Desktop System & Window Behavior and Browser preferences immediately after `settings.save_app`.
     if is_save_app
         && let Ok(parsed_reply) = serde_json::from_str::<Value>(&reply)
-        && let Some(behavior_val) = parsed_reply
+    {
+        if let Some(behavior_val) = parsed_reply
             .get("result")
             .and_then(|r| r.get("app"))
             .and_then(|a| a.get("behavior"))
-        && let Ok(updated_behavior) =
-            serde_json::from_value::<AppBehaviorConfig>(behavior_val.clone())
-        && let Some(state) = app.try_state::<DesktopBehaviorState>()
-    {
-        state.apply_config(&app, updated_behavior);
+            && let Ok(updated_behavior) =
+                serde_json::from_value::<AppBehaviorConfig>(behavior_val.clone())
+            && let Some(state) = app.try_state::<DesktopBehaviorState>()
+        {
+            state.apply_config(&app, updated_behavior);
+        }
+        if parsed_reply
+            .get("result")
+            .and_then(|r| r.get("app"))
+            .and_then(|a| a.get("browser"))
+            .is_some()
+        {
+            browsers.reload_config();
+        }
     }
 
     Ok(reply)

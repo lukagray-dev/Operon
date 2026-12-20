@@ -238,3 +238,25 @@ pub(in crate::browser) async fn clear_site_data(view: &Webview, url: &tauri::Url
     .map_err(|e| e.to_string())?;
     receive(response).await
 }
+
+/// Clears only cookies and site storage (excluding HTTP/disk caches).
+pub(in crate::browser) async fn clear_all_cookies_and_site_data(view: &Webview) -> Result<()> {
+    use webkit2gtk::{WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
+    let (send, response) = tokio::sync::oneshot::channel();
+    view.with_webview(move |platform| {
+        let Some(manager) = platform.inner().website_data_manager() else {
+            let _ = send.send(Err("The browser data store is unavailable.".into()));
+            return;
+        };
+        let types = WebsiteDataTypes::COOKIES
+            | WebsiteDataTypes::LOCAL_STORAGE
+            | WebsiteDataTypes::SESSION_STORAGE
+            | WebsiteDataTypes::INDEXEDDB_DATABASES
+            | WebsiteDataTypes::WEBSQL_DATABASES;
+        manager.clear(types, glib::TimeSpan::from_seconds(0), gio::Cancellable::NONE, move |res| {
+            let _ = send.send(res.map_err(|error| error.to_string()));
+        });
+    })
+    .map_err(|e| e.to_string())?;
+    receive(response).await
+}

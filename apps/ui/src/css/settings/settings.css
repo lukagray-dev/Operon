@@ -473,6 +473,31 @@ html[data-host="mobile"] .settings-content-viewport {
   cursor: pointer;
 }
 
+.settings-url-input {
+  width: min(300px, 100%);
+  flex-shrink: 0;
+}
+
+.settings-link-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: opacity 140ms ease;
+}
+
+.settings-link-btn:hover {
+  opacity: 0.78;
+}
+
 .settings-input.is-mono {
   font-family: var(--mono-font);
   font-size: 12px;
@@ -772,6 +797,7 @@ html[data-host="mobile"] .settings-content-viewport {
   }
 
   .settings-input-wrap,
+  .settings-url-input,
   .settings-path-control,
   .settings-select {
     width: 100%;

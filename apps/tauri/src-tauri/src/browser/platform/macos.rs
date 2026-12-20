@@ -201,3 +201,39 @@ pub(in crate::browser) async fn clear_site_data(view: &Webview, url: &tauri::Url
     .map_err(|e| e.to_string())?;
     receive(response).await
 }
+
+/// Clears only cookies and site storage (excluding disk/memory caches).
+pub(in crate::browser) async fn clear_all_cookies_and_site_data(view: &Webview) -> Result<()> {
+    use objc2::MainThreadMarker;
+    use objc2_foundation::{NSDate, NSSet, NSString};
+    use objc2_web_kit::WKWebsiteDataStore;
+    let (send, response) = tokio::sync::oneshot::channel();
+    view.with_webview(move |platform| {
+        let Some(_main) = MainThreadMarker::new() else {
+            let _ = send.send(Err("The browser data store is unavailable.".into()));
+            return;
+        };
+        let engine = unsafe { &*platform.inner().cast::<WKWebView>() };
+        let store = unsafe { engine.configuration().websiteDataStore() };
+        let types = NSSet::from_slice(&[
+            &*NSString::from_str("WKWebsiteDataTypeCookies"),
+            &*NSString::from_str("WKWebsiteDataTypeLocalStorage"),
+            &*NSString::from_str("WKWebsiteDataTypeSessionStorage"),
+            &*NSString::from_str("WKWebsiteDataTypeIndexedDBDatabases"),
+            &*NSString::from_str("WKWebsiteDataTypeWebSQLDatabases"),
+            &*NSString::from_str("WKWebsiteDataTypeServiceWorkerRegistrations"),
+        ]);
+        let since = unsafe { NSDate::distantPast() };
+        let send = RefCell::new(Some(send));
+        let completion = RcBlock::new(move || {
+            if let Some(send) = send.borrow_mut().take() {
+                let _ = send.send(Ok(()));
+            }
+        });
+        unsafe {
+            store.removeDataOfTypes_modifiedSince_completionHandler(&types, &since, &completion);
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    receive(response).await
+}

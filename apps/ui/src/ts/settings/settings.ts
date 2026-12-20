@@ -23,6 +23,7 @@ import { getSettingsBundleIpc, openSettingsHostTabIpc } from "./ipc.js";
 import { SETTINGS_CATEGORIES } from "./left-sidebar/categories.js";
 import { mountSettingsSidebar } from "./left-sidebar/sidebar.js";
 import { renderAboutPanel } from "./main-content/about/about.js";
+import { renderBrowserPanel } from "./main-content/browser/browser.js";
 import {
   cleanupAppearanceOrbs,
   renderAppearancePanel,
@@ -61,6 +62,7 @@ export function handleSettingsMobileBack(): boolean {
 function applyBootBundleToAppState(bundle: SettingsBundle): void {
   applyUiPreferencesToDocument(bundle.app.ui);
   appState.setUiPreferences(bundle.app.ui);
+  appState.setBrowserPreferences(bundle.app.browser);
   appState.setAutoApprove(bundle.app.behavior.global_auto_approve_default);
   appState.setBehaviorPreferences({
     globalAutoApproveDefault: bundle.app.behavior.global_auto_approve_default,
@@ -107,6 +109,9 @@ function renderActiveCategoryPanel(
       return;
     case "permissions":
       renderPermissionsPanel(hostEl, bundle, host);
+      return;
+    case "browser":
+      renderBrowserPanel(hostEl, bundle, host);
       return;
     case "connectors":
       renderConnectorsPanel(hostEl, bundle, host);

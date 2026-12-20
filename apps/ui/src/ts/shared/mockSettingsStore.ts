@@ -267,6 +267,19 @@ function createInitialAppConfig(): AppConfig {
       auto_update_checks: true,
       telemetry_enabled: false,
     },
+    browser: {
+      open_links_in: "builtin",
+      agent_browser_target: "builtin",
+      search_engine: "google",
+      custom_search_url: "",
+      home_url: "https://www.google.com/",
+      ask_download_location: true,
+      default_download_dir: "",
+      popup_policy: "block_notify",
+      persistent_profile: true,
+      devtools_enabled: false,
+      headless_browser: false,
+    },
   };
 }
 

@@ -1,10 +1,13 @@
 //! Desktop browser commands terminate in Tauri. The daemon and browser agent
 //! adapters continue to own their separate, external browsing sessions.
 
+mod agent;
 mod downloads;
 pub(crate) mod panel;
 mod platform;
 
+use operon_rs::config::OperonPaths;
+use operon_rs::config::schema::{AppBrowserConfig, AppConfig, BrowserPopupPolicy};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -32,12 +35,40 @@ const MAX_CAPTURE: usize = 32 * 1024 * 1024;
 const PICKER: &str = include_str!("picker.js");
 const STOP_PICKER: &str = "(() => { globalThis.__operonPicker?.stop(); delete globalThis.__operonPicker; return true; })()";
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub(crate) struct Browsers {
     tabs: Arc<Mutex<HashMap<BrowserKey, Arc<Tab>>>>,
     downloads: Arc<Mutex<Vec<Download>>>,
     panels: panel::Panels,
+    agent_tabs: Arc<Mutex<agent::AgentTabRegistry>>,
+    config: Arc<Mutex<AppBrowserConfig>>,
     sequence: Arc<AtomicUsize>,
+}
+
+impl Default for Browsers {
+    fn default() -> Self {
+        let initial = load_browser_config_from_disk();
+        Self {
+            tabs: Arc::new(Mutex::new(HashMap::new())),
+            downloads: Arc::new(Mutex::new(Vec::new())),
+            panels: panel::Panels::default(),
+            agent_tabs: Arc::new(Mutex::new(agent::AgentTabRegistry::default())),
+            config: Arc::new(Mutex::new(initial)),
+            sequence: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+}
+
+fn load_browser_config_from_disk() -> AppBrowserConfig {
+    let Ok(paths) = OperonPaths::resolve_default() else {
+        return AppBrowserConfig::default();
+    };
+    let Ok(raw) = std::fs::read_to_string(paths.app_config_json()) else {
+        return AppBrowserConfig::default();
+    };
+    serde_json::from_str::<AppConfig>(&raw)
+        .map(|cfg| cfg.browser)
+        .unwrap_or_default()
 }
 
 struct Tab {
@@ -110,9 +141,24 @@ impl Browsers {
             .cloned()
     }
 
+    pub(crate) fn reload_config(&self) {
+        let next = load_browser_config_from_disk();
+        if let Ok(mut guard) = self.config.lock() {
+            *guard = next;
+        }
+    }
+
+    pub(super) fn browser_config(&self) -> AppBrowserConfig {
+        self.config
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
     /// Cleanup on window destruction prevents stale tabs from surviving a new app window.
     pub(crate) fn close_window(&self, owner: &str) {
         self.panels.forget(owner);
+        self.forget_agent_window(owner);
         let mut tabs = self.tabs.lock().unwrap();
         tabs.retain(|(window, tab), _| {
             if window != owner {
@@ -181,6 +227,7 @@ impl Browsers {
             let initial = Url::parse("about:blank").expect("valid blank document");
             #[cfg(not(target_os = "linux"))]
             let initial = url.clone();
+            let cfg = self.browser_config();
             let builder = WebviewBuilder::new(&tab.label, WebviewUrl::External(initial))
                 .focused(false)
                 .initialization_script_for_all_frames(format!(
@@ -188,7 +235,7 @@ impl Browsers {
                     include_str!("scrollbars.js"),
                     json!(include_str!("../../../../ui/src/css/shared/scrollbars.css")),
                 ))
-                .devtools(false)
+                .devtools(cfg.devtools_enabled)
                 .disable_drag_drop_handler()
                 .on_navigation(|next| next.as_str() == "about:blank" || uri(next.as_str()).is_ok())
                 .on_page_load({
@@ -206,14 +253,26 @@ impl Browsers {
                 .on_new_window({
                     let app = window.app_handle().clone();
                     let (owner, id) = key.clone();
+                    let popup_policy = cfg.popup_policy;
                     move |next, _| {
                         if uri(next.as_str()).is_ok() {
-                            notify(
-                                &app,
-                                &owner,
-                                "browser.popup",
-                                json!({"tabId": id, "url": next}),
-                            );
+                            match popup_policy {
+                                BrowserPopupPolicy::BlockNotify => notify(
+                                    &app,
+                                    &owner,
+                                    "browser.popup",
+                                    json!({"tabId": id, "url": next}),
+                                ),
+                                BrowserPopupPolicy::NewTab => notify(
+                                    &app,
+                                    &owner,
+                                    "browser.popup_open_tab",
+                                    json!({"tabId": id, "url": next}),
+                                ),
+                                BrowserPopupPolicy::External => {
+                                    let _ = platform::open_external(Path::new(next.as_str()).as_os_str());
+                                }
+                            }
                         }
                         NewWindowResponse::Deny
                     }
@@ -227,17 +286,25 @@ impl Browsers {
                 }
             });
             #[cfg(target_os = "windows")]
-            let builder = builder
-                .data_directory(browsing_directory)
-                .profile_identifier(PROFILE);
+            let builder = if cfg.persistent_profile {
+                builder
+                    .data_directory(browsing_directory)
+                    .profile_identifier(PROFILE)
+            } else {
+                builder.incognito(true)
+            };
             #[cfg(target_os = "macos")]
-            let builder = if platform::supports_persistent_profile() {
+            let builder = if cfg.persistent_profile && platform::supports_persistent_profile() {
                 builder.profile_identifier(PROFILE)
             } else {
                 builder.incognito(true)
             };
             #[cfg(target_os = "linux")]
-            let builder = builder.data_directory(browsing_directory);
+            let builder = if cfg.persistent_profile {
+                builder.data_directory(browsing_directory)
+            } else {
+                builder.incognito(true)
+            };
             let result = window.add_child(
                 builder,
                 PhysicalPosition::new(-2, -2),
@@ -317,6 +384,7 @@ impl Browsers {
             "browser.panel" => return panel::show(&self.panels, window, params),
             "browser.panel_close" => return panel::hide(&self.panels, window),
             "browser.downloads" => return Ok(json!(downloads::list(self, window.label()))),
+            "browser.clear_all_data" => return self.clear_all_cookies_and_site_data(window).await,
             "browser.reveal" => {
                 let id = params["id"].as_u64().ok_or("Invalid download.")?;
                 let path = downloads::list(self, window.label())
@@ -351,6 +419,7 @@ impl Browsers {
                 .unwrap()
                 .remove(&(window.label().to_owned(), id.to_owned()));
             if let Some(tab) = removed {
+                self.forget_agent_tab(window.label(), id);
                 let _guard = tab.operation.lock().await;
                 tab.picker_generation.fetch_add(1, Ordering::Relaxed);
                 if let Some(view) = window.get_webview(&tab.label) {
@@ -448,6 +517,73 @@ impl Browsers {
             }
             _ => Err("Unknown browser action.".to_owned()),
         }
+    }
+
+    async fn clear_all_cookies_and_site_data(&self, window: &Window) -> Result<Value> {
+        let open_views: Vec<Webview> = self
+            .tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((owner, _), _)| owner == window.label())
+            .filter_map(|(_, tab)| window.get_webview(&tab.label))
+            .collect();
+
+        if !open_views.is_empty() {
+            for view in open_views {
+                platform::clear_all_cookies_and_site_data(&view).await?;
+                if view.url().is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                    let _ = view.reload();
+                }
+            }
+            return Ok(json!({ "ok": true, "scope": "cookies_and_site_data" }));
+        }
+
+        // No browser tab is currently open: spin up a transient hidden view on the same profile so
+        // clearing cookies & site data works directly from Settings.
+        let temp_label = format!("browser-clear-{}", self.next_id());
+        let cfg = self.browser_config();
+        let builder = WebviewBuilder::new(
+            &temp_label,
+            WebviewUrl::External(Url::parse("about:blank").expect("valid blank URL")),
+        )
+        .focused(false)
+        .devtools(false)
+        .disable_drag_drop_handler();
+        #[cfg(not(target_os = "macos"))]
+        let browsing_directory = window
+            .path()
+            .app_data_dir()
+            .map_err(|error| error.to_string())?
+            .join("browser");
+        #[cfg(target_os = "windows")]
+        let builder = if cfg.persistent_profile {
+            builder
+                .data_directory(browsing_directory)
+                .profile_identifier(PROFILE)
+        } else {
+            builder.incognito(true)
+        };
+        #[cfg(target_os = "macos")]
+        let builder = if cfg.persistent_profile && platform::supports_persistent_profile() {
+            builder.profile_identifier(PROFILE)
+        } else {
+            builder.incognito(true)
+        };
+        #[cfg(target_os = "linux")]
+        let builder = if cfg.persistent_profile {
+            builder.data_directory(browsing_directory)
+        } else {
+            builder.incognito(true)
+        };
+        let view = window
+            .add_child(builder, PhysicalPosition::new(-2, -2), PhysicalSize::new(1, 1))
+            .map_err(|e| e.to_string())?;
+        let _ = view.hide();
+        let result = platform::clear_all_cookies_and_site_data(&view).await;
+        let _ = view.close();
+        result?;
+        Ok(json!({ "ok": true, "scope": "cookies_and_site_data" }))
     }
 
     async fn inspect(&self, view: &Webview, tab: &Tab) -> Result<Value> {

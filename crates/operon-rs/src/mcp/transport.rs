@@ -4,7 +4,7 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 
-use crate::config::schema::McpServerConfig;
+use crate::config::schema::{AgentBrowserTarget, McpServerConfig};
 
 /// Check the actual host, so a direct endpoint with a legacy URL in its
 /// path or query stays usable. Smithery retired these proxy domains.
@@ -27,12 +27,27 @@ pub(super) fn http_endpoint(config: &McpServerConfig) -> Result<url::Url, String
 }
 
 /// Launch the configured program directly, with its argument vector and environment.
-pub(super) fn stdio(config: &McpServerConfig) -> Result<TokioChildProcess, String> {
+/// Passes `OPERON_BROWSER_TARGET` (`"builtin"` | `"external"`) as a hint unless overridden by the server's own `env`.
+pub(super) fn stdio(
+    config: &McpServerConfig,
+    browser_target: AgentBrowserTarget,
+) -> Result<TokioChildProcess, String> {
     let command = config.command.as_deref().ok_or("Missing stdio command.")?;
     let mut process = tokio::process::Command::new(command);
     process.kill_on_drop(true);
     if let Some(args) = &config.args {
         process.args(args);
+    }
+    let target_str = match browser_target {
+        AgentBrowserTarget::Builtin => "builtin",
+        AgentBrowserTarget::External => "external",
+    };
+    let has_explicit_target = config
+        .env
+        .as_ref()
+        .is_some_and(|env| env.contains_key("OPERON_BROWSER_TARGET"));
+    if !has_explicit_target {
+        process.env("OPERON_BROWSER_TARGET", target_str);
     }
     if let Some(env) = &config.env {
         process.envs(env);

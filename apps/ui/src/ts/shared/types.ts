@@ -253,11 +253,14 @@ export interface SourceEntry {
   fetched_full_text?: boolean;
 }
 
+/** Status values for a session-scoped todo checklist entry. */
+export type TodoStatus = "pending" | "in_progress" | "completed";
+
 /** Session-scoped task entry tracked by `todo_create` / `todo_update`. */
 export interface TodoItem {
   id: string;
   content: string;
-  status: "pending" | "in_progress" | "completed";
+  status: TodoStatus;
 }
 
 /** Lineage metadata recorded on forked sessions (`session.fork`). */
@@ -424,6 +427,7 @@ export type SessionEventPayload =
       assigned_source_indices?: number[];
       file_outcomes?: FileOutcome[];
     }
+  | { type: "TodosUpdated"; todos: TodoItem[] }
   | { type: "TextDelta"; text: string }
   | {
       type: "WorkSpanClosed";
@@ -505,9 +509,17 @@ export interface SessionEventNotification {
 /** Active view mode for the shared `index.html` bundle (`workspace` chat vs `settings` tab). */
 export type AppViewKind = "workspace" | "settings";
 
-/** Canonical 7 Settings categories matching `apps/ui/src/ts/settings/main-content/`. */
+/** Canonical 9 Settings categories matching `apps/ui/src/ts/settings/main-content/`. */
 export type SettingsTabId =
-  "general" | "appearance" | "models" | "permissions" | "connectors" | "schedule" | "memory" | "about";
+  | "general"
+  | "appearance"
+  | "models"
+  | "permissions"
+  | "browser"
+  | "connectors"
+  | "schedule"
+  | "memory"
+  | "about";
 
 /** Bundled monospace font names persisted in `config/config.json`. */
 export type MonoFontName = "KodeMono" | "JetBrains Mono" | "Fira Code";
@@ -559,6 +571,33 @@ export interface AppBehaviorConfig {
   telemetry_enabled: boolean;
 }
 
+/** Target browser used when opening web links from chat or UI. */
+export type BrowserLinkTarget = "builtin" | "external";
+
+/** Target browser used when executing agent `browser_*` automation tools. */
+export type AgentBrowserTarget = "builtin" | "external";
+
+/** Policy for `window.open` / `target="_blank"` popups inside Desktop's built-in browser. */
+export type BrowserPopupPolicy = "block_notify" | "new_tab" | "external";
+
+/** Search engine used for non-URL omnibox queries in the built-in browser. */
+export type BrowserSearchEngine = "google" | "duckduckgo" | "bing" | "custom";
+
+/** Built-in & agent browser preferences stored under `config.json -> browser`. */
+export interface AppBrowserConfig {
+  open_links_in: BrowserLinkTarget;
+  agent_browser_target: AgentBrowserTarget;
+  search_engine: BrowserSearchEngine;
+  custom_search_url: string;
+  home_url: string;
+  ask_download_location: boolean;
+  default_download_dir: string;
+  popup_policy: BrowserPopupPolicy;
+  persistent_profile: boolean;
+  devtools_enabled: boolean;
+  headless_browser?: boolean;
+}
+
 /** Root `~/.operon/config/config.json` application configuration schema. */
 export interface AppConfig {
   version: 1;
@@ -575,6 +614,7 @@ export interface AppConfig {
     firebase_database_url?: string;
   };
   behavior: AppBehaviorConfig;
+  browser?: AppBrowserConfig;
 }
 
 /** Single BYOK LLM provider entry stored in `~/.operon/config/profile.json`. */

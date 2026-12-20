@@ -21,6 +21,7 @@ import {
   resolveDevToolFileIcon,
   shouldChainWheelToConversation,
 } from "../src/ts/main-content/messages/asistant/work-group/tool-file-meta.js";
+import { parseTodoBannerItems } from "../src/ts/main-content/messages/asistant/work-group/tool-card-renderers.js";
 import {
   getToolFriendlyTitle,
   getWorkGroupSummaryText,
@@ -776,4 +777,43 @@ test("WorkGroup renders thinking deltas as formatted Markdown during streaming a
     if (prevDoc === undefined) delete g.document;
     else g.document = prevDoc;
   }
+});
+
+test("parseTodoBannerItems and MessagesStateManager keep todos live via TodosUpdated", () => {
+  const parsed = parseTodoBannerItems(
+    [
+      "=== Session Todos (3 items) ===",
+      "[x] todo_01: Inspect files (completed)",
+      "[~] todo_02: Wire backend (in_progress)",
+      "[ ] todo_03: Run tests (pending)",
+    ].join("\n"),
+  );
+  assert.deepEqual(parsed, [
+    { id: "todo_01", content: "Inspect files", status: "completed" },
+    { id: "todo_02", content: "Wire backend", status: "in_progress" },
+    { id: "todo_03", content: "Run tests", status: "pending" },
+  ]);
+
+  const messages = new MessagesStateManager();
+  messages.startOptimisticTurn("wrk_todos", "Plan the change");
+  messages.applySessionEvent("wrk_todos", {
+    type: "ToolCallStart",
+    call_id: "call_todo_1",
+    name: "todo_create",
+  });
+  const turn = messages.getItems().find((it) => it.kind === "assistant");
+  assert.ok(turn && turn.kind === "assistant");
+  const wg = turn.blocks.find((b) => b.kind === "work_group");
+  assert.ok(wg && wg.kind === "work_group");
+  const tool = wg.data.items.find((it) => it.kind === "tool");
+  assert.ok(tool && tool.kind === "tool");
+  assert.equal(tool.is_expanded, true);
+
+  messages.applySessionEvent("wrk_todos", {
+    type: "TodosUpdated",
+    todos: parsed,
+  });
+  assert.deepEqual(messages.getTodos(), parsed);
+  messages.clear();
+  assert.deepEqual(messages.getTodos(), []);
 });

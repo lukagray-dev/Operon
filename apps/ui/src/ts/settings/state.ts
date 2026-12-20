@@ -19,6 +19,9 @@ export function getCategoryAvailability(tab: SettingsTabId, host: HostKind): Set
   if (tab === "connectors" && host === "mobile") {
     return { desktopOnly: true, badgeLabel: "Runs on Work host" };
   }
+  if (tab === "browser" && host === "mobile") {
+    return { desktopOnly: true, badgeLabel: "Runs on Work host" };
+  }
   if (tab === "schedule" && host !== "desktop") {
     return { desktopOnly: true, badgeLabel: "Desktop only" };
   }

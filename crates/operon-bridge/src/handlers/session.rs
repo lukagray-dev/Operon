@@ -301,7 +301,18 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
 
     let runner = SessionRunner::new(state.session_store.clone(), state.provider_http.clone());
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let runner = runner.with_browser_host(state.browser_host_for_session(_bundle.host));
+    let browser_cfg = state
+        .config
+        .load_app()
+        .await
+        .map(|app| app.browser)
+        .unwrap_or_default();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    state.desktop_cdp.set_headless(browser_cfg.headless_browser);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let runner = runner.with_browser_host(
+        state.browser_host_for_session_with_target(_bundle.host, browser_cfg.agent_browser_target),
+    );
     let turn = TurnRequest {
         session_id: session_id.clone(),
         text: req.text,

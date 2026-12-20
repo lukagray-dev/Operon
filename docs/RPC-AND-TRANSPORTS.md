@@ -156,6 +156,7 @@ All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirr
 | `session.event` (`TextDelta` / `ThinkingDelta`) | `session_id`, `text` | Live Markdown & reasoning stream in `main-content/` |
 | `session.event` (`WorkSpanTick` / `WorkSpanClosed`) | `session_id`, `span_id`, `duration_ms`, `before_content_index` | `Working... 1s` $\rightarrow$ `Worked for 12s` pills |
 | `session.event` (`ToolCallStart` / `ToolCallArgsReady` / `ToolCallProgress` / `ToolCallResult`) | `session_id`, `call_id`, `name`, `is_error`, `duration_ms` | Expandable tool cards & raw-text previews |
+| `session.event` (`TodosUpdated`) | `session_id`, `todos` | Live session checklist sync for Summary Panel & Right Sidebar (`todo_create` / `todo_update`) |
 | `session.event` (`ApprovalRequired` / `OutOfBoundsDirPrompt`) | `session_id`, `request_id`, `tool`, `path`, `choices` | Interactive Allow/Deny or 3-choice directory card |
 | `session.event` (`AskQuestion`) | `session_id`, `request_id`, `question`, `options` | Multiple-choice card + automatic `"Other"` input |
 | `session.event` (`SubagentSpawned` / `SubagentProgress` / `SubagentCompleted` / `SubagentFailed`) | `call_id`, `subagent_session_id`, `title` / `summary` / `error` | Collapsible subagent trace card |
@@ -165,15 +166,19 @@ All transports exchange UTF-8 JSON conforming strictly to **JSON-RPC 2.0** (mirr
 
 ### 4.2 Reverse-RPC `BrowserHost` Bridge (`host/browser_bridge.rs`)
 
-When `operon-rs` invokes any of the 6 `browser_*` tools (`tools/browser/`), execution flows through `operon_bridge::host::browser_bridge`:
+When `operon-rs` invokes any of the 6 `browser_*` tools (`tools/browser/`), `operon-bridge` selects the backend via `browser_host_for_session_with_target()` using `config.json -> browser.agent_browser_target` (default `"builtin"`):
+- **Desktop (`host == "desktop"`):** When `"builtin"` and Tauri spawns `operon --stdio` with `OPERON_HOST_CAPABILITY_BUILTIN_BROWSER=1`, calls route over `ReverseRpcBrowserHost` (`browser.call` -> `rev_<ULID>`) to Tauri's `daemon.rs` and `browser/agent.rs`, which drives the built-in WebView using `operon_rs::tools::browser::dom_script`. When `"external"`, calls route to `DesktopCdpBrowserHost`.
+- **Chrome (`--native-messaging` / `host == "chrome"`):** Routes through `ReverseRpcBrowserHost` to `apps/chrome/src/background.js`.
+- **VS Code (`host == "vscode"`):** Routes interactive `browser_*` DOM automation to `DesktopCdpBrowserHost` (VS Code's `simpleBrowser.show` has no DOM automation API; `open_links_in` still supports toggling Simple Browser vs External Browser).
+- **MCP subprocesses (`stdio`):** Receive `OPERON_BROWSER_TARGET` (`"builtin"` | `"external"`) as a hint unless explicitly overridden in `mcp.json`.
 
 ```text
 operon-rs (`browser_fill`) ──▶ BrowserBridge::execute()
                                  │  1. Generate `rev_<ULID>` id & register oneshot in `BridgeState.pending_reverse_calls`
                                  │  2. Send `{"jsonrpc":"2.0","id":"rev_...","method":"browser.call","params":{...}}` via `RpcSink`
                                  ▼
-                         Chrome `background.js` (or Desktop CDP adapter)
-                                 │  3. Execute against active/target tab (`chrome.tabs` / DOM)
+                         Chrome `background.js` / Tauri `browser/agent.rs` (or Desktop CDP adapter)
+                                 │  3. Execute against active/target tab
                                  │  4. Send `{"jsonrpc":"2.0","id":"rev_...","result":{...}}` (or `error`)
                                  ▼
                          Bridge Reader Loop (`bin/operon.rs`)

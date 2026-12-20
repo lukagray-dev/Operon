@@ -7,6 +7,7 @@
  */
 
 import type {
+  AppBrowserConfig,
   AppUiPreferences,
   AppViewKind,
   AssistantFontName,
@@ -77,6 +78,7 @@ export interface AppStateSnapshot {
   notifyOnResponseComplete: boolean;
   autoUpdateChecks: boolean;
   uiPreferences: AppUiPreferences;
+  browserPreferences: AppBrowserConfig;
   selectedModelByMode: Record<SessionMode, SelectedModelConfig>;
   authAccount: GoogleAccountProfile | null;
   remoteStatus: RemoteCockpitState;
@@ -173,6 +175,23 @@ function createDefaultSelectedModels(): Record<SessionMode, SelectedModelConfig>
   };
 }
 
+/** Default built-in & agent browser preferences matching Rust `AppBrowserConfig::default`. */
+export function createDefaultBrowserConfig(): AppBrowserConfig {
+  return {
+    open_links_in: "builtin",
+    agent_browser_target: "builtin",
+    search_engine: "google",
+    custom_search_url: "",
+    home_url: "https://www.google.com/",
+    ask_download_location: true,
+    default_download_dir: "",
+    popup_policy: "block_notify",
+    persistent_profile: true,
+    devtools_enabled: false,
+    headless_browser: false,
+  };
+}
+
 function createDefaultRemoteStatus(): RemoteCockpitState {
   return {
     connected: false,
@@ -212,6 +231,7 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   notifyOnResponseComplete: true,
   autoUpdateChecks: true,
   uiPreferences: createDefaultUiPreferences(),
+  browserPreferences: createDefaultBrowserConfig(),
   selectedModelByMode: createDefaultSelectedModels(),
   authAccount: null,
   remoteStatus: createDefaultRemoteStatus(),
@@ -442,6 +462,19 @@ export class AppStateManager {
     };
     applyUiPreferencesToDocument(merged);
     this.update({ uiPreferences: merged });
+  }
+
+  public getBrowserPreferences(): AppBrowserConfig {
+    return { ...this.state.browserPreferences };
+  }
+
+  public setBrowserPreferences(next?: Partial<AppBrowserConfig>): void {
+    const merged: AppBrowserConfig = {
+      ...createDefaultBrowserConfig(),
+      ...this.state.browserPreferences,
+      ...(next ?? {}),
+    };
+    this.update({ browserPreferences: merged });
   }
 
   public getBehaviorPreferences(): {

@@ -1,7 +1,10 @@
 /** Sidebar home and shared conversation sections used by the summary. */
 import { openBrowser } from "./browser/browser.js";
 import { openAppLink } from "../../shared/links.js";
-import { renderSubagentCard } from "../../main-content/messages/asistant/work-group/tool-card-renderers.js";
+import {
+  createTodoStatusIndicator,
+  renderSubagentCard,
+} from "../../main-content/messages/asistant/work-group/tool-card-renderers.js";
 import { messagesState } from "../../main-content/messages/shared/state.js";
 import { createSessionMediaRow } from "./media/media.js";
 import { openSavedSideChat } from "./side-question/actions.js";
@@ -31,7 +34,7 @@ function createIcon(iconClass: string): HTMLSpanElement {
   return icon;
 }
 
-function createSectionHeader(title: string, count: number): HTMLElement {
+function createSectionHeader(title: string, count: number | string): HTMLElement {
   const header = document.createElement("div");
   header.className = "right-sidebar-section-header";
 
@@ -142,6 +145,7 @@ export function buildSessionSections(
   const isResearch = model.mode === "research";
   const isCurrent = model.sessionId === messagesState.getSessionId();
   const sources = isCurrent ? messagesState.getSources() : [];
+  const todos = !isResearch && isCurrent ? messagesState.getTodos() : [];
   const chats = getSideChats().filter(
     (chat) => chat.mode === model.mode && (!model.sessionId || chat.session_id === model.sessionId),
   );
@@ -176,7 +180,7 @@ export function buildSessionSections(
 
   function section<T>(
     title: string,
-    count: number,
+    count: number | string,
     items: readonly T[],
     renderRow: (item: T) => HTMLElement,
   ): void {
@@ -246,6 +250,24 @@ export function buildSessionSections(
       ),
       renderSubagentCard,
     );
+  }
+
+  // Mobile shows todos inline only (no Summary Panel section).
+  if (!isResearch && model.hostKind !== "mobile" && todos.length > 0) {
+    const completed = todos.filter((t) => t.status === "completed").length;
+    const filteredTodos = todos.filter((todo) =>
+      [todo.content, todo.status, todo.id].some((v) => v.toLowerCase().includes(query)),
+    );
+    section("Todos", `${completed}/${todos.length}`, filteredTodos, (todo) => {
+      const row = document.createElement("div");
+      row.className = `todo-item-row right-sidebar-todo-row status-${todo.status}`;
+      row.appendChild(createTodoStatusIndicator(todo.status));
+      const label = document.createElement("span");
+      label.className = "todo-item-text";
+      label.textContent = todo.content;
+      row.appendChild(label);
+      return row;
+    });
   }
 
   section("Artifacts", model.totalArtifactCount, model.artifacts, (artifact) => {

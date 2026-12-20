@@ -30,6 +30,12 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategoryItem[] = [
     description: "Tool kill switch, directory allowlists, and 3-state execution rules.",
   },
   {
+    id: "browser",
+    label: "Browser",
+    iconClass: "icon-settings-browser",
+    description: "Built-in browser defaults, search engine, downloads, and agent tool target.",
+  },
+  {
     id: "connectors",
     label: "Connectors",
     iconClass: "icon-settings-connectors",

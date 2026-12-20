@@ -62,7 +62,7 @@ All four surfaces render the exact same [index.html](../../apps/ui/src/index.htm
 Split across the bottom row directly beneath `#input-shell` (wrapping the disclaimer cleanly below on narrow `mobile` / `chrome` side-panel widths):
 
 1. **Disclaimer (`#input-disclaimer`):** Displays `Operon uses AI models and can make mistakes.` aligned on the left.
-2. **Auto-Approve Toggle (`#btn-input-auto-approve`):** `26px × 24px` button (`16px` icon) toggling `appState.autoApprove` (`auto-approve-disabled.svg` ↔ `auto-approve-enabled.svg`) with dynamic hover tooltip (`Auto-approve: Off` / `On`).
+2. **Auto-Approve Toggle (`#btn-input-auto-approve`):** `26px × 24px` button (`16px` icon) toggling `appState.autoApprove` (`auto-approve-disabled.svg` ↔ `auto-approve-enabled.svg`) with dynamic hover tooltip (`Auto-approve: Off` / `On`). Hidden in AI Research mode (`showAutoApproveButton: activeMode !== "research"`).
 3. **Context Window Indicator (`#input-context-indicator`):**
    * `26px × 24px` container hosting an inline `18px × 18px` (`24×24` viewBox) SVG progress ring (`r = 9`, circumference `56.549`) rotated `-90deg` so it fills clockwise proportionally to `usedTokens / limitTokens` (`computeContextUsageMetrics`).
    * Highlights warning state at `>= 80%` and semantic danger (`--danger-base`) at `>= 95%` (matching the sliding-window compaction threshold in [SYSTEM-PROMPT-AND-SESSIONS.md](../SYSTEM-PROMPT-AND-SESSIONS.md)).

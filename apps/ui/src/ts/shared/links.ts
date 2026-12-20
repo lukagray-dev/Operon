@@ -9,14 +9,19 @@ export async function openHostLink(href: string): Promise<{ ok: boolean }> {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new Error("Expected an HTTP or HTTPS link without credentials.");
   }
+  const openInExternal = appState.getBrowserPreferences().open_links_in === "external";
   if (host === "desktop") {
+    if (openInExternal) return getRpc().call("shell.open_external", { url: url.href });
     // Import lazily because the Browser also depends on the composer and Markdown renderer.
     const { openBrowser } = await import("../right-sidebar/main-content/browser/browser.js");
     appState.setSettingsOpen(false);
     openBrowser(url.href);
     return { ok: true };
   }
-  if (host === "vscode") return getRpc().call("shell.open_browser", { url: url.href });
+  if (host === "vscode") {
+    if (openInExternal) return getRpc().call("shell.open_external", { url: url.href });
+    return getRpc().call("shell.open_browser", { url: url.href });
+  }
   return getRpc().call("shell.open_external", { url: url.href });
 }
 

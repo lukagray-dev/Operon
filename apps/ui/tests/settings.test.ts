@@ -95,7 +95,25 @@ test("appState.openSettings & resolveUiFontAttributes map bundled fonts and tabs
 });
 
 test("Settings categories and Desktop-only capability badges", () => {
-  assert.equal(SETTINGS_CATEGORIES.length, 8);
+  assert.equal(SETTINGS_CATEGORIES.length, 9);
+  assert.equal(SETTINGS_CATEGORIES[3].id, "permissions");
+  assert.equal(SETTINGS_CATEGORIES[4].id, "browser");
+  assert.deepEqual(getCategoryAvailability("browser", "desktop"), {
+    desktopOnly: false,
+    badgeLabel: null,
+  });
+  assert.deepEqual(getCategoryAvailability("browser", "vscode"), {
+    desktopOnly: false,
+    badgeLabel: null,
+  });
+  assert.deepEqual(getCategoryAvailability("browser", "chrome"), {
+    desktopOnly: false,
+    badgeLabel: null,
+  });
+  assert.deepEqual(getCategoryAvailability("browser", "mobile"), {
+    desktopOnly: true,
+    badgeLabel: "Runs on Work host",
+  });
   assert.equal(detectInitialSettingsTab({ search: "?tab=schedule" }), "schedule");
   assert.equal(getCategoryAvailability("schedule", "mobile").badgeLabel, "Desktop only");
   assert.equal(getCategoryAvailability("schedule", "desktop").desktopOnly, false);

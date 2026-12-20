@@ -52,6 +52,7 @@ apps/ui/src/
         ├── appearance/                 # Bundled fonts, code/table themes, 60fps Thinking Orbs
         ├── models/                     # Research/Work defaults + 13 BYOK providers & discovery
         ├── permissions/                # Tool kill switch, allowed_directories, tool groups
+        ├── browser/                    # Built-in & agent browser defaults (under Permissions)
         ├── connectors/                 # Unified MCP connectors suite (stdio/HTTP + inbound allowlist)
         ├── memory/                     # ~/.operon/memory/*.md manager
         └── about/                      # system.info specs, README.md preview, external links
@@ -63,14 +64,16 @@ apps/ui/src/
 
 ### 3.1 Left Category Sidebar (`left-sidebar/categories.ts`, `left-sidebar/sidebar.ts`)
 - Top heading displays **`Operon Settings`** cleanly above the category list without a vertical separator line along the sidebar edge.
-- **7 Ordered Categories:**
+- **Ordered Categories:**
   1. `General` (`general`)
   2. `Appearance` (`appearance`)
   3. `Models` (`models`)
   4. `Permissions` (`permissions`)
-  5. `Connectors` (`connectors`) — displays a `Desktop only` badge on Mobile, VS Code, and Chrome
-  6. `Memory` (`memory`)
-  7. `About` (`about`)
+  5. `Browser` (`browser`) — host-aware browser preferences stored under `config/config.json -> browser` (`open_links_in`, `agent_browser_target`, `headless_browser`, `search_engine`, `custom_search_url`, `home_url`, `ask_download_location`, `default_download_dir`, `popup_policy`, `persistent_profile`, `devtools_enabled`, and `browser.clear_all_data` for cookies & site storage only); displays `Runs on Work host` on Mobile. On VS Code, `Execute agent tools in` stays on `External Browser` because `simpleBrowser.show` lacks DOM automation APIs.
+  6. `Connectors` (`connectors`) — displays `Runs on Work host` on Mobile
+  7. `Schedule` (`schedule`) — displays `Desktop only` off Desktop
+  8. `Memory` (`memory`)
+  9. `About` (`about`)
 
 ### 3.2 Topbar, Close Overlay Button & Hover Contrast Rules (`css/settings/settings.css`)
 - **Seamless Topbar Surface (`.settings-content-topbar`):** Shares the main content background (`--bg-canvas` `#000000`) with zero horizontal divider on Desktop so the close button blends directly into the canvas.

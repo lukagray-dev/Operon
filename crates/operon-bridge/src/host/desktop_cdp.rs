@@ -15,6 +15,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -126,6 +127,7 @@ pub struct DesktopCdpBrowserHost {
     http: ProviderHttpClient,
     registry: Arc<Mutex<CdpTabRegistry>>,
     launch_lock: Arc<Mutex<()>>,
+    headless: AtomicBool,
 }
 
 impl std::fmt::Debug for DesktopCdpBrowserHost {
@@ -145,7 +147,13 @@ impl DesktopCdpBrowserHost {
             http,
             registry: Arc::new(Mutex::new(CdpTabRegistry::default())),
             launch_lock: Arc::new(Mutex::new(())),
+            headless: AtomicBool::new(false),
         }
+    }
+
+    /// Configures whether newly launched Chromium CDP processes pass `--headless=new`.
+    pub fn set_headless(&self, headless: bool) {
+        self.headless.store(headless, Ordering::SeqCst);
     }
 
     fn port_file(&self) -> PathBuf {
@@ -222,12 +230,15 @@ impl DesktopCdpBrowserHost {
         })?;
         let _ = fs::write(self.port_file(), port.to_string());
 
-        Command::new(&browser_bin)
-            .arg(format!("--user-data-dir={}", self.profile_dir.display()))
+        let mut cmd = Command::new(&browser_bin);
+        cmd.arg(format!("--user-data-dir={}", self.profile_dir.display()))
             .arg(format!("--remote-debugging-port={port}"))
             .arg("--no-first-run")
-            .arg("--no-default-browser-check")
-            .arg("about:blank")
+            .arg("--no-default-browser-check");
+        if self.headless.load(Ordering::SeqCst) {
+            cmd.arg("--headless=new");
+        }
+        cmd.arg("about:blank")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

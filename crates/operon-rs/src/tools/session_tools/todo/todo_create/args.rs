@@ -20,7 +20,7 @@ struct RawTodoCreateArgs {
 /// LLM-facing description (`docs/TOOLS-AND-RESEARCH.md` §3.6.1).
 #[must_use]
 pub fn tool_description() -> &'static str {
-    "Add one or more actionable task items to the current session's persistent todo checklist. Always pass all initial plan steps together in a single `items` array instead of calling `todo_create` once per item."
+    "Add one or more actionable task items to the current session's persistent todo checklist. Always pass all initial plan steps together in a single `items` array instead of calling `todo_create` once per item. Do NOT call `todo_create` again to revise or update an existing plan—use `todo_update` to change status or wording of existing `todo_XX` items."
 }
 
 /// Cross-provider JSON Schema for `todo_create` (zero `oneOf` or `default`).

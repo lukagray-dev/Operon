@@ -15,16 +15,18 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub(super) use linux::{
-    capture, clear_site_data, eval, navigation, state, watch_downloads, watch_load_errors,
+    capture, clear_all_cookies_and_site_data, clear_site_data, eval, navigation, state,
+    watch_downloads, watch_load_errors,
 };
 #[cfg(target_os = "macos")]
 pub(super) use macos::{
-    capture, clear_site_data, eval, navigation, state, supports_persistent_profile,
-    watch_load_errors,
+    capture, clear_all_cookies_and_site_data, clear_site_data, eval, navigation, state,
+    supports_persistent_profile, watch_load_errors,
 };
 #[cfg(target_os = "windows")]
 pub(super) use windows::{
-    capture, clear_site_data, eval, navigation, state, watch_load_errors, watch_security,
+    capture, clear_all_cookies_and_site_data, clear_site_data, eval, navigation, state,
+    watch_load_errors, watch_security,
 };
 
 type Reply<T> = tokio::sync::oneshot::Receiver<Result<T>>;

@@ -113,9 +113,25 @@ pub(super) fn request(
     suggested: &Path,
 ) -> (usize, Option<PathBuf>) {
     let name = filename(suggested);
-    let title = format!("Select download folder for {name}");
+    let cfg = browsers.browser_config();
     let default_folder = app.path().download_dir().ok();
-    let choice = super::platform::pick_download_folder(title, default_folder);
+    let choice = if !cfg.ask_download_location {
+        let configured = (!cfg.default_download_dir.trim().is_empty())
+            .then(|| PathBuf::from(cfg.default_download_dir.trim()))
+            .filter(|p| p.is_dir());
+        match configured.or(default_folder.clone().filter(|p| p.is_dir())) {
+            Some(dir) => Ok(Some(dir)),
+            None => super::platform::pick_download_folder(
+                format!("Select download folder for {name}"),
+                default_folder,
+            ),
+        }
+    } else {
+        super::platform::pick_download_folder(
+            format!("Select download folder for {name}"),
+            default_folder,
+        )
+    };
     let id = browsers.next_id();
     let mut entries = browsers.downloads.lock().unwrap();
     let (status, path) = match choice {

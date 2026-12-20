@@ -1,7 +1,10 @@
 /** Browser entry points share one URL parser and maintain independent sidebar tab IDs. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveBrowserAddress } from "../src/ts/right-sidebar/main-content/browser/address.js";
+import {
+  buildSearchQueryUrl,
+  resolveBrowserAddress,
+} from "../src/ts/right-sidebar/main-content/browser/address.js";
 import { appState } from "../src/ts/shared/state.js";
 import { buildRightSidebarDisplayModel, rightSidebarState } from "../src/ts/right-sidebar/state.js";
 
@@ -18,6 +21,21 @@ test("normalizes developer addresses and sends search text as an encoded query",
     "webview & native dialogs",
   );
   assert.equal(resolveBrowserAddress("  "), null);
+  assert.equal(
+    buildSearchQueryUrl("operon rust", { search_engine: "duckduckgo", custom_search_url: "" }),
+    "https://duckduckgo.com/?q=operon+rust",
+  );
+  assert.equal(
+    buildSearchQueryUrl("operon rust", { search_engine: "bing", custom_search_url: "" }),
+    "https://www.bing.com/search?q=operon+rust",
+  );
+  assert.equal(
+    resolveBrowserAddress("operon rust", {
+      search_engine: "custom",
+      custom_search_url: "https://kagi.com/search?q={query}",
+    }),
+    "https://kagi.com/search?q=operon%20rust",
+  );
 });
 
 test("rejects privileged schemes and URL credentials", () => {

@@ -484,6 +484,16 @@ where
         if let Some(event) = event {
             let _ = event_tx.send(event).await;
         }
+        if emit_parent_tool_events
+            && !outcome.is_error
+            && matches!(name.as_str(), "todo_create" | "todo_update")
+        {
+            let _ = event_tx
+                .send(SessionEvent::TodosUpdated {
+                    todos: bundle.todos.clone().unwrap_or_default(),
+                })
+                .await;
+        }
     }
 
     ToolBatchOutcome::Completed(ToolBatchCompleted {

@@ -66,7 +66,16 @@ pub(super) async fn connect_with<H: rmcp::ClientHandler>(
 ) -> Result<RunningService<RoleClient, H>, String> {
     match config.transport {
         McpTransport::Stdio => {
-            request("initialization", handler.serve(transport::stdio(config)?)).await
+            let target = store
+                .load_app()
+                .await
+                .map(|app| app.browser.agent_browser_target)
+                .unwrap_or_default();
+            request(
+                "initialization",
+                handler.serve(transport::stdio(config, target)?),
+            )
+            .await
         }
         McpTransport::Http => {
             let endpoint = transport::http_endpoint(config)?;

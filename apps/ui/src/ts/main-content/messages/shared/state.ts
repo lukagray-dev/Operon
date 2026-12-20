@@ -14,6 +14,7 @@ import type {
   SessionEventPayload,
   SessionMessage,
   SourceEntry,
+  TodoItem,
 } from "../../../shared/types.js";
 import { getToolFriendlyTitle } from "../asistant/work-group/work-group.js";
 import type { WorkGroupData, WorkGroupToolItem } from "../asistant/work-group/types.js";
@@ -247,7 +248,7 @@ export function mapSessionBundleToUiItems(bundle: SessionBundle): UiConversation
             tool_status: paired ? (paired.is_error ? "failed" : "completed") : "completed",
             duration_ms: paired?.duration_ms,
             subagent_session_id: block.subagent_session_id ?? null,
-            is_expanded: false,
+            is_expanded: block.name === "todo_create" || block.name === "todo_update",
           });
           return;
         }
@@ -312,6 +313,7 @@ export class MessagesStateManager {
   private isReadOnly = false;
   private items: UiConversationItem[] = [];
   private sources: SourceEntry[] = [];
+  private todos: TodoItem[] = [];
   private streamingTurnId: string | null = null;
   private streamStartMs: number | null = null;
   private streamTimer: ReturnType<typeof setInterval> | null = null;
@@ -351,6 +353,10 @@ export class MessagesStateManager {
     return this.sources;
   }
 
+  public getTodos(): TodoItem[] {
+    return this.todos;
+  }
+
   public getSourceMap(): Map<number, SourceEntry> {
     const map = new Map<number, SourceEntry>();
     for (const s of this.sources) {
@@ -381,6 +387,7 @@ export class MessagesStateManager {
     this.sessionId = bundle.id;
     this.isReadOnly = bundle.connector_id !== null;
     this.sources = bundle.sources ?? [];
+    this.todos = bundle.todos ?? [];
     this.items = mapSessionBundleToUiItems(bundle);
     this.streamingTurnId = null;
     for (const listener of this.resetListeners) {
@@ -401,6 +408,7 @@ export class MessagesStateManager {
     this.sessionId = null;
     this.isReadOnly = false;
     this.sources = [];
+    this.todos = [];
     this.items = [];
     this.streamingTurnId = null;
   }
@@ -562,7 +570,7 @@ export class MessagesStateManager {
             tool_result: "",
             tool_status: "running",
             subagent_session_id: null,
-            is_expanded: false,
+            is_expanded: event.name === "todo_create" || event.name === "todo_update",
           });
           this.emitStreamWorkGroup(active.id, index);
         }
@@ -620,6 +628,12 @@ export class MessagesStateManager {
             this.emitStreamWorkGroup(active.id, bIdx);
           }
         });
+        break;
+      }
+
+      case "TodosUpdated": {
+        this.todos = event.todos;
+        this.notifyChange();
         break;
       }
 

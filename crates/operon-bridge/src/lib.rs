@@ -89,6 +89,8 @@ pub struct BridgeState {
     drive_sync_wake: Arc<Notify>,
     /// Whether this bridge connection is running over Chrome Native Messaging (`--native-messaging`).
     pub native_messaging: AtomicBool,
+    /// Whether the parent Desktop host supports reverse-RPC `browser.call` against its built-in WebView browser.
+    pub builtin_browser_host: AtomicBool,
     /// Shared Desktop/VS Code Chromium CDP backend (omitted on Mobile).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub desktop_cdp: Arc<DesktopCdpBrowserHost>,
@@ -171,6 +173,9 @@ impl BridgeState {
             remote_wake: Arc::new(Notify::new()),
             drive_sync_wake: Arc::new(Notify::new()),
             native_messaging: AtomicBool::new(false),
+            builtin_browser_host: AtomicBool::new(
+                std::env::var("OPERON_HOST_CAPABILITY_BUILTIN_BROWSER").as_deref() == Ok("1"),
+            ),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             desktop_cdp,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -221,15 +226,34 @@ impl BridgeState {
         self.native_messaging.load(Ordering::SeqCst)
     }
 
-    /// Selects the [`BrowserHost`] backend for a session (`ReverseRpcBrowserHost` for Chrome
-    /// Native Messaging / `host == "chrome"`, or `DesktopCdpBrowserHost` for Desktop / VS Code).
+    /// Marks whether the parent host supports `browser.call` reverse-RPC on its built-in browser.
+    pub fn set_builtin_browser_host(&self, enabled: bool) {
+        self.builtin_browser_host.store(enabled, Ordering::SeqCst);
+    }
+
+    /// Selects the [`BrowserHost`] backend for a session based on host surface, host capability,
+    /// and `config.browser.agent_browser_target`.
+    ///
+    /// - Chrome (`--native-messaging` or `host == "chrome"`): `ReverseRpcBrowserHost` when `Builtin`
+    ///   (or when running over native messaging), else `DesktopCdpBrowserHost`.
+    /// - Desktop (`host == "desktop"`): `ReverseRpcBrowserHost` when `Builtin` and the parent
+    ///   Desktop shell advertises `OPERON_HOST_CAPABILITY_BUILTIN_BROWSER=1` with an active sink;
+    ///   otherwise `DesktopCdpBrowserHost`.
+    /// - VS Code (`host == "vscode"`): always `DesktopCdpBrowserHost`, because VS Code's
+    ///   `simpleBrowser.show` exposes no DOM automation API.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[must_use]
-    pub fn browser_host_for_session(
+    pub fn browser_host_for_session_with_target(
         &self,
         session_host: Option<HostKind>,
+        target: operon_rs::config::schema::AgentBrowserTarget,
     ) -> Option<Arc<dyn BrowserHost>> {
+        use operon_rs::config::schema::AgentBrowserTarget;
+
         if self.is_native_messaging() || session_host == Some(HostKind::Chrome) {
+            if target == AgentBrowserTarget::External && !self.is_native_messaging() {
+                return Some(Arc::clone(&self.desktop_cdp) as Arc<dyn BrowserHost>);
+            }
             if let Some(sink) = self.sink() {
                 return Some(Arc::new(ReverseRpcBrowserHost::new(
                     Arc::clone(&self.pending_reverse_calls),
@@ -240,7 +264,35 @@ impl BridgeState {
                 return None;
             }
         }
+
+        if session_host == Some(HostKind::VsCode) {
+            return Some(Arc::clone(&self.desktop_cdp) as Arc<dyn BrowserHost>);
+        }
+
+        if target == AgentBrowserTarget::Builtin
+            && self.builtin_browser_host.load(Ordering::SeqCst)
+            && let Some(sink) = self.sink()
+        {
+            return Some(Arc::new(ReverseRpcBrowserHost::new(
+                Arc::clone(&self.pending_reverse_calls),
+                sink,
+            )));
+        }
+
         Some(Arc::clone(&self.desktop_cdp) as Arc<dyn BrowserHost>)
+    }
+
+    /// Convenience wrapper defaulting to `AgentBrowserTarget::Builtin`.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[must_use]
+    pub fn browser_host_for_session(
+        &self,
+        session_host: Option<HostKind>,
+    ) -> Option<Arc<dyn BrowserHost>> {
+        self.browser_host_for_session_with_target(
+            session_host,
+            operon_rs::config::schema::AgentBrowserTarget::Builtin,
+        )
     }
 
     /// Starts the 150ms debounced filesystem watcher over `paths` and returns the

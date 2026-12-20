@@ -27,7 +27,7 @@ type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<String>>>>;
 /// Holds the active `operon` child process pipes and its dedicated stdout reader thread.
 pub struct DaemonProcess {
     child: Arc<Mutex<Child>>,
-    stdin: Mutex<ChildStdin>,
+    stdin: Arc<Mutex<ChildStdin>>,
     pending: PendingMap,
     alive: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -39,6 +39,7 @@ impl DaemonProcess {
             .arg("--stdio")
             .env("OPERON_ENABLE_INBOUND", "1")
             .env("OPERON_ENABLE_SCHEDULER", "1")
+            .env("OPERON_HOST_CAPABILITY_BUILTIN_BROWSER", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -50,10 +51,12 @@ impl DaemonProcess {
                 )
             })?;
 
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| "missing stdin pipe on operon daemon".to_string())?;
+        let stdin = Arc::new(Mutex::new(
+            child
+                .stdin
+                .take()
+                .ok_or_else(|| "missing stdin pipe on operon daemon".to_string())?,
+        ));
         let stdout = child
             .stdout
             .take()
@@ -64,6 +67,7 @@ impl DaemonProcess {
 
         let pending_reader = Arc::clone(&pending);
         let alive_reader = Arc::clone(&alive);
+        let stdin_reader = Arc::clone(&stdin);
 
         std::thread::Builder::new()
             .name("operon-daemon-stdout".to_string())
@@ -79,7 +83,12 @@ impl DaemonProcess {
                             if trimmed.is_empty() {
                                 continue;
                             }
-                            route_daemon_line(trimmed, &pending_reader, app_handle.as_ref());
+                            route_daemon_line(
+                                trimmed,
+                                &pending_reader,
+                                &stdin_reader,
+                                app_handle.as_ref(),
+                            );
                         }
                         Err(_) => break,
                     }
@@ -94,7 +103,7 @@ impl DaemonProcess {
 
         Ok(Self {
             child: Arc::new(Mutex::new(child)),
-            stdin: Mutex::new(stdin),
+            stdin,
             pending,
             alive,
         })
@@ -166,8 +175,74 @@ impl Drop for DaemonProcess {
     }
 }
 
-fn route_daemon_line(line: &str, pending: &PendingMap, app_handle: Option<&AppHandle>) {
+fn write_stdin_line(stdin: &Mutex<ChildStdin>, line: &str) -> Result<(), String> {
+    let compact = line.replace(['\r', '\n'], "");
+    let mut guard = stdin
+        .lock()
+        .map_err(|_| "daemon stdin lock poisoned".to_string())?;
+    guard
+        .write_all(compact.as_bytes())
+        .and_then(|()| guard.write_all(b"\n"))
+        .and_then(|()| guard.flush())
+        .map_err(|err| format!("failed writing to operon daemon stdin: {err}"))
+}
+
+fn route_daemon_line(
+    line: &str,
+    pending: &PendingMap,
+    stdin: &Arc<Mutex<ChildStdin>>,
+    app_handle: Option<&AppHandle>,
+) {
     let parsed_line = serde_json::from_str::<Value>(line).ok();
+
+    // Handle daemon-initiated reverse-RPC (`browser.call` -> `rev_<ULID>`) directly against
+    // Tauri's built-in browser rather than forwarding it as an unsolicited UI notification.
+    if let Some(ref parsed) = parsed_line
+        && parsed.get("method").and_then(Value::as_str) == Some("browser.call")
+        && let Some(id_val) = parsed.get("id").cloned()
+        && let Some(app) = app_handle.cloned()
+    {
+        let params = parsed.get("params").cloned().unwrap_or(Value::Null);
+        let stdin_reply = Arc::clone(stdin);
+        tauri::async_runtime::spawn(async move {
+            let reply = if let Some(browsers) = app.try_state::<crate::browser::Browsers>() {
+                match browsers.handle_agent_call(&app, &params).await {
+                    Ok(result) => serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id_val,
+                        "result": result,
+                    }),
+                    Err((code, message, data)) => {
+                        let mut err = serde_json::json!({
+                            "code": code,
+                            "message": message,
+                        });
+                        if let Some(d) = data {
+                            err["data"] = d;
+                        }
+                        serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id_val,
+                            "error": err,
+                        })
+                    }
+                }
+            } else {
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id_val,
+                    "error": {
+                        "code": -32000,
+                        "message": "Built-in Desktop browser is unavailable.",
+                        "data": { "kind": "unavailable" },
+                    },
+                })
+            };
+            let _ = write_stdin_line(&stdin_reply, &reply.to_string());
+        });
+        return;
+    }
+
     if let Some(ref parsed) = parsed_line
         && let Some(id_val) = parsed.get("id")
         && let Some(key) = rpc_id_key(id_val)
@@ -186,9 +261,13 @@ fn route_daemon_line(line: &str, pending: &PendingMap, app_handle: Option<&AppHa
             .and_then(|v| v.get("method"))
             .and_then(Value::as_str)
             == Some("storage.changed")
-            && let Some(state) = app.try_state::<crate::desktop_behavior::DesktopBehaviorState>()
         {
-            state.reload_from_disk(app);
+            if let Some(state) = app.try_state::<crate::desktop_behavior::DesktopBehaviorState>() {
+                state.reload_from_disk(app);
+            }
+            if let Some(browsers) = app.try_state::<crate::browser::Browsers>() {
+                browsers.reload_config();
+            }
         }
         let _ = app.emit("operon:rpc", line.to_string());
     }

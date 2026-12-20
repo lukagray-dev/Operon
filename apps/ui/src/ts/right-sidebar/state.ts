@@ -145,6 +145,7 @@ class RightSidebarStateManager {
 
   /** Opens or focuses a tab in the First Topbar (`right-sidebar/topbar/`). */
   public openTab(opts: {
+    id?: string;
     kind: RightSidebarTabKind;
     title?: string;
     filePath?: string;
@@ -292,9 +293,10 @@ class RightSidebarStateManager {
     const defaults = defaultMetaForTabKind(opts.kind);
     const created: RightSidebarTab = {
       id:
-        opts.kind === "side-chat"
+        opts.id ??
+        (opts.kind === "side-chat"
           ? (opts.sideChatId ?? crypto.randomUUID())
-          : `rs_tab_${this.tabSeq++}`,
+          : `rs_tab_${this.tabSeq++}`),
       kind: opts.kind,
       title: opts.title ?? defaults.title,
       iconClass: defaults.iconClass,
