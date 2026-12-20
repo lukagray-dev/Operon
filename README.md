@@ -3,7 +3,7 @@
 <img src="assets/logo.svg" width="90" alt="Operon" />
 
 # **Operon**
-
+ 
 [![Rust](https://img.shields.io/badge/Rust-operon--rs-orange?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-blue?style=flat-square&logo=tauri)](https://tauri.app/)
 [![WebRTC](https://img.shields.io/badge/WebRTC-str0m_P2P-red?style=flat-square)](https://github.com/algesten/str0m)
