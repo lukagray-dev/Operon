@@ -65,17 +65,19 @@ Split across the bottom row directly beneath `#input-shell` (wrapping the discla
 2. **Auto-Approve Toggle (`#btn-input-auto-approve`):** `26px × 24px` button (`16px` icon) toggling `appState.autoApprove` (`auto-approve-disabled.svg` ↔ `auto-approve-enabled.svg`) with dynamic hover tooltip (`Auto-approve: Off` / `On`). Hidden in AI Research mode (`showAutoApproveButton: activeMode !== "research"`).
 3. **Context Window Indicator (`#input-context-indicator`):**
    * `26px × 24px` container hosting an inline `18px × 18px` (`24×24` viewBox) SVG progress ring (`r = 9`, circumference `56.549`) rotated `-90deg` so it fills clockwise proportionally to `usedTokens / limitTokens` (`computeContextUsageMetrics`).
-   * Highlights warning state at `>= 80%` and semantic danger (`--danger-base`) at `>= 95%` (matching the sliding-window compaction threshold in [SYSTEM-PROMPT-AND-SESSIONS.md](../SYSTEM-PROMPT-AND-SESSIONS.md)).
-   * Hovering displays exact usage in Operon's Liquid Glass tooltip (`Context window: <used> / <limit> tokens (<percent>%) · Auto-compacts at 95%`).
+   * Highlights warning state at `>= 80%` and semantic danger (`--danger-base`) at the configured compaction threshold (`compaction_threshold_ratio`, default `95%`, matching [SYSTEM-PROMPT-AND-SESSIONS.md](../SYSTEM-PROMPT-AND-SESSIONS.md)).
+   * Hovering displays exact usage in Operon's Liquid Glass tooltip (`Context window: <used> / <limit> tokens (<percent>%) · Auto-compacts at <threshold>%`).
 4. **Model & Reasoning Selector (`#btn-input-model`):**
    * `24px`-tall compact pill displaying `[provider icon] <Model Name> [<Reasoning Level>] ⌄` (`16px` provider icon, `13px` label, using `background-image` for full-color brand SVGs such as `provider-google.svg`, and `mask-image` for `currentColor` SVGs such as `provider-openrouter.svg`, `provider-groq.svg`, `provider-custom.svg`). When reasoning effort is `"off"`, the reasoning text is omitted (`showReasoningLabel: false`).
    * Opens a Liquid Glass popover with a 4-option segmented Reasoning Effort selector (`Off`, `Low`, `Medium`, `High`) and grouped providers/models populated from `provider.list`.
 
-### 3.4 MCP Slash Commands
+### 3.4 Slash Commands & `@` Mentions
 
-* **Work Sessions:** Typing `/` opens the existing slash-command drop-up. On an MCP-capable Work runner with tools enabled, the drop-up lists installed, enabled MCP servers alongside built-in commands. Each MCP entry shows its configured server ID and short server-provided description when available. Typing filters the entries by server ID.
+* **Built-in Slash Commands (`/`):** `Side Question` (`/side-question`), `Compact` (`/compact [focus prompt]`, triggers `session.compact`), `Grill` (`/grill`, appends turn-scoped `ask_question` interview instructions), `Plan` (`/plan`, Work only), and `Cron` (`/cron`).
+* **Work Sessions (MCP):** Typing `/` opens the existing slash-command drop-up. On an MCP-capable Work runner with tools enabled, the drop-up lists installed, enabled MCP servers alongside built-in commands. Each MCP entry shows its configured server ID and short server-provided description when available. Typing filters the entries by server ID.
 * **Server Selection:** Selecting an MCP entry marks that server for the draft prompt. On send, the input panel passes the selected server ID with `session.send`, including when the first prompt creates a session lazily. The Work runner loads the server's eligible tools before the first model request using the same path as [`load_mcp_tools`](../TOOLS-AND-RESEARCH.md#39-on-demand-mcp-session-tools-session_toolsmcp). Later prompts in the same session can use that server without another slash command.
 * **Availability:** AI Research and Work sessions with tools disabled omit MCP entries. Remote Work uses the catalog and permissions of the host executing the turn. If the selected server becomes unavailable before send, the input panel reports the error and retains the prompt and attachments for retry.
+* **`@` Mentions:** Supports `Files`, `Directories` (Work mode with workspace), `Rules`, and `Terminal` (`desktop` and `vscode` only). Submitting a prompt containing `@terminal` attaches the last ≤200 lines / 16,000 characters as a `<terminal_output>` block (read from `xterm.buffer.active` on Desktop, or from VS Code's shell-integration rolling buffer via host-local `terminal.read_recent`).
 
 ---
 
@@ -86,7 +88,7 @@ All communication routes strictly through `getRpc()` ([apps/ui/src/ts/shared/rpc
 * `provider.list` — Returns configured providers, model catalog metadata (`context_window`, `supports_vision`, `supports_reasoning`), and mode defaults.
 * `mcp.list` — Returns the host's MCP server IDs and descriptions for the slash-command drop-up. The mock transport returns its configured MCP server IDs, so the same composer can pass the selected `mcp_server_id` through `session.send` in previews.
 * `workspace.branches` / `workspace.checkout` — Discovers and switches the active Git branch for a project `workspace_dir`.
-* `session.create` / `session.get` / `session.send` / `session.cancel` — Manages conversation creation, prompt submission with attachments, simulated `session.event` streaming (`WorkSpanTick` → `TextDelta` → `WorkSpanClosed` → `TokenUsageUpdated` → `TurnComplete` → `Done`), and mid-turn cancellation.
+* `session.create` / `session.get` / `session.send` / `session.compact` / `session.cancel` — Manages conversation creation, prompt submission with attachments, explicit manual compaction with optional focus instructions, simulated `session.event` streaming (`WorkSpanTick` → `TextDelta` → `WorkSpanClosed` → `TokenUsageUpdated` → `TurnComplete` → `Done`), and mid-turn cancellation.
 
 ---
 

@@ -178,7 +178,8 @@ Controls local file and directory operations within `allowed_directories` (and b
 Tools that do not depend on a local workspace directory path:
 
 * `web_search` / `web_fetch` — Grounded internet queries and webpage retrieval.
-* `run_command` — Non-interactive shell command execution on the host OS (including file deletion via `rm` / `del`).
+* `run_command` — Non-interactive shell command execution on the host OS (including file deletion via `rm` / `del`), with optional `wait_ms` and `is_daemon` backgrounding.
+* `manage_task` — Independently permissioned tool to `list`, inspect (`status`), `send_input`, or `kill` background shell tasks started by `run_command` in the current session.
 * `memory_search` / `memory_read` / `memory_write` / `memory_edit` / `memory_list` / `memory_delete` — Persistent memory operations strictly scoped to `~/.operon/memory/`.
 * `subagent` — Spawns an isolated worker agent on a separate thread (`<subagent-session-id>.json` inside the active session bundle) to handle delegated subtasks. Inherits the parent session's `PermissionEvaluator` rules, `allowed_directories`, and approval routing.
 

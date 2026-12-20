@@ -1265,6 +1265,14 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
         return okReply(id, { stopped: true });
       }
 
+      case "terminal.read_recent": {
+        return okReply(id, {
+          text: "$ cargo test --offline\ntest result: ok. 12 passed; 0 failed",
+          lineCount: 2,
+          shellIntegrationActive: true,
+        });
+      }
+
       case "terminal.spawn": {
         const terminalId = String(params.terminal_id ?? "");
         if (!terminalId || mockTerminals.has(terminalId)) {

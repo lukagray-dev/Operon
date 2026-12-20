@@ -393,6 +393,7 @@ function createInitialPermissionsConfig(): PermissionsConfig {
       web_search: "allow",
       web_fetch: "allow",
       run_command: "ask",
+      manage_task: "ask",
       subagent: "allow",
       memory_search: "allow",
       memory_read: "allow",

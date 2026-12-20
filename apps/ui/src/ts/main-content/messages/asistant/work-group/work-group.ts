@@ -160,6 +160,12 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
     return typeof args.command === "string" ? `Running: ${args.command}` : "Running command";
   }
 
+  if (n === "manage_task") {
+    const action = typeof args.action === "string" ? args.action : "";
+    const taskId = typeof args.task_id === "string" ? ` (${args.task_id})` : "";
+    return action ? `Manage task · ${action}${taskId}` : "Manage task";
+  }
+
   if (n === "subagent") {
     return typeof args.title === "string" ? `Subagent: ${args.title}` : "Running subagent";
   }

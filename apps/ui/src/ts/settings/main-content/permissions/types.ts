@@ -76,6 +76,11 @@ export const GLOBAL_TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
     highRisk: true,
   },
   {
+    key: "manage_task",
+    label: "Manage Background Tasks",
+    description: "List, inspect, send input to, or kill background shell tasks",
+  },
+  {
     key: "subagent",
     label: "Spawn Subagent",
     description: "Delegate subtasks to isolated child worker agents",

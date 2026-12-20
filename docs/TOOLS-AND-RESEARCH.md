@@ -455,7 +455,17 @@ Global tools do not take workspace directory paths and are evaluated under `prof
         "type": "integer",
         "minimum": 1,
         "maximum": 300,
-        "description": "Optional timeout in seconds (defaults to 30s if omitted, maximum 300s)."
+        "description": "Optional timeout in seconds for synchronous runs (defaults to 30s, maximum 300s)."
+      },
+      "wait_ms": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 300000,
+        "description": "Optional milliseconds to wait before moving a still-running command to the background as a managed task (inspect/control via `manage_task`)."
+      },
+      "is_daemon": {
+        "type": "boolean",
+        "description": "Set true for long-running servers, watchers, or tunnels that should continue in the background (defaults wait_ms to 2000ms if omitted)."
       }
     },
     "required": ["command"]
@@ -465,9 +475,29 @@ Global tools do not take workspace directory paths and are evaluated under `prof
 * **Execution Rules:**
   * **OS Shell:** On Windows, prefers `pwsh.exe` if found on `PATH`, else `powershell.exe` (`-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command`). On Unix, runs `sh -c` in an isolated process group (`process_group(0)`).
   * **Policy-Guarded `cwd`:** When `cwd` is provided, Step 2 of `PermissionEvaluator` enforces `allowed_directories` and `~/.operon/memory/` isolation identically to `fs_tools`.
-  * **Env & Stdin:** Sets `stdin(null)`, `CI=true`, `GIT_TERMINAL_PROMPT=0`, and `NO_COLOR=1` to prevent interactive hangs or ANSI escape noise.
-  * **Process-Tree Timeout & Bounded Draining:** On timeout, terminates the full process tree (`taskkill /T /F /PID <pid>` on Windows; `kill -KILL -- -<pgid>` on Unix) and bounds post-kill pipe draining to 2 seconds so orphaned grandchildren can never hang the call.
+  * **Env & Stdin:** Synchronous runs set `stdin(null)`; background-capable runs (`wait_ms` / `is_daemon`) pipe `stdin` so `manage_task(action="send_input")` can interact with them. Both set `CI=true`, `GIT_TERMINAL_PROMPT=0`, and `NO_COLOR=1`.
+  * **Backgrounding & Task Registry:** When `wait_ms` or `is_daemon` is set, still-running commands stay alive inside the session's `TaskRegistry` (persisting across turns and cleaned up on `session.delete`) and return `task_id` plus output captured so far.
+  * **Process-Tree Timeout & Bounded Draining:** On timeout/kill, terminates the full process tree (`taskkill /T /F /PID <pid>` on Windows; `kill -KILL -- -<pgid>` on Unix) and bounds post-kill pipe draining to 2 seconds so orphaned grandchildren can never hang the call.
   * **Bounded Output Buffering & Formatting:** Streams are drained in bounded head+tail buffers (20 KB per end) to prevent OOM while continuing to drain EOF. When both `stdout` and `stderr` are non-empty, inserts a `--- stderr ---` separator. Output is capped at **10,000 characters** with an explicit omitted-character count (`[... omitted N characters (showing first 5000 and last 5000) ...]`).
+
+### 3.1b `manage_task`
+
+* **LLM Tool Description (`description`):** Manages background shell tasks started by `run_command` in the current session (`list`, `status`, `send_input`, `kill`). Independently permissioned under `global_tools.manage_task`.
+* **Input Schema:**
+  ```json
+  {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["list", "status", "send_input", "kill"]
+      },
+      "task_id": { "type": "string" },
+      "input": { "type": "string" }
+    },
+    "required": ["action"]
+  }
+  ```
   * Sets `is_error: true` when `exit_code != 0` or on timeout, reporting working directory (`cwd`), exit code (or timeout limit), captured output, and a recovery hint.
   * If `exit_code == 0` and output is empty, returns `=== Command exited with code 0 (duration: <ms>ms) | (no stdout/stderr output) ===`.
 

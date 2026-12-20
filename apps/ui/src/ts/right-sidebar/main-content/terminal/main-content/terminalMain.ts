@@ -15,9 +15,20 @@ interface FitAddon {
   fit(): void;
 }
 
+interface XtermBufferLine {
+  isWrapped: boolean;
+  translateToString(trimRight?: boolean): string;
+}
+
 interface Xterm {
   cols: number;
   rows: number;
+  buffer?: {
+    active: {
+      length: number;
+      getLine(y: number): XtermBufferLine | undefined;
+    };
+  };
   open(parent: HTMLElement): void;
   write(data: string | Uint8Array): void;
   focus(): void;
@@ -36,6 +47,7 @@ interface Mount {
   write(data: string | Uint8Array): void;
   focus(): void;
   fit(): void;
+  readTail(maxLines: number, maxChars: number): { text: string; lineCount: number } | null;
   dispose(): void;
 }
 
@@ -118,6 +130,10 @@ function createFallback(mount: Mount, id: string): void {
     output.textContent = ((output.textContent ?? "") + text).slice(-65536);
     surface.scrollTop = surface.scrollHeight;
   };
+  mount.readTail = (maxLines, maxChars) => {
+    const raw = (output.textContent ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    return extractTailLines(raw.split("\n"), maxLines, maxChars);
+  };
   mount.focus = () => input.focus();
 }
 
@@ -133,6 +149,7 @@ function mountTerminal(pane: HTMLElement, instance: TerminalInstance): Mount {
     write: () => {},
     focus: () => {},
     fit: () => {},
+    readTail: () => null,
     dispose: () => {},
   };
   mounts.set(instance.id, mount);
@@ -173,6 +190,25 @@ function mountTerminal(pane: HTMLElement, instance: TerminalInstance): Mount {
     dimensions = { cols: xterm.cols, rows: xterm.rows };
     mount.write = (data) => xterm.write(data);
     mount.focus = () => xterm.focus();
+    mount.readTail = (maxLines, maxChars) => {
+      const buf = xterm.buffer?.active;
+      if (!buf || buf.length === 0) return null;
+      const logical: string[] = [];
+      let current = "";
+      for (let y = 0; y < buf.length; y++) {
+        const line = buf.getLine(y);
+        if (!line) continue;
+        const text = line.translateToString(true);
+        if (line.isWrapped && logical.length > 0) {
+          current += text;
+          logical[logical.length - 1] = current;
+        } else {
+          current = text;
+          logical.push(current);
+        }
+      }
+      return extractTailLines(logical, maxLines, maxChars);
+    };
     xterm.onData((data) => queueInput(mount, instance.id, data));
     // Resize events can arrive faster than IPC. Send only the latest size and
     // wait for the previous resize before issuing another one.
@@ -238,6 +274,57 @@ export function pruneClosedTerminalMounts(activeIds: ReadonlySet<string>): void 
       })
       .catch(() => {});
   }
+}
+
+/**
+ * Extracts the last `maxLines` lines (trimming trailing blank lines) and caps the result
+ * at `maxChars` characters from the tail. Pure helper for Node unit testing.
+ */
+export function extractTailLines(
+  rawLines: readonly string[],
+  maxLines: number = 200,
+  maxChars: number = 16_000,
+): { text: string; lineCount: number } | null {
+  let end = rawLines.length;
+  while (end > 0 && rawLines[end - 1]!.trim().length === 0) {
+    end -= 1;
+  }
+  if (end === 0) {
+    return null;
+  }
+  const safeMaxLines = Math.max(1, Math.floor(maxLines));
+  const slice = rawLines.slice(Math.max(0, end - safeMaxLines), end);
+  let text = slice.join("\n");
+  let lineCount = slice.length;
+  if (text.length > maxChars) {
+    const marker = "[... earlier lines truncated ...]\n";
+    const budget = Math.max(0, maxChars - marker.length);
+    text = marker + text.slice(text.length - budget);
+    lineCount = text.split("\n").length;
+  }
+  return { text, lineCount };
+}
+
+/** Reads the last `maxLines` lines from the active Desktop terminal mount (or null if empty). */
+export function readActiveTerminalTail(
+  maxLines: number = 200,
+  maxChars: number = 16_000,
+): { text: string; lineCount: number } | null {
+  const activeId = terminalState.getDisplayModel().activeTerminal?.id;
+  if (activeId) {
+    const activeMount = mounts.get(activeId);
+    if (activeMount && !activeMount.closed) {
+      return activeMount.readTail(maxLines, maxChars);
+    }
+  }
+  // Fall back to the most recently mounted non-closed terminal tab if none is selected.
+  const entries = Array.from(mounts.values()).reverse();
+  for (const mount of entries) {
+    if (!mount.closed) {
+      return mount.readTail(maxLines, maxChars);
+    }
+  }
+  return null;
 }
 
 export function renderTerminalMainContent(

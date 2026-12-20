@@ -10,7 +10,7 @@
 import { extractWorkspaceFolderName } from "../../left-sidebar/state.js";
 import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import type { AppStateSnapshot } from "../../shared/state.js";
-import type { ReasoningEffort, SessionMode, SessionSummary } from "../../shared/types.js";
+import type { HostKind, ReasoningEffort, SessionMode, SessionSummary } from "../../shared/types.js";
 import type {
   ContextUsageMetrics,
   FloatingPopoverCoords,
@@ -454,15 +454,18 @@ export function getSlashCommandsForMode(
 }
 
 /**
- * Returns `@` mention categories available for `mode`.
+ * Returns `@` mention categories available for `mode` and `hostKind`.
  * Research mode omits workspace-dependent `Files` and `Directories`.
+ * `Terminal` is only available on hosts with an integrated terminal (`desktop`, `vscode`).
  */
 export function getMentionCategoriesForMode(
   mode: SessionMode,
-  googleSignedIn: boolean,
+  hostKind: HostKind | boolean,
   hasWorkspace: boolean,
   query: string = "",
 ): MentionCategoryDescriptor[] {
+  const showTerminal =
+    typeof hostKind === "string" ? hostKind === "desktop" || hostKind === "vscode" : false;
   const all: MentionCategoryDescriptor[] = [
     {
       id: "files",
@@ -485,30 +488,18 @@ export function getMentionCategoriesForMode(
       iconClass: "icon-input-rules",
       requiresWorkspace: false,
     },
-    {
-      id: "conversation",
-      label: "Conversation",
-      subtitle: "Search conversations",
-      iconClass: "icon-input-chats",
-      requiresWorkspace: false,
-    },
-    {
-      id: "terminal",
-      label: "Terminal",
-      iconClass: "icon-input-terminal",
-      requiresWorkspace: false,
-      directToken: "@terminal",
-    },
-    {
-      id: "google_drive",
-      label: "Google Drive",
-      subtitle: googleSignedIn
-        ? "Search Google Drive files"
-        : "Connect Google Drive in Connectors to search files",
-      iconClass: "icon-input-drive",
-      requiresWorkspace: false,
-      directToken: googleSignedIn ? "@drive" : undefined,
-    },
+    ...(showTerminal
+      ? [
+          {
+            id: "terminal" as const,
+            label: "Terminal",
+            subtitle: "Include last 200 lines of terminal output",
+            iconClass: "icon-input-terminal",
+            requiresWorkspace: false,
+            directToken: "@terminal",
+          },
+        ]
+      : []),
   ];
 
   const needle = query.trim().toLowerCase();
@@ -527,6 +518,11 @@ export function getMentionCategoriesForMode(
       (cat.subtitle ?? "").toLowerCase().includes(needle)
     );
   });
+}
+
+/** Returns `true` when `text` contains a standalone `@terminal` mention token. */
+export function hasTerminalMention(text: string): boolean {
+  return /(^|\s)@terminal(?=\s|$|[.,!?;:])/.test(text);
 }
 
 /**

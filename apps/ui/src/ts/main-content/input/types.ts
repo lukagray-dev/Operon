@@ -28,13 +28,7 @@ export interface SlashCommandDescriptor {
 }
 
 /** Category entry displayed in the `@` mention drop-up menu. */
-export type MentionCategoryId =
-  | "files"
-  | "directories"
-  | "rules"
-  | "conversation"
-  | "terminal"
-  | "google_drive";
+export type MentionCategoryId = "files" | "directories" | "rules" | "terminal";
 
 export interface MentionCategoryDescriptor {
   id: MentionCategoryId;

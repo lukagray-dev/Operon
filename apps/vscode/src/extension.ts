@@ -15,6 +15,7 @@ import { dirname, resolve } from "node:path";
 import * as vscode from "vscode";
 import { DaemonClient, resolveDaemonBinary } from "./daemonClient";
 import { FileViewer } from "./fileViewer";
+import { attachTerminalCapture, type TerminalOutputRing } from "./terminalBuffer";
 
 // Sidebar and standalone webviews share one content provider per extension host.
 let fileViewer: FileViewer;
@@ -117,6 +118,7 @@ async function handleShellOpenIn(target: string, rawPath: string): Promise<void>
 }
 
 let activeSettingsPanel: vscode.WebviewPanel | undefined;
+let terminalRingRef: TerminalOutputRing | undefined;
 let hostRpcSeq = 1;
 
 /** Normalizes Windows drive letters (`d:\repo` -> `D:\repo`) to match Rust canonical paths. */
@@ -205,7 +207,7 @@ function openOrRevealSettingsPanel(
     initialTab,
   });
 
-  const bridgeSub = attachRpcBridge(panel.webview, daemon, extensionPath);
+  const bridgeSub = attachRpcBridge(panel.webview, daemon, extensionPath, terminalRingRef);
   panel.onDidDispose(() => {
     bridgeSub.dispose();
     if (activeSettingsPanel === panel) {
@@ -218,6 +220,7 @@ function attachRpcBridge(
   webview: vscode.Webview,
   daemon: DaemonClient,
   extensionPath: string,
+  terminalRing?: TerminalOutputRing,
 ): vscode.Disposable {
   const unsubNotif = daemon.onNotification((rawNotification) => {
     void webview.postMessage({
@@ -369,6 +372,18 @@ function attachRpcBridge(
       return;
     }
 
+    if (parsedRequest.method === "terminal.read_recent") {
+      const maxLines =
+        typeof parsedRequest.params?.max_lines === "number"
+          ? Math.max(1, Math.min(200, Math.floor(parsedRequest.params.max_lines)))
+          : 200;
+      const snap = terminalRing
+        ? terminalRing.readRecent(maxLines, 16_000)
+        : { text: "", lineCount: 0, shellIntegrationActive: false };
+      await replyOk(snap);
+      return;
+    }
+
     try {
       const reply = await daemon.sendRaw(msg.payload);
       await webview.postMessage({ type: "operon.rpc.reply", payload: reply });
@@ -407,7 +422,12 @@ class OperonSidebarProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = buildHtmlForWebview(webviewView.webview, this.extensionPath, {
       workspaceDir: resolveActiveVsCodeWorkspaceDir(),
     });
-    const bridgeSub = attachRpcBridge(webviewView.webview, this.daemon, this.extensionPath);
+    const bridgeSub = attachRpcBridge(
+      webviewView.webview,
+      this.daemon,
+      this.extensionPath,
+      terminalRingRef,
+    );
     const wsRegSub = this.onRegisterWorkspaceWebview(webviewView.webview);
     webviewView.onDidDispose(() => {
       if (this.activeView === webviewView) {
@@ -442,6 +462,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
+  terminalRingRef = attachTerminalCapture(context, vscode.window);
   void syncVsCodeAllowedDirectories(daemon);
 
   context.subscriptions.push(
@@ -501,7 +522,12 @@ export function activate(context: vscode.ExtensionContext): void {
       panel.webview.html = buildHtmlForWebview(panel.webview, context.extensionPath, {
         workspaceDir: resolveActiveVsCodeWorkspaceDir(),
       });
-      const bridgeSub = attachRpcBridge(panel.webview, daemon, context.extensionPath);
+      const bridgeSub = attachRpcBridge(
+        panel.webview,
+        daemon,
+        context.extensionPath,
+        terminalRingRef,
+      );
       const wsRegSub = registerWorkspaceWebview(panel.webview);
       panel.onDidDispose(() => {
         wsRegSub.dispose();

@@ -9,7 +9,6 @@
 
 import { buildSidebarRenderModel, sidebarState } from "../../left-sidebar/state.js";
 import { pickDirectoryWithFallback } from "../../shared/directoryPicker.js";
-import { appState } from "../../shared/state.js";
 import type { ProviderInfo, ReasoningEffort } from "../../shared/types.js";
 import { listWorkspaceEntriesIpc } from "./ipc.js";
 import {
@@ -544,28 +543,6 @@ function renderMentionDrilldown(
     setActiveTriggerIndex(0);
   };
 
-  if (category.id === "conversation") {
-    const loadConversations = (q: string) => {
-      const needle = q.trim().toLowerCase();
-      const sessions = sidebarState
-        .getSessions()
-        .filter((s) => !needle || s.title.toLowerCase().includes(needle))
-        .slice(0, 50);
-      renderResults(
-        sessions.map((s) => ({
-          label: s.title,
-          sub: s.mode === "work" ? (s.workspace_dir ?? "Work") : "Research",
-          insert: `@${s.title}`,
-          icon: "icon-input-chats",
-        })),
-      );
-    };
-    loadConversations("");
-    searchInput.addEventListener("input", () => loadConversations(searchInput.value));
-    searchInput.focus();
-    return;
-  }
-
   const kind = category.id === "directories" ? "directories" : category.id === "rules" ? "rules" : "files";
   const icon =
     kind === "directories"
@@ -609,11 +586,10 @@ function buildMentionPopover(
   menu.setAttribute("role", "listbox");
   menu.setAttribute("aria-label", "Mention context");
 
-  const googleSignedIn = appState.getSnapshot().authAccount !== null;
   const hasWorkspace = Boolean(model.resolvedWorkspaceDir && model.resolvedWorkspaceDir.trim());
   const categories = getMentionCategoriesForMode(
     model.activeMode,
-    googleSignedIn,
+    model.hostKind,
     hasWorkspace,
     match.query,
   );
@@ -621,19 +597,12 @@ function buildMentionPopover(
 
   for (const cat of categories) {
     const keepOpen =
-      cat.id === "files" ||
-      cat.id === "directories" ||
-      cat.id === "rules" ||
-      cat.id === "conversation";
+      cat.id === "files" || cat.id === "directories" || cat.id === "rules";
     const row = createTriggerRow(
       cat.label,
       cat.subtitle,
       cat.iconClass,
       () => {
-        if (cat.id === "google_drive" && !googleSignedIn) {
-          appState.openSettings("connectors");
-          return;
-        }
         if (cat.directToken) {
           callbacks.onApplyTriggerCompletion(match, `${cat.directToken} `);
           return;

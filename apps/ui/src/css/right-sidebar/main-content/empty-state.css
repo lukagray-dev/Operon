@@ -261,6 +261,18 @@
   mask-image: url("../../../assets/icons/right-sidebar/file-text.svg");
 }
 
+.icon-right-sidebar-check {
+  -webkit-mask-image: url("../../../assets/icons/right-sidebar/check.svg");
+  mask-image: url("../../../assets/icons/right-sidebar/check.svg");
+}
+
+.right-sidebar-task-spinner {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
 /* Media uses native details controls for keyboard and screen reader support. */
 .right-sidebar-media {
   flex: 1;

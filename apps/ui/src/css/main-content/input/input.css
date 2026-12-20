@@ -1176,19 +1176,9 @@ html[data-host="chrome"] .input-disclaimer {
   mask-image: url("../../../assets/icons/right-sidebar/book.svg");
 }
 
-.icon-input-chats {
-  -webkit-mask-image: url("../../../assets/icons/left-sidebar/chats.svg");
-  mask-image: url("../../../assets/icons/left-sidebar/chats.svg");
-}
-
 .icon-input-terminal {
   -webkit-mask-image: url("../../../assets/icons/main-content/topbar/terminal.svg");
   mask-image: url("../../../assets/icons/main-content/topbar/terminal.svg");
-}
-
-.icon-input-drive {
-  -webkit-mask-image: url("../../../assets/icons/left-sidebar/google.svg");
-  mask-image: url("../../../assets/icons/left-sidebar/google.svg");
 }
 
 /* Full-color Provider Brand Logos (rendered via background-image, not mask-image) */

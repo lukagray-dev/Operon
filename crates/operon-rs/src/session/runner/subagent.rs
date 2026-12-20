@@ -384,6 +384,8 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
                 subagent_id: Some(&sub_id),
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 browser_host: params.browser_host,
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                session_tasks: None,
             },
             params.event_tx,
             params.cmd_rx,

@@ -22,6 +22,7 @@ This document specifies the **Session Summary / Overview Panel** (`apps/ui/src/t
 * **Session-Derived Sections:**
   * **Todos (Work mode only, Desktop & VS Code):** Live checklist hydrated from `bundle.todos` and updated mid-turn via `SessionEvent::TodosUpdated`, with completed/total badge (`2/5`) and monochrome status indicators. Mobile shows todos inline only.
   * **Artifacts:** Extracted from `create_plan` and `.operon/` / `SUMMARY.md` / `PLAN.md` writes with count badge and inline preview.
+  * **Background Tasks (Work mode):** Derived from backgrounded `run_command` and `manage_task` tool calls. Shows a loading spinner (`animations/loading.svg`) while running and a checkmark (`right-sidebar/check.svg`) once completed/killed.
   * **Media:** Extracted from `media_ref` user attachments and `view_media` calls with count badge and size metadata.
 
 ---
@@ -49,8 +50,8 @@ This document specifies the **Session Summary / Overview Panel** (`apps/ui/src/t
 * Houses the **`Search or enter a URL`** omnibox + `⋮` menu at the top, followed by:
   1. **Quick Actions:** `Review`, `Open File`, `Terminal`, `Browser`, `Side Question`.
   2. **Artifacts:** Live count badge + `Walkthrough` / `Implementation Plan` rows (opening dedicated `"artifacts"` viewer tabs).
-  3. **Modified Files:** Live count badge + dev-tools file icon, basename, and muted directory path.
-* Background Tasks are intentionally omitted.
+  3. **Background Tasks (Work mode):** Shown when one or more background shell tasks exist in the session, displaying `loading.svg` while running and `check.svg` once completed/killed.
+  4. **Modified Files:** Live count badge + dev-tools file icon, basename, and muted directory path.
 
 ### 2.5 Dedicated Explorer (`right-sidebar/main-content/explorer/`)
 * **`exp-sidebar/` (`expSidebar.ts`, `state.ts`, `ipc.ts`, `types.ts`):** Left-hand resizable, collapsible workspace tree styled to match `apps/ui/src/ts/left-sidebar` (`--bg-surface-1` pane, `30px` rows, `--bg-surface-2` selection pills, `11.5px` header), populated via `workspace.list_entries`, sorted directories-first with `Collapse All` and `Refresh` controls.
@@ -61,7 +62,7 @@ This document specifies the **Session Summary / Overview Panel** (`apps/ui/src/t
 
 ### 2.7 Terminal Panel (`right-sidebar/main-content/terminal/`)
 * **`main-content/` (`terminalMain.ts`), `ipc.ts`, `state.ts`:** Mounts bundled `xterm.js` + `FitAddon` (`apps/ui/src/assets/vendor/xterm/`) in Strict OLED `#000000` canvas, routing `terminal.spawn` and `terminal.exec` strictly through `getRpc()` (mocked under `?mock=1` in `shared/mockTransport.ts`), with DOM fallback.
-* **`right-sidebar/` (`terminalSidebar.ts`):** Collapsible `Terminals` drawer listing open shell instances with `+` spawn and hover kill controls (Background Tasks omitted).
+* **`right-sidebar/` (`terminalSidebar.ts`):** Collapsible `Terminals` drawer listing open shell instances with `+` spawn and hover kill controls.
 
 ### 2.8 Side Question Panel (`right-sidebar/main-content/side-question/`)
 * **`sideQuestion.ts`, `state.ts`, `ipc.ts`, `types.ts`:** Off-thread Q&A panel dispatching `side_chat.send` strictly via `getRpc()`, featuring the centered empty state, right-aligned user prompt cards (relative age, Copy, Re-ask), left-aligned Markdown replies (`renderMarkdownIntoElement`), and a bottom composer mirroring `apps/ui/src/ts/main-content/input/` (`.input-pill`, `+` trigger, `.input-icon-btn`, `.input-send-btn`, and `.input-footer` model selector + `WebViewVoiceController` voice input).

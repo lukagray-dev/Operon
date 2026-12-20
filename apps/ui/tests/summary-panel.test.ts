@@ -5,6 +5,7 @@ import {
   mapSessionBundleToUiItems,
   MessagesStateManager,
 } from "../src/ts/main-content/messages/shared/state.js";
+import type { UiConversationItem } from "../src/ts/main-content/messages/shared/types.js";
 import {
   buildSummaryPanelDisplayModel,
   extractSummaryItemsFromMessages,
@@ -308,4 +309,88 @@ test("openSummaryTarget updates rightSidebarTab/flags and Mobile back dismisses 
   assert.equal(backAction, "overview");
 
   appState.resetForTests();
+});
+
+test("extractSummaryItemsFromMessages tracks Background Tasks lifecycle", () => {
+  const runningItems: UiConversationItem[] = [
+    {
+      kind: "assistant",
+      id: "asst_bg_1",
+      actionMessageId: "asst_bg_1",
+      timestamp: "2026-12-20T10:00:00Z",
+      model: "gpt-4o",
+      feedback: null,
+      citedSourceIndices: [],
+      blocks: [
+        {
+          kind: "work_group",
+          data: {
+            span_id: "wg_1",
+            elapsed_secs: 1,
+            is_expanded: false,
+            is_active: false,
+            items: [
+              {
+                kind: "tool",
+                call_id: "c1",
+                tool_name: "run_command",
+                tool_title: "Running: npm run dev",
+                tool_args: JSON.stringify({ command: "npm run dev", is_daemon: true }),
+                tool_result: "=== Command still running in background (task_id: task_abc12345) ===",
+                tool_status: "completed",
+                duration_ms: 1000,
+                is_expanded: false,
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ];
+  const runningExtracted = extractSummaryItemsFromMessages(runningItems);
+  assert.deepEqual(runningExtracted.backgroundTasks, [
+    { taskId: "task_abc12345", command: "npm run dev", status: "running" },
+  ]);
+
+  const killedItems: UiConversationItem[] = [
+    ...runningItems,
+    {
+      kind: "assistant",
+      id: "asst_bg_2",
+      actionMessageId: "asst_bg_2",
+      timestamp: "2026-12-20T10:01:00Z",
+      model: "gpt-4o",
+      feedback: null,
+      citedSourceIndices: [],
+      blocks: [
+        {
+          kind: "work_group",
+          data: {
+            span_id: "wg_2",
+            elapsed_secs: 1,
+            is_expanded: false,
+            is_active: false,
+            items: [
+              {
+                kind: "tool",
+                call_id: "c2",
+                tool_name: "manage_task",
+                tool_title: "Manage task · kill (task_abc12345)",
+                tool_args: JSON.stringify({ action: "kill", task_id: "task_abc12345" }),
+                tool_result:
+                  "=== Task Killed (task_id: task_abc12345) ===\nStatus: killed | daemon=true | elapsed=5000ms | cwd='.'\nCommand: npm run dev",
+                tool_status: "completed",
+                duration_ms: 200,
+                is_expanded: false,
+              },
+            ],
+          },
+        },
+      ],
+    },
+  ];
+  const killedExtracted = extractSummaryItemsFromMessages(killedItems);
+  assert.deepEqual(killedExtracted.backgroundTasks, [
+    { taskId: "task_abc12345", command: "npm run dev", status: "completed" },
+  ]);
 });

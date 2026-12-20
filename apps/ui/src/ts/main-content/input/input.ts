@@ -16,6 +16,7 @@ import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
 import { sidebarState } from "../../left-sidebar/state.js";
 import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import { openSideQuestion } from "../../right-sidebar/main-content/side-question/actions.js";
+import { readActiveTerminalTail } from "../../right-sidebar/main-content/terminal/main-content/terminalMain.js";
 import { getRpc } from "../../shared/rpc.js";
 import {
   createDraftAttachmentTile,
@@ -44,6 +45,7 @@ import {
   listProvidersIpc,
   listWorkspaceBranchesIpc,
   moveSessionIpc,
+  readVsCodeTerminalRecentIpc,
   sendSessionMessageIpc,
 } from "./ipc.js";
 import {
@@ -60,6 +62,7 @@ import {
   buildInputDisplayModel,
   computeTextareaAutoHeight,
   detectInputTrigger,
+  hasTerminalMention,
   isConnectorSession,
   parseCompactSlashCommand,
   parseSideQuestionPrompt,
@@ -596,7 +599,7 @@ async function submitPrompt(): Promise<void> {
   const draftText = localState.draftText;
   const draftAttachments = localState.attachments.slice();
   const mcp = model.activeMode === "work" ? parseMcpSlashPrompt(draftText) : null;
-  const text = mcp?.text ?? draftText.trim();
+  let text = mcp?.text ?? draftText.trim();
   const attachments: SessionSendAttachment[] = localState.attachments.map((item) => ({
     filename: item.filename,
     mime_type: item.mimeType,
@@ -606,6 +609,47 @@ async function submitPrompt(): Promise<void> {
 
   if (!text && attachments.length === 0) {
     return;
+  }
+
+  // Attach the last 200 lines of terminal output when the user mentions `@terminal`.
+  if (hasTerminalMention(text) && (model.hostKind === "desktop" || model.hostKind === "vscode")) {
+    let tail: { text: string; lineCount: number } | null = null;
+    if (model.hostKind === "desktop") {
+      tail = readActiveTerminalTail(200, 16_000);
+      if (!tail) {
+        void showActionDialog({
+          title: "No terminal output available",
+          message:
+            "Open a terminal in the right sidebar and run a command before mentioning @terminal.",
+          options: [],
+        });
+        return;
+      }
+    } else {
+      try {
+        const snap = await readVsCodeTerminalRecentIpc(200);
+        if (snap.text.trim().length > 0) {
+          tail = { text: snap.text, lineCount: snap.lineCount };
+        } else {
+          void showActionDialog({
+            title: "No terminal output captured",
+            message: snap.shellIntegrationActive
+              ? "Run a command in VS Code's integrated terminal before mentioning @terminal."
+              : "VS Code shell integration has not emitted output yet. Run a command in a shell-integration-enabled terminal and try again.",
+            options: [],
+          });
+          return;
+        }
+      } catch (err) {
+        void showActionDialog({
+          title: "Couldn't read VS Code terminal",
+          message: err instanceof Error ? err.message : String(err),
+          options: [],
+        });
+        return;
+      }
+    }
+    text = `${text}\n\n<terminal_output lines="${tail.lineCount}">\n\`\`\`\n${tail.text}\n\`\`\`\n</terminal_output>`;
   }
 
   isSubmittingPrompt = true;

@@ -122,7 +122,8 @@ Stores changes across `config.json` (`settings.save_app`) and `profile.json` (`s
      - `Notification on Permission Request` (`notify_on_permission_request`)
      - `Notification on Response Complete` (`notify_on_response_complete`)
      - `Auto-Collapse Reasoning & Tool Cards` (`auto_collapse_reasoning_tools`)
-     - `Automatic Update Checks` (`auto_update_checks`).
+     - `Automatic Update Checks` (`auto_update_checks`)
+     - `Compaction Trigger Threshold` (`compaction_threshold_ratio`, `50%–95%` slider in `5%` steps, default `95%`).
 
 ### 4.2 Appearance (`main-content/appearance/appearance.ts`)
 Live updates document styling attributes (`appState.applyAppearancePreferences`) and persists `config.ui` via `settings.save_app`:

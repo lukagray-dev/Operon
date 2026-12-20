@@ -10,6 +10,7 @@ import { createSessionMediaRow } from "./media/media.js";
 import { openSavedSideChat } from "./side-question/actions.js";
 import { getSideChats } from "./side-question/archive.js";
 import { resolveDevToolFileIcon } from "../../main-content/messages/asistant/work-group/tool-file-meta.js";
+import { resolveAssetUrl } from "../../shared/host.js";
 import { appState } from "../../shared/state.js";
 import { mapTargetToTabKind, rightSidebarState } from "../state.js";
 import type { RightSidebarDisplayModel } from "../types.js";
@@ -289,6 +290,33 @@ export function buildSessionSections(
     };
     return row;
   });
+
+  if (!isResearch && model.totalBackgroundTaskCount > 0) {
+    section("Background Tasks", model.totalBackgroundTaskCount, model.backgroundTasks, (task) => {
+      const row = document.createElement("div");
+      row.className = `right-sidebar-item-row right-sidebar-task-row status-${task.status}`;
+      row.title = `${task.taskId}: ${task.command}`;
+
+      if (task.status === "running") {
+        const spinner = document.createElement("img");
+        spinner.className = "right-sidebar-task-spinner";
+        spinner.src = resolveAssetUrl("./assets/icons/animations/loading.svg");
+        spinner.alt = "Running";
+        row.appendChild(spinner);
+      } else {
+        const check = document.createElement("span");
+        check.className = "ui-icon icon-right-sidebar-check";
+        check.setAttribute("aria-hidden", "true");
+        row.appendChild(check);
+      }
+
+      const label = document.createElement("span");
+      label.className = "right-sidebar-item-title";
+      label.textContent = task.command;
+      row.appendChild(label);
+      return row;
+    });
+  }
 
   function appendChats(): void {
     section(

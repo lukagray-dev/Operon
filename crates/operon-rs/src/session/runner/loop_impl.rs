@@ -173,6 +173,8 @@ async fn execute_turn_inner(
 
     let mut bundle = store.load_bundle(&req.session_id).await?;
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let session_tasks = store.session_tasks(&bundle.id);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let runtime = store.session_mcp(&bundle.id);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let mut mcp = runtime.lock().await;
@@ -654,6 +656,8 @@ async fn execute_turn_inner(
                 subagent_id: None,
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 browser_host: browser_host.as_ref(),
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                session_tasks: Some(&session_tasks),
             },
             event_tx,
             cmd_rx,

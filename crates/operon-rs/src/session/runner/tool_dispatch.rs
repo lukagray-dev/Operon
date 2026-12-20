@@ -65,6 +65,9 @@ pub struct ToolBatchContext<'a> {
     /// Optional browser automation backend (`ReverseRpcBrowserHost` or `DesktopCdpBrowserHost`).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub browser_host: Option<&'a Arc<dyn BrowserHost>>,
+    /// Optional per-session background shell task registry.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub session_tasks: Option<&'a crate::tools::shell::tasks::SharedTaskRegistry>,
 }
 
 /// Completed outputs produced by a batch of `ToolUse` blocks.
@@ -855,6 +858,8 @@ async fn execute_single_non_interactive(
                             todos: &mut bundle.todos,
                             #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             browser_host: ctx.browser_host,
+                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                            session_tasks: ctx.session_tasks,
                         },
                         other,
                         input,
@@ -876,6 +881,8 @@ async fn execute_single_non_interactive(
                     todos: &mut bundle.todos,
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     browser_host: ctx.browser_host,
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    session_tasks: ctx.session_tasks,
                 },
                 tool_name,
                 input,

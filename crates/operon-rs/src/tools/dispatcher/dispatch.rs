@@ -28,7 +28,7 @@ use crate::tools::session_tools::{
     todo::{todo_create, todo_list, todo_update},
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::tools::shell::run_command;
+use crate::tools::shell::{manage_task, run_command, tasks::SharedTaskRegistry};
 use crate::tools::web::{web_fetch, web_search};
 
 use super::ledger::ReadLedger;
@@ -68,6 +68,9 @@ pub struct ToolDispatchContext<'a> {
     /// Optional browser automation backend (omitted on Mobile targets).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub browser_host: Option<&'a Arc<dyn BrowserHost>>,
+    /// Optional per-session background shell task registry (omitted on Mobile targets).
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub session_tasks: Option<&'a SharedTaskRegistry>,
 }
 
 /// Formats a tool failure into Operon's canonical 3-part self-correcting error banner
@@ -391,7 +394,30 @@ impl ToolDispatcher {
                         return invalid_args_outcome(started, "run_command", &w, &f);
                     }
                 };
-                let res = run_command::executor::execute(ctx.paths, ctx.workspace_dir, &args).await;
+                let res = match ctx.session_tasks {
+                    Some(tasks) => {
+                        run_command::executor::execute_with_tasks(
+                            ctx.paths,
+                            ctx.workspace_dir,
+                            tasks,
+                            &args,
+                        )
+                        .await
+                    }
+                    None => run_command::executor::execute(ctx.paths, ctx.workspace_dir, &args).await,
+                };
+                outcome_with_flag(started, res.content, res.is_error)
+            }
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            "manage_task" => {
+                let args = match manage_task::args::parse_args(input) {
+                    Ok(p) => p,
+                    Err((w, f)) => {
+                        return invalid_args_outcome(started, "manage_task", &w, &f);
+                    }
+                };
+                let res = manage_task::executor::execute(ctx.session_tasks, &args).await;
                 outcome_with_flag(started, res.content, res.is_error)
             }
 
@@ -640,6 +666,8 @@ mod tests {
                     todos: &mut todos,
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     browser_host: None,
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    session_tasks: None,
                 },
                 "web_search",
                 &json!({ "query": "   ", "max_results": 99 }),
@@ -664,6 +692,8 @@ mod tests {
                     todos: &mut todos,
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     browser_host: None,
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    session_tasks: None,
                 },
                 "read_file",
                 &json!({ "path": "Cargo.toml" }),

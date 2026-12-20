@@ -135,6 +135,7 @@ pub const GLOBAL_TOOL_NAMES: &[&str] = &[
     "web_search",
     "web_fetch",
     "run_command",
+    "manage_task",
     "subagent",
     "memory_search",
     "memory_read",

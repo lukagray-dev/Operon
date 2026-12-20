@@ -18,9 +18,10 @@ use tokio::task::JoinHandle;
 use crate::config::paths::OperonPaths;
 use crate::policy::path_guard::resolve_fs_target_path;
 
-use super::args::RunCommandArgs;
+use super::args::{DEFAULT_DAEMON_WAIT_MS, RunCommandArgs};
 use super::error::format_command_error;
 use super::output::{MAX_COMMAND_OUTPUT_CHARS, cap_command_output, format_command_result, merge_streams};
+use crate::tools::shell::tasks::{SharedTaskRegistry, TaskStatus};
 
 /// Bytes kept per end (head & tail) of each stream before dropping middle bytes while draining.
 /// Large enough for UTF-8 safety (> 5,000 chars) while bounding RAM strictly.
@@ -35,6 +36,150 @@ pub struct RunCommandExecution {
     pub content: String,
     /// `true` on non-zero exit code, timeout, or spawn failure.
     pub is_error: bool,
+}
+
+/// Executes `args.command` with optional backgrounding into `tasks` when `wait_ms` or `is_daemon` is set.
+pub async fn execute_with_tasks(
+    paths: &OperonPaths,
+    workspace_dir: Option<&str>,
+    tasks: &SharedTaskRegistry,
+    args: &RunCommandArgs,
+) -> RunCommandExecution {
+    if args.wait_ms.is_none() && !args.is_daemon {
+        return execute(paths, workspace_dir, args).await;
+    }
+
+    let cwd = match resolve_command_cwd(paths, workspace_dir, args.cwd.as_deref()) {
+        Ok(dir) => dir,
+        Err(msg) => {
+            return RunCommandExecution {
+                content: format_command_error(
+                    "Invalid Working Directory",
+                    &msg,
+                    "Command was not started.",
+                    "Verify `cwd` / session workspace_dir exists and is a directory.",
+                ),
+                is_error: true,
+            };
+        }
+    };
+
+    let mut cmd = build_shell_command(&args.command);
+    cmd.current_dir(&cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("CI", "true")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("NO_COLOR", "1")
+        .kill_on_drop(true);
+
+    #[cfg(unix)]
+    {
+        cmd.process_group(0);
+    }
+
+    let child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(err) => {
+            return RunCommandExecution {
+                content: format_command_error(
+                    "Spawn Failed",
+                    &format!("Failed to launch command: {err}"),
+                    &format!("cwd='{}'", cwd.display()),
+                    "Verify the shell binary and executable exist on PATH.",
+                ),
+                is_error: true,
+            };
+        }
+    };
+
+    let (task_id, notify) = {
+        let mut reg = tasks.lock().await;
+        let id = match reg.register_spawned(args.command.clone(), cwd.clone(), args.is_daemon, child) {
+            Ok(id) => id,
+            Err(msg) => {
+                return RunCommandExecution {
+                    content: format_command_error(
+                        "Background Task Limit Reached",
+                        &msg,
+                        &format!("cwd='{}'", cwd.display()),
+                        "Stop an existing task with `manage_task(action=\"kill\")`.",
+                    ),
+                    is_error: true,
+                };
+            }
+        };
+        let notify = reg.notify_handle(&id);
+        (id, notify)
+    };
+
+    let wait_ms = args.wait_ms.unwrap_or(DEFAULT_DAEMON_WAIT_MS);
+    if let Some(n) = notify {
+        let _ = tokio::time::timeout(Duration::from_millis(wait_ms), n.notified()).await;
+    }
+
+    // Allow a brief flush of stdout/stderr right as a fast command exits.
+    let snap = {
+        let mut reg = tasks.lock().await;
+        reg.status(&task_id)
+    };
+    let Ok(snap) = snap else {
+        return RunCommandExecution {
+            content: format!("Task '{task_id}' could not be queried."),
+            is_error: true,
+        };
+    };
+
+    match &snap.summary.status {
+        TaskStatus::Running => {
+            let partial = merge_streams(&snap.stdout, &snap.stderr);
+            let output_section = if partial.trim().is_empty() {
+                "(no output yet)".to_string()
+            } else {
+                cap_command_output(partial.trim())
+            };
+            RunCommandExecution {
+                content: format!(
+                    "=== Command still running in background (task_id: {task_id}) ===\ncwd='{}' | daemon={} | elapsed={}ms | command='{}'\nOutput so far:\n{}\nUse `manage_task` with action='status', 'send_input', or 'kill' and task_id='{task_id}'.",
+                    cwd.display(),
+                    args.is_daemon,
+                    snap.summary.elapsed_ms,
+                    args.command,
+                    output_section
+                ),
+                is_error: false,
+            }
+        }
+        TaskStatus::Exited(code) => {
+            let exit_code = *code;
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            let final_snap = tasks.lock().await.status(&task_id).unwrap_or(snap);
+            let merged = merge_streams(&final_snap.stdout, &final_snap.stderr);
+            RunCommandExecution {
+                content: format_command_result(
+                    exit_code,
+                    final_snap.summary.elapsed_ms,
+                    &cwd,
+                    &merged,
+                ),
+                is_error: exit_code != 0,
+            }
+        }
+        TaskStatus::Killed => RunCommandExecution {
+            content: format!("=== Command killed (task_id: {task_id}) ==="),
+            is_error: true,
+        },
+        TaskStatus::Failed(err) => RunCommandExecution {
+            content: format_command_error(
+                "Wait Failed",
+                err,
+                &format!("cwd='{}'", cwd.display()),
+                "Retry with a simpler command.",
+            ),
+            is_error: true,
+        },
+    }
 }
 
 /// Executes `args.command` inside `args.cwd` or `workspace_dir` (falling back to `~/.operon/workspace/`).
@@ -192,7 +337,7 @@ fn build_shell_command(command: &str) -> Command {
     }
 }
 
-async fn terminate_process_tree(child: &mut Child, pid: Option<u32>) {
+pub(in crate::tools::shell) async fn terminate_process_tree(child: &mut Child, pid: Option<u32>) {
     if let Some(pid) = pid {
         #[cfg(windows)]
         {

@@ -14,6 +14,7 @@ import type { WorkGroupToolItem } from "../messages/asistant/work-group/types.js
 import type { UiConversationItem } from "../messages/shared/types.js";
 import type {
   SummaryArtifactItem,
+  SummaryBackgroundTaskItem,
   SummaryCommandItem,
   SummaryMediaItem,
   SummaryModifiedFileItem,
@@ -187,12 +188,14 @@ function extractPathsFromToolItem(item: WorkGroupToolItem): string[] {
  */
 export function extractSummaryItemsFromMessages(items: readonly UiConversationItem[]): {
   artifacts: SummaryArtifactItem[];
+  backgroundTasks: SummaryBackgroundTaskItem[];
   media: SummaryMediaItem[];
   modifiedFiles: SummaryModifiedFileItem[];
   touchedFiles: SummaryTouchedFileItem[];
   commands: SummaryCommandItem[];
 } {
   const artifactMap = new Map<string, SummaryArtifactItem>();
+  const backgroundTaskMap = new Map<string, SummaryBackgroundTaskItem>();
   const mediaMap = new Map<string, SummaryMediaItem>();
   const modifiedMap = new Map<string, SummaryModifiedFileItem>();
   const touchedMap = new Map<string, SummaryTouchedFileItem>();
@@ -230,7 +233,7 @@ export function extractSummaryItemsFromMessages(items: readonly UiConversationIt
         const toolName = wgItem.tool_name.toLowerCase();
         const args = parseArgsSafe(wgItem.tool_args);
 
-        // 1. Shell commands (Terminal preview)
+        // 1. Shell commands (Terminal preview + Background Tasks)
         if (toolName === "run_command") {
           const cmdText = String(args.command ?? args.cmd ?? wgItem.tool_title ?? "").trim();
           if (cmdText) {
@@ -240,6 +243,52 @@ export function extractSummaryItemsFromMessages(items: readonly UiConversationIt
               status: wgItem.tool_status,
               outputPreview: wgItem.tool_result || "",
             });
+          }
+          const bgMatch = /still running in background \(task_id:\s*(task_[a-zA-Z0-9_]+)\)/.exec(
+            wgItem.tool_result || "",
+          );
+          if (bgMatch?.[1]) {
+            backgroundTaskMap.set(bgMatch[1], {
+              taskId: bgMatch[1],
+              command: cmdText || bgMatch[1],
+              status: "running",
+            });
+          }
+          continue;
+        }
+
+        if (toolName === "manage_task") {
+          const taskId = typeof args.task_id === "string" ? args.task_id.trim() : "";
+          const action = typeof args.action === "string" ? args.action.trim() : "";
+          const resultText = wgItem.tool_result || "";
+          if (taskId) {
+            const existing = backgroundTaskMap.get(taskId);
+            const cmdLine =
+              existing?.command ||
+              /^Command:\s*(.+)$/m.exec(resultText)?.[1]?.trim() ||
+              taskId;
+            if (action === "kill" && !resultText.startsWith("=== ERROR:")) {
+              backgroundTaskMap.set(taskId, {
+                taskId,
+                command: cmdLine,
+                status: "completed",
+              });
+            } else if (action === "status" && !resultText.startsWith("=== ERROR:")) {
+              const statusMatch = /^Status:\s*([^\r\n|]+)/m.exec(resultText)?.[1]?.trim() ?? "";
+              const nextStatus: "running" | "completed" | "failed" =
+                statusMatch.startsWith("running")
+                  ? "running"
+                  : statusMatch.startsWith("exited (code 0)") || statusMatch.startsWith("killed")
+                    ? "completed"
+                    : statusMatch.startsWith("exited (") || statusMatch.startsWith("failed")
+                      ? "failed"
+                      : existing?.status ?? "running";
+              backgroundTaskMap.set(taskId, {
+                taskId,
+                command: cmdLine,
+                status: nextStatus,
+              });
+            }
           }
           continue;
         }
@@ -340,6 +389,7 @@ export function extractSummaryItemsFromMessages(items: readonly UiConversationIt
 
   return {
     artifacts: Array.from(artifactMap.values()),
+    backgroundTasks: Array.from(backgroundTaskMap.values()),
     media: Array.from(mediaMap.values()),
     modifiedFiles: Array.from(modifiedMap.values()),
     touchedFiles: Array.from(touchedMap.values()),
@@ -401,6 +451,7 @@ export function buildSummaryPanelDisplayModel(
     activeSession,
     navActions,
     artifacts: extracted.artifacts,
+    backgroundTasks: extracted.backgroundTasks,
     media: extracted.media,
     modifiedFiles: extracted.modifiedFiles,
     touchedFiles: extracted.touchedFiles,

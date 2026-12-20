@@ -9,6 +9,12 @@ pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 30;
 pub const MIN_COMMAND_TIMEOUT_SECS: u64 = 1;
 /// Maximum allowed timeout in seconds.
 pub const MAX_COMMAND_TIMEOUT_SECS: u64 = 300;
+/// Default wait duration (ms) when `is_daemon = true` and `wait_ms` is omitted.
+pub const DEFAULT_DAEMON_WAIT_MS: u64 = 2_000;
+/// Minimum allowed `wait_ms` value.
+pub const MIN_WAIT_MS: u64 = 500;
+/// Maximum allowed `wait_ms` value.
+pub const MAX_WAIT_MS: u64 = 300_000;
 
 /// Validated arguments for `run_command`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,8 +23,12 @@ pub struct RunCommandArgs {
     pub command: String,
     /// Optional working directory (relative to `workspace_dir`, or absolute; policy-guarded).
     pub cwd: Option<String>,
-    /// Timeout in seconds (`1..=300`, default `30`).
+    /// Timeout in seconds (`1..=300`, default `30`) when running synchronously.
     pub timeout_secs: u64,
+    /// Optional milliseconds to wait before moving a still-running command to the background (`500..=300000`).
+    pub wait_ms: Option<u64>,
+    /// Marks long-running daemons/servers that should keep running in the background.
+    pub is_daemon: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +36,8 @@ struct RawRunCommandArgs {
     command: Option<Value>,
     cwd: Option<Value>,
     timeout_secs: Option<Value>,
+    wait_ms: Option<Value>,
+    is_daemon: Option<Value>,
 }
 
 /// Returns `true` when PowerShell 7+ (`pwsh.exe`) is available on `PATH`.
@@ -47,14 +59,14 @@ pub fn tool_description() -> &'static str {
     #[cfg(windows)]
     {
         if has_pwsh_on_path() {
-            "Execute a non-interactive PowerShell 7 (`pwsh`) command in a stateless subprocess (runs in `cwd` if provided, otherwise `workspace_dir` or `~/.operon/workspace`). Returns exit code, duration, and `stdout`/`stderr` (with `--- stderr ---` separator when both are present), capped at 10,000 characters. Use this for builds, tests, git commands, linters, or deleting files (`Remove-Item` / `del`). Prefer `read_file`, `edit_file`, `write_file`, `grep_search`, `glob_search`, and `list_dir` over shell equivalents (`cat`, `sed`, `Select-String`, `Get-ChildItem`). Chain dependent commands with `&&` where appropriate."
+            "Execute a non-interactive PowerShell 7 (`pwsh`) command in an isolated subprocess (runs in `cwd` if provided, otherwise `workspace_dir` or `~/.operon/workspace`). Returns exit code, duration, and `stdout`/`stderr` (with `--- stderr ---` separator when both are present), capped at 10,000 characters. For slow commands or long-running servers/watchers, set `wait_ms` (500..300000) and/or `is_daemon: true` to background the process and inspect/control it later with `manage_task`. Prefer `read_file`, `edit_file`, `write_file`, `grep_search`, `glob_search`, and `list_dir` over shell equivalents. Chain dependent commands with `&&` where appropriate."
         } else {
-            "Execute a non-interactive Windows PowerShell 5.1 (`powershell.exe`) command in a stateless subprocess (runs in `cwd` if provided, otherwise `workspace_dir` or `~/.operon/workspace`). Returns exit code, duration, and `stdout`/`stderr` (with `--- stderr ---` separator when both are present), capped at 10,000 characters. IMPORTANT: PowerShell 5.1 does NOT support `&&` or `||`—use `;` and check `$LASTEXITCODE` instead, and do not assume POSIX utilities (`awk`, `wc`, `grep`, `rm -rf`). Use this for builds, tests, git commands, linters, or deleting files (`Remove-Item` / `del`). Prefer `read_file`, `edit_file`, `write_file`, `grep_search`, `glob_search`, and `list_dir` over shell equivalents."
+            "Execute a non-interactive Windows PowerShell 5.1 (`powershell.exe`) command in an isolated subprocess (runs in `cwd` if provided, otherwise `workspace_dir` or `~/.operon/workspace`). Returns exit code, duration, and `stdout`/`stderr` (with `--- stderr ---` separator when both are present), capped at 10,000 characters. IMPORTANT: PowerShell 5.1 does NOT support `&&` or `||`—use `;` and check `$LASTEXITCODE` instead, and do not assume POSIX utilities (`awk`, `wc`, `grep`, `rm -rf`). For slow commands or long-running servers/watchers, set `wait_ms` (500..300000) and/or `is_daemon: true` to background the process and inspect/control it later with `manage_task`. Prefer `read_file`, `edit_file`, `write_file`, `grep_search`, `glob_search`, and `list_dir` over shell equivalents."
         }
     }
     #[cfg(not(windows))]
     {
-        "Execute a non-interactive POSIX shell (`sh -c`) command in a stateless subprocess (runs in `cwd` if provided, otherwise `workspace_dir` or `~/.operon/workspace`). Returns exit code, duration, and `stdout`/`stderr` (with `--- stderr ---` separator when both are present), capped at 10,000 characters. Use this for builds, tests, git commands, linters, or deleting files (`rm`). Prefer `read_file`, `edit_file`, `write_file`, `grep_search`, `glob_search`, and `list_dir` over shell equivalents (`cat`, `sed`, `grep`, `find`). Chain dependent commands with `&&` where appropriate."
+        "Execute a non-interactive POSIX shell (`sh -c`) command in an isolated subprocess (runs in `cwd` if provided, otherwise `workspace_dir` or `~/.operon/workspace`). Returns exit code, duration, and `stdout`/`stderr` (with `--- stderr ---` separator when both are present), capped at 10,000 characters. For slow commands or long-running servers/watchers, set `wait_ms` (500..300000) and/or `is_daemon: true` to background the process and inspect/control it later with `manage_task`. Prefer `read_file`, `edit_file`, `write_file`, `grep_search`, `glob_search`, and `list_dir` over shell equivalents. Chain dependent commands with `&&` where appropriate."
     }
 }
 
@@ -85,7 +97,17 @@ pub fn tool_input_schema() -> Value {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 300,
-                "description": "Optional timeout in seconds (defaults to 30s if omitted, maximum 300s)."
+                "description": "Optional timeout in seconds for synchronous runs (defaults to 30s, maximum 300s)."
+            },
+            "wait_ms": {
+                "type": "integer",
+                "minimum": 500,
+                "maximum": 300000,
+                "description": "Optional milliseconds to wait before moving a still-running command to the background as a managed task (inspect/control via `manage_task`)."
+            },
+            "is_daemon": {
+                "type": "boolean",
+                "description": "Set true for long-running servers, watchers, or tunnels that should continue in the background (defaults wait_ms to 2000ms if omitted)."
             }
         },
         "required": ["command"]
@@ -184,9 +206,47 @@ pub fn parse_args(input: &Value) -> std::result::Result<RunCommandArgs, (String,
         }
     };
 
+    let wait_ms = match raw.wait_ms {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(n)) => {
+            let Some(val) = n.as_u64() else {
+                return Err((
+                    format!("Field 'wait_ms' must be an integer between {MIN_WAIT_MS} and {MAX_WAIT_MS}."),
+                    EXAMPLE.to_string(),
+                ));
+            };
+            if !(MIN_WAIT_MS..=MAX_WAIT_MS).contains(&val) {
+                return Err((
+                    format!("Field 'wait_ms' out of range: got {val}, expected {MIN_WAIT_MS}..={MAX_WAIT_MS}."),
+                    EXAMPLE.to_string(),
+                ));
+            }
+            Some(val)
+        }
+        Some(_) => {
+            return Err((
+                format!("Field 'wait_ms' must be an integer between {MIN_WAIT_MS} and {MAX_WAIT_MS}."),
+                EXAMPLE.to_string(),
+            ));
+        }
+    };
+
+    let is_daemon = match raw.is_daemon {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => b,
+        Some(_) => {
+            return Err((
+                "Field 'is_daemon' must be a boolean.".to_string(),
+                EXAMPLE.to_string(),
+            ));
+        }
+    };
+
     Ok(RunCommandArgs {
         command,
         cwd,
         timeout_secs,
+        wait_ms,
+        is_daemon,
     })
 }

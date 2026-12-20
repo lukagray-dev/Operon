@@ -62,6 +62,13 @@ export interface SummaryMediaItem {
   sizeBytes: number;
 }
 
+/** Background shell task entry tracked from `run_command` and `manage_task` calls. */
+export interface SummaryBackgroundTaskItem {
+  taskId: string;
+  command: string;
+  status: "running" | "completed" | "failed";
+}
+
 /**
  * Pure, DOM-free view model for `#summary-panel`.
  * Computed deterministically from `AppStateSnapshot`, `SessionSummary[]`,
@@ -76,6 +83,7 @@ export interface SummaryPanelDisplayModel {
   activeSession: SessionSummary | null;
   navActions: SummaryNavActionDescriptor[];
   artifacts: SummaryArtifactItem[];
+  backgroundTasks: SummaryBackgroundTaskItem[];
   media: SummaryMediaItem[];
   modifiedFiles: SummaryModifiedFileItem[];
   touchedFiles: SummaryTouchedFileItem[];

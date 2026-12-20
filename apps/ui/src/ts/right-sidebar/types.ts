@@ -5,7 +5,11 @@
 
 import type { RightSidebarTabId } from "../shared/state.js";
 import type { HostKind, SessionMode } from "../shared/types.js";
-import type { SummaryArtifactItem, SummaryMediaItem } from "../main-content/summary-panel/types.js";
+import type {
+  SummaryArtifactItem,
+  SummaryBackgroundTaskItem,
+  SummaryMediaItem,
+} from "../main-content/summary-panel/types.js";
 
 import type { WorkGroupToolItem } from "../main-content/messages/asistant/work-group/types.js";
 
@@ -78,6 +82,8 @@ export interface RightSidebarDisplayModel {
   quickActions: RightSidebarQuickAction[];
   artifacts: SummaryArtifactItem[];
   totalArtifactCount: number;
+  backgroundTasks: SummaryBackgroundTaskItem[];
+  totalBackgroundTaskCount: number;
   modifiedFiles: RightSidebarModifiedFileItem[];
   totalModifiedCount: number;
 }

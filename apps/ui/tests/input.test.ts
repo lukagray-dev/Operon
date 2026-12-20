@@ -28,6 +28,7 @@ import {
   computeInputPopoverCoordinates,
   computeTextareaAutoHeight,
   detectInputTrigger,
+  hasTerminalMention,
   parseCompactSlashCommand,
   parseMcpSlashPrompt,
   formatFileSize,
@@ -590,20 +591,28 @@ test("detectInputTrigger triggers at start or after whitespace and filters slash
   assert.equal(parseCompactSlashCommand("/compaction foo"), null);
   assert.equal(parseCompactSlashCommand("run /compact now"), null);
 
-  const workMentions = getMentionCategoriesForMode("work", false, true).map((c) => c.label);
-  assert.deepEqual(workMentions, [
-    "Files",
-    "Directories",
-    "Rules",
-    "Conversation",
-    "Terminal",
-    "Google Drive",
-  ]);
+  const workMentions = getMentionCategoriesForMode("work", "desktop", true).map((c) => c.label);
+  assert.deepEqual(workMentions, ["Files", "Directories", "Rules", "Terminal"]);
 
-  const researchMentions = getMentionCategoriesForMode("research", false, false).map(
+  const vscodeMentions = getMentionCategoriesForMode("work", "vscode", true).map((c) => c.label);
+  assert.deepEqual(vscodeMentions, ["Files", "Directories", "Rules", "Terminal"]);
+
+  const mobileMentions = getMentionCategoriesForMode("work", "mobile", true).map((c) => c.label);
+  assert.deepEqual(mobileMentions, ["Files", "Directories", "Rules"]);
+
+  const chromeMentions = getMentionCategoriesForMode("work", "chrome", true).map((c) => c.label);
+  assert.deepEqual(chromeMentions, ["Files", "Directories", "Rules"]);
+
+  const researchMentions = getMentionCategoriesForMode("research", "desktop", false).map(
     (c) => c.label,
   );
-  assert.deepEqual(researchMentions, ["Rules", "Conversation", "Terminal", "Google Drive"]);
+  assert.deepEqual(researchMentions, ["Rules", "Terminal"]);
+
+  assert.equal(hasTerminalMention("@terminal"), true);
+  assert.equal(hasTerminalMention("check @terminal."), true);
+  assert.equal(hasTerminalMention("why did @terminal fail?"), true);
+  assert.equal(hasTerminalMention("@terminal2"), false);
+  assert.equal(hasTerminalMention("email@terminal"), false);
 });
 
 test("computeVoiceFrequencyBars normalizes frequency bins into 4 bounded levels", () => {

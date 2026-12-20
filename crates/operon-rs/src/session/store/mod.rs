@@ -59,6 +59,12 @@ pub struct SessionStore {
     config: ConfigStore,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     mcp_sessions: Arc<std::sync::Mutex<std::collections::HashMap<String, SharedMcp>>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    task_sessions: Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<String, crate::tools::shell::tasks::SharedTaskRegistry>,
+        >,
+    >,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -72,6 +78,8 @@ impl SessionStore {
             config,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             mcp_sessions: Default::default(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            task_sessions: Default::default(),
         }
     }
 
@@ -82,6 +90,17 @@ impl SessionStore {
         self.mcp_sessions
             .lock()
             .expect("MCP session cache lock")
+            .entry(id.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    /// Returns the per-session background shell [`TaskRegistry`], creating one lazily.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub fn session_tasks(&self, id: &str) -> crate::tools::shell::tasks::SharedTaskRegistry {
+        self.task_sessions
+            .lock()
+            .expect("Task session cache lock")
             .entry(id.to_owned())
             .or_default()
             .clone()
@@ -475,7 +494,20 @@ impl SessionStore {
             .await?;
 
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        self.mcp_sessions.lock().expect("MCP session cache lock").remove(&removed.id);
+        {
+            self.mcp_sessions
+                .lock()
+                .expect("MCP session cache lock")
+                .remove(&removed.id);
+            let maybe_tasks = self
+                .task_sessions
+                .lock()
+                .expect("Task session cache lock")
+                .remove(&removed.id);
+            if let Some(tasks) = maybe_tasks {
+                tasks.lock().await.kill_all().await;
+            }
+        }
 
         let dir =
             self.paths()

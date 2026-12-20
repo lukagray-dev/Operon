@@ -25,7 +25,7 @@ use crate::tools::session_tools::{
     todo::{todo_create, todo_list, todo_update},
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::tools::shell::run_command;
+use crate::tools::shell::{manage_task, run_command};
 use crate::tools::web::{web_fetch, web_search};
 
 fn builtin_tool(
@@ -202,6 +202,11 @@ fn work_catalog(permissions: &PermissionsConfig) -> Vec<LoadedTool> {
             run_command::args::tool_input_schema(),
         ),
         (
+            "manage_task",
+            manage_task::args::tool_description(),
+            manage_task::args::tool_input_schema(),
+        ),
+        (
             "browser_tabs",
             browser_tabs::args::tool_description(),
             browser_tabs::args::tool_input_schema(),
@@ -314,6 +319,7 @@ pub fn build_turn_tools_with_host(
                     | "memory_edit"
                     | "memory_delete"
                     | "run_command"
+                    | "manage_task"
             )
         });
         #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(unused_mut))]
@@ -389,6 +395,11 @@ pub fn build_turn_tools_with_host(
             "run_command",
             run_command::args::tool_description(),
             run_command::args::tool_input_schema(),
+        ));
+        refreshed_specs.push((
+            "manage_task",
+            manage_task::args::tool_description(),
+            manage_task::args::tool_input_schema(),
         ));
         for (name, desc, schema) in refreshed_specs {
             let decision = static_tool_decision(permissions, name);
@@ -559,6 +570,10 @@ mod tests {
             .global_tools
             .tools
             .insert("run_command".into(), PermissionPolicyDecision::Allow);
+        perms
+            .global_tools
+            .tools
+            .insert("manage_task".into(), PermissionPolicyDecision::Ask);
 
         let work_enabled = build_loaded_tools_for_session(SessionMode::Work, &perms);
         for tool in &work_enabled {
@@ -569,6 +584,8 @@ mod tests {
             );
         }
         assert!(work_enabled.iter().any(|t| t.name == "read_file"));
+        assert!(work_enabled.iter().any(|t| t.name == "run_command"));
+        assert!(work_enabled.iter().any(|t| t.name == "manage_task"));
         assert!(work_enabled.iter().any(|t| t.name == "todo_create"));
         assert!(work_enabled.iter().any(|t| t.name == "browser_tabs"));
         assert!(!work_enabled.iter().any(|t| t.name == "memory_delete"));

@@ -501,6 +501,13 @@ export function buildRightSidebarDisplayModel(
       )
     : extracted.artifacts;
 
+  const filteredBackgroundTasks = query
+    ? extracted.backgroundTasks.filter(
+        (task) =>
+          task.command.toLowerCase().includes(query) || task.taskId.toLowerCase().includes(query),
+      )
+    : extracted.backgroundTasks;
+
   const filteredModifiedFiles = query
     ? allModifiedFiles.filter(
         (file) =>
@@ -543,6 +550,8 @@ export function buildRightSidebarDisplayModel(
     ),
     artifacts: filteredArtifacts,
     totalArtifactCount: extracted.artifacts.length,
+    backgroundTasks: filteredBackgroundTasks,
+    totalBackgroundTaskCount: extracted.backgroundTasks.length,
     modifiedFiles: filteredModifiedFiles,
     totalModifiedCount: allModifiedFiles.length,
   };

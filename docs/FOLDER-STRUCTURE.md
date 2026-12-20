@@ -328,9 +328,17 @@ crates/operon-rs/
     │   │       ├── output.rs
     │   │       ├── error.rs
     │   │       └── tests.rs
-    │   ├── shell/                          # Non-mobile `#[cfg]` shell execution
+    │   ├── shell/                          # Non-mobile `#[cfg]` shell execution & background task registry
     │   │   ├── mod.rs
-    │   │   └── run_command/                # Stateless subprocess, `CI=true`, 10,000-char output cap
+    │   │   ├── tasks.rs                    # Per-session `TaskRegistry` (live head/tail buffers, reaper, kill_all)
+    │   │   ├── run_command/                # Subprocess runner (`CI=true`, `wait_ms`, `is_daemon`, 10k-char cap)
+    │   │   │   ├── mod.rs
+    │   │   │   ├── args.rs
+    │   │   │   ├── executor.rs
+    │   │   │   ├── output.rs
+    │   │   │   ├── error.rs
+    │   │   │   └── tests.rs
+    │   │   └── manage_task/                # Manage backgrounded tasks (`list`, `status`, `send_input`, `kill`)
     │   │       ├── mod.rs
     │   │       ├── args.rs
     │   │       ├── executor.rs

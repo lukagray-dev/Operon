@@ -88,6 +88,16 @@ export async function compactSessionIpc(params: SessionCompactParams): Promise<S
   );
 }
 
+/** Reads recent rolling terminal output captured by the VS Code extension host. */
+export async function readVsCodeTerminalRecentIpc(
+  maxLines: number = 200,
+): Promise<{ text: string; lineCount: number; shellIntegrationActive: boolean }> {
+  return getRpc().call<{ text: string; lineCount: number; shellIntegrationActive: boolean }>(
+    "terminal.read_recent",
+    { max_lines: maxLines },
+  );
+}
+
 /** Cancels an in-flight turn on the active session. */
 export async function cancelSessionTurnIpc(sessionId: string): Promise<void> {
   await getRpc().call<RpcOkResult>("session.cancel", {
