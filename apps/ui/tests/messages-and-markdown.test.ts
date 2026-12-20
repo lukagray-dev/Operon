@@ -24,6 +24,8 @@ import {
 import {
   getToolFriendlyTitle,
   getWorkGroupSummaryText,
+  renderWorkGroupElement,
+  syncWorkGroupElement,
 } from "../src/ts/main-content/messages/asistant/work-group/work-group.js";
 import {
   compileMarkdownToHtml,
@@ -595,4 +597,183 @@ test("the first prompt in a newly selected session replaces stale transcript row
   assert.equal(messages.getStreamingTurnId(), turnId);
   assert.equal(messages.getItems().length, 2);
   messages.clear();
+});
+
+test("WorkGroup renders thinking deltas as formatted Markdown during streaming and finalization", async () => {
+  interface StubEl {
+    tagName: string;
+    className: string;
+    textContent: string;
+    innerHTML: string;
+    children: StubEl[];
+    attrs: Map<string, string>;
+    dataset: Record<string, string>;
+    isConnected: boolean;
+    classList: {
+      add: (...cls: string[]) => void;
+      remove: (...cls: string[]) => void;
+      toggle: (cls: string, force?: boolean) => boolean;
+      contains: (cls: string) => boolean;
+    };
+    setAttribute: (k: string, v: string) => void;
+    getAttribute: (k: string) => string | null;
+    addEventListener: () => void;
+    appendChild: (child: StubEl) => StubEl;
+    append: (...nodes: StubEl[]) => void;
+    insertBefore: (node: StubEl, ref: StubEl | null) => StubEl;
+    replaceWith: (node: StubEl) => void;
+    remove: () => void;
+    querySelector: (selector: string) => StubEl | null;
+    querySelectorAll: (selector: string) => StubEl[];
+  }
+
+  const makeEl = (tag: string): StubEl => {
+    const classes = new Set<string>();
+    const el: StubEl = {
+      tagName: tag.toUpperCase(),
+      get className() {
+        return Array.from(classes).join(" ");
+      },
+      set className(value: string) {
+        classes.clear();
+        for (const part of value.split(/\s+/).filter(Boolean)) classes.add(part);
+      },
+      textContent: "",
+      innerHTML: "",
+      children: [],
+      attrs: new Map<string, string>(),
+      dataset: {},
+      isConnected: true,
+      classList: {
+        add: (...cls) => cls.forEach((c) => classes.add(c)),
+        remove: (...cls) => cls.forEach((c) => classes.delete(c)),
+        toggle: (cls, force) => {
+          const next = force ?? !classes.has(cls);
+          if (next) classes.add(cls);
+          else classes.delete(cls);
+          return next;
+        },
+        contains: (cls) => classes.has(cls),
+      },
+      setAttribute: (k, v) => {
+        el.attrs.set(k, v);
+        if (k.startsWith("data-")) {
+          const camel = k
+            .slice(5)
+            .replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+          el.dataset[camel] = v;
+        }
+      },
+      getAttribute: (k) => el.attrs.get(k) ?? null,
+      addEventListener: () => {},
+      appendChild: (child) => {
+        el.children.push(child);
+        return child;
+      },
+      append: (...nodes) => {
+        el.children.push(...nodes);
+      },
+      insertBefore: (node, ref) => {
+        const idx = ref ? el.children.indexOf(ref) : -1;
+        if (idx >= 0) el.children.splice(idx, 0, node);
+        else el.children.push(node);
+        return node;
+      },
+      replaceWith: () => {},
+      remove: () => {},
+      querySelector: (selector) => el.querySelectorAll(selector)[0] ?? null,
+      querySelectorAll: (selector) => {
+        const cls = selector.startsWith(".") ? selector.slice(1) : null;
+        const matches: StubEl[] = [];
+        const walk = (node: StubEl) => {
+          for (const child of node.children) {
+            if (cls && child.classList.contains(cls)) matches.push(child);
+            walk(child);
+          }
+        };
+        walk(el);
+        return matches;
+      },
+    };
+    return el;
+  };
+
+  const g = globalThis as unknown as { document?: unknown };
+  const prevDoc = g.document;
+  g.document = {
+    createElement: (tag: string) => makeEl(tag),
+  };
+
+  try {
+    const initial = renderWorkGroupElement(
+      {
+        is_active: true,
+        is_expanded: true,
+        elapsed_secs: 1,
+        items: [
+          {
+            kind: "thinking",
+            thinking_text: "Checking **config** and `state.ts`",
+            is_expanded: false,
+          },
+        ],
+      },
+      () => {},
+      () => {},
+    );
+
+    const thinkingEl = (initial.element as unknown as StubEl).querySelector(
+      ".work-group-thinking-text",
+    );
+    assert.ok(thinkingEl);
+    assert.equal(thinkingEl.classList.contains("markdown-body"), true);
+    assert.ok(thinkingEl.innerHTML.includes("<strong>config</strong>"));
+    assert.ok(thinkingEl.innerHTML.includes("<code>state.ts</code>"));
+
+    // Streaming delta updates HTML on the next flush.
+    syncWorkGroupElement(
+      initial.element,
+      {
+        is_active: true,
+        is_expanded: true,
+        elapsed_secs: 2,
+        items: [
+          {
+            kind: "thinking",
+            thinking_text: "Checking **config** and `state.ts`\n\n- step one\n- step two",
+            is_expanded: false,
+          },
+        ],
+      },
+      () => {},
+      () => {},
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(thinkingEl.innerHTML.includes("<ul>"));
+    assert.ok(thinkingEl.innerHTML.includes("<li>step one</li>"));
+
+    // Settling finalizes immediately (including math span markup) without stale text.
+    syncWorkGroupElement(
+      initial.element,
+      {
+        is_active: false,
+        is_expanded: true,
+        elapsed_secs: 3,
+        items: [
+          {
+            kind: "thinking",
+            thinking_text: "Cost is $O(n)$ with **done**.",
+            is_expanded: false,
+          },
+        ],
+      },
+      () => {},
+      () => {},
+    );
+    assert.ok(thinkingEl.innerHTML.includes('class="math math-inline">O(n)</span>'));
+    assert.ok(thinkingEl.innerHTML.includes("<strong>done</strong>"));
+  } finally {
+    if (prevDoc === undefined) delete g.document;
+    else g.document = prevDoc;
+  }
 });

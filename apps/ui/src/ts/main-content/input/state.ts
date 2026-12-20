@@ -254,6 +254,7 @@ export function buildInputDisplayModel(
       : snapshot.activeMode === "research"
         ? "Ask anything to research..."
         : "Ask anything, @ to mention, / for actions",
+    showAutoApproveButton: snapshot.activeMode !== "research",
     autoApproveEnabled: snapshot.autoApprove,
     autoApproveTooltip: snapshot.autoApprove
       ? "Auto-approve: On (Allow tool calls automatically)"

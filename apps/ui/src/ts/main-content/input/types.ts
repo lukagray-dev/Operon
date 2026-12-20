@@ -113,6 +113,7 @@ export interface InputDisplayModel {
   hasGitRepo: boolean;
   branchName: string;
   placeholderText: string;
+  showAutoApproveButton: boolean;
   autoApproveEnabled: boolean;
   autoApproveTooltip: string;
   contextMetrics: ContextUsageMetrics;

@@ -192,13 +192,52 @@
 }
 
 .work-group-thinking-text {
-  font-family: var(--mono-font);
+  font-family: var(--assistant-font);
   font-size: 12px;
   color: var(--text-secondary);
-  line-height: 1.5;
-  white-space: pre-wrap;
+  line-height: 1.55;
   overflow-wrap: anywhere;
   margin-top: 2px;
+}
+
+.work-group-thinking-text.markdown-body {
+  font-family: var(--assistant-font) !important;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.work-group-thinking-text.markdown-body h1,
+.work-group-thinking-text.markdown-body h2,
+.work-group-thinking-text.markdown-body h3,
+.work-group-thinking-text.markdown-body h4 {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  margin: 8px 0 4px;
+  padding-bottom: 2px;
+}
+
+.work-group-thinking-text.markdown-body p,
+.work-group-thinking-text.markdown-body ul,
+.work-group-thinking-text.markdown-body ol,
+.work-group-thinking-text.markdown-body blockquote {
+  margin: 4px 0;
+}
+
+.work-group-thinking-text.markdown-body ul,
+.work-group-thinking-text.markdown-body ol {
+  padding-left: 18px;
+}
+
+.work-group-thinking-text.markdown-body .code-block-wrapper,
+.work-group-thinking-text.markdown-body .markdown-table-scroll {
+  margin: 6px 0;
+}
+
+.work-group-thinking-text.markdown-body code:not(pre code) {
+  color: var(--text-secondary) !important;
+  font-size: 0.9em;
+  padding: 1px 4px;
 }
 
 .work-group-tool-header {

@@ -411,6 +411,19 @@ test("provider icon mapping, formatting helpers, and appState toggles behave det
   );
   assert.equal(offReasoningModel.showReasoningLabel, false);
   assert.equal(offReasoningModel.reasoningLabel, "");
+  assert.equal(offReasoningModel.showAutoApproveButton, true);
+
+  // Research mode hides the Auto-approve button on every host surface.
+  for (const host of ["desktop", "mobile", "vscode", "chrome"] as const) {
+    appState.initHostDefaults(host);
+    appState.setActiveMode("research");
+    const researchModel = buildInputDisplayModel(
+      appState.getSnapshot(),
+      SAMPLE_SESSIONS,
+      makeLocalState(),
+    );
+    assert.equal(researchModel.showAutoApproveButton, false, `Expected hidden on ${host}`);
+  }
   appState.resetForTests();
 });
 

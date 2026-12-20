@@ -11,6 +11,7 @@
 
 import { fileActivities, type FileActivity } from "./file-activity.js";
 import { appState } from "../../../../shared/state.js";
+import { liveMarkdownRenderer, renderMarkdownIntoElement } from "../../markdown/markdown.js";
 import { ThinkingOrbRenderer } from "../thinking-orbs/orb-renderer.js";
 import {
   renderCommandCard,
@@ -352,7 +353,7 @@ function syncToolTitleElement(toolTitle: HTMLElement, item: WorkGroupToolItem): 
 // File rows expand independently, even when several share a single call ID.
 function renderFileRow(activity: FileActivity, idx: number, count: number): HTMLElement {
   const { item, path, diagnostic, read } = activity;
-  const row = renderTimelineItemRow(item, idx, count, () => {});
+  const row = renderTimelineItemRow(item, idx, count, () => {}, false);
   const content = row.querySelector<HTMLElement>(".work-group-timeline-content")!;
   const header = row.querySelector<HTMLButtonElement>("button")!;
   const direct = item.tool_status === "completed";
@@ -404,6 +405,35 @@ function renderFileRow(activity: FileActivity, idx: number, count: number): HTML
   return row;
 }
 
+// Track last rendered thinking payload per element so unrelated tool ticks
+// never re-parse unchanged Markdown, and active->settled triggers KaTeX finalization.
+const thinkingRenderState = new WeakMap<Element, { text: string; isActive: boolean }>();
+
+function syncThinkingElement(
+  textBlock: HTMLElement,
+  text: string,
+  isActive: boolean,
+  isInitialMount: boolean,
+): void {
+  const prev = thinkingRenderState.get(textBlock);
+  if (prev && prev.text === text && prev.isActive === isActive) {
+    return;
+  }
+  thinkingRenderState.set(textBlock, { text, isActive });
+
+  if (isInitialMount) {
+    // Render immediately on mount so the first paint isn't blank before rAF flushes.
+    renderMarkdownIntoElement(textBlock, text, { renderMath: !isActive });
+    return;
+  }
+
+  if (isActive) {
+    liveMarkdownRenderer.queueStreamUpdate(textBlock, text, { renderMath: false });
+  } else {
+    liveMarkdownRenderer.finalizeStream(textBlock, text, { renderMath: true });
+  }
+}
+
 // A wrapper occupies one slot in the original timeline. Only replace its
 // children when the streamed arguments, progress or final result change.
 const fileRows = new WeakMap<HTMLElement, WorkGroupToolItem>();
@@ -413,6 +443,7 @@ function syncTimelineSlot(
   idx: number,
   count: number,
   toggle: (idx: number) => void,
+  isActive: boolean,
 ) {
   const previous = existing && fileRows.get(existing);
   if (
@@ -438,10 +469,10 @@ function syncTimelineSlot(
     }
   }
   if (existing && existing.dataset.itemKind === item.kind) {
-    updateTimelineItemRow(existing, item, idx, count);
+    updateTimelineItemRow(existing, item, idx, count, isActive);
     return existing;
   }
-  return renderTimelineItemRow(item, idx, count, toggle);
+  return renderTimelineItemRow(item, idx, count, toggle, isActive);
 }
 
 function renderTimelineItemRow(
@@ -449,6 +480,7 @@ function renderTimelineItemRow(
   idx: number,
   totalCount: number,
   onToggleItem: (itemIdx: number) => void,
+  isActive: boolean,
 ): HTMLElement {
   const row = document.createElement("div");
   row.className = "work-group-timeline-row";
@@ -481,8 +513,8 @@ function renderTimelineItemRow(
 
   if (item.kind === "thinking") {
     const textBlock = document.createElement("div");
-    textBlock.className = "work-group-thinking-text";
-    textBlock.textContent = item.thinking_text;
+    textBlock.className = "work-group-thinking-text markdown-body";
+    syncThinkingElement(textBlock, item.thinking_text, isActive, true);
     content.appendChild(textBlock);
   } else {
     const toolHeader = document.createElement("button");
@@ -524,14 +556,15 @@ function updateTimelineItemRow(
   item: WorkGroupItem,
   idx: number,
   totalCount: number,
+  isActive: boolean,
 ): void {
   row.setAttribute("data-item-idx", String(idx));
   updateSpineLine(row, idx, totalCount);
 
   if (item.kind === "thinking") {
-    const textBlock = row.querySelector(".work-group-thinking-text");
-    if (textBlock && textBlock.textContent !== item.thinking_text) {
-      textBlock.textContent = item.thinking_text;
+    const textBlock = row.querySelector<HTMLElement>(".work-group-thinking-text");
+    if (textBlock) {
+      syncThinkingElement(textBlock, item.thinking_text, isActive, false);
     }
     return;
   }
@@ -652,7 +685,9 @@ export function syncWorkGroupElement(
     const timeline = document.createElement("div");
     timeline.className = "work-group-timeline";
     data.items.forEach((item, idx) => {
-      timeline.appendChild(syncTimelineSlot(undefined, item, idx, data.items.length, onToggleItem));
+      timeline.appendChild(
+        syncTimelineSlot(undefined, item, idx, data.items.length, onToggleItem, data.is_active),
+      );
     });
     container.appendChild(timeline);
 
@@ -699,12 +734,24 @@ export function syncWorkGroupElement(
   const totalCount = data.items.length;
   const existingRows = Array.from(timeline.children) as HTMLElement[];
   while (existingRows.length > totalCount) {
-    existingRows.pop()?.remove();
+    const removed = existingRows.pop();
+    const thinkingEl = removed?.querySelector<HTMLElement>(".work-group-thinking-text");
+    if (thinkingEl) {
+      liveMarkdownRenderer.cleanupElement(thinkingEl);
+    }
+    removed?.remove();
   }
 
   data.items.forEach((item, idx) => {
     const existingRow = existingRows[idx];
-    const next = syncTimelineSlot(existingRow, item, idx, totalCount, onToggleItem);
+    const next = syncTimelineSlot(
+      existingRow,
+      item,
+      idx,
+      totalCount,
+      onToggleItem,
+      data.is_active,
+    );
     if (!existingRow) timeline!.append(next);
     else if (next !== existingRow) existingRow.replaceWith(next);
   });

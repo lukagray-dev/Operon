@@ -433,6 +433,10 @@
     border-color 140ms ease;
 }
 
+.input-footer-icon-btn[hidden] {
+  display: none;
+}
+
 .input-footer-icon-btn:hover {
   background-color: rgba(255, 255, 255, 0.08);
 }

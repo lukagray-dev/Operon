@@ -246,6 +246,7 @@ function renderInputPanel(): void {
   const autoApproveBtn = document.getElementById("btn-input-auto-approve");
   const autoApproveIcon = document.getElementById("icon-input-auto-approve");
   if (autoApproveBtn && autoApproveIcon) {
+    autoApproveBtn.hidden = !model.showAutoApproveButton;
     autoApproveBtn.classList.toggle("active", model.autoApproveEnabled);
     autoApproveBtn.setAttribute("aria-pressed", String(model.autoApproveEnabled));
     autoApproveBtn.setAttribute("data-tooltip", model.autoApproveTooltip);
