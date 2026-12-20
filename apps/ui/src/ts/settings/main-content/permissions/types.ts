@@ -28,9 +28,9 @@ export function formatFriendlyToolName(rawName: string): string {
 
 export const FS_TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
   {
-    key: "read_files",
-    label: "Read Files",
-    description: "Read UTF-8 text files within allowlisted directories",
+    key: "read_file",
+    label: "Read File",
+    description: "Read a UTF-8 text file within allowlisted directories",
   },
   {
     key: "write_file",

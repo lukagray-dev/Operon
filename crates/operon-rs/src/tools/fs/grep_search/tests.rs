@@ -28,8 +28,16 @@ impl Drop for TempWs {
 }
 
 #[test]
-fn greps_with_context_include_filter_and_clean_regex_error_banner() {
+fn greps_with_context_include_filter_gitignore_only_and_relative_paths() {
     let env = TempWs::new("grep");
+    fs::create_dir_all(env.2.join("target/debug")).unwrap();
+    fs::write(env.2.join(".gitignore"), "ignored.rs\n").unwrap();
+    fs::write(env.2.join("ignored.rs"), "println!(\"skip\");\n").unwrap();
+    fs::write(
+        env.2.join("target/debug/kept.rs"),
+        "println!(\"visible\");\n",
+    )
+    .unwrap();
     fs::write(
         env.2.join("main.rs"),
         "fn setup() {}\nfn main() {\n    println!(\"Hello\");\n}\n",
@@ -45,7 +53,9 @@ fn greps_with_context_include_filter_and_clean_regex_error_banner() {
     .unwrap();
     let res = execute(&env.1, Some(&env.2.to_string_lossy()), &args);
     assert!(!res.is_error);
-    assert!(res.content.contains("main.rs (1 match)"));
+    assert!(res.content.contains("=== main.rs (1 match) ==="));
+    assert!(res.content.contains("=== target/debug/kept.rs (1 match) ==="));
+    assert!(!res.content.contains("ignored.rs"));
     assert!(res.content.contains("L2: fn main() {"));
     assert!(res.content.contains("L3:     println!(\"Hello\");"));
     assert!(!res.content.contains("notes.txt"));

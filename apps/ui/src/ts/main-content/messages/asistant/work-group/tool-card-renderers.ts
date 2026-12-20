@@ -160,7 +160,14 @@ function renderSingleModOp(
   rawResult: string,
 ): HTMLElement {
   const rawPath = String(op.path ?? op.file ?? op.file_path ?? "file");
-  const mode = typeof op.mode === "string" ? op.mode.toLowerCase() : "";
+  const mode =
+    typeof op.mode === "string"
+      ? op.mode.toLowerCase()
+      : op.append === true
+        ? "append"
+        : op.overwrite === true
+          ? "overwrite"
+          : "";
 
   if (
     toolName.includes("write") &&
@@ -265,13 +272,27 @@ export function renderFileReadCard(item: WorkGroupToolItem): HTMLElement {
     linesContainer.appendChild(emptyEl);
   } else {
     const lines = rawContent.split(/\r?\n/);
-    lines.forEach((lineText, idx) => {
+    // Strip our `=== ... | Line N to M ===` header and `L<n>: ` prefixes so the
+    // sticky line gutter displays exact file line numbers without duplicating them.
+    let startLineNum =
+      typeof args.start_line === "number" && args.start_line >= 1 ? args.start_line : 1;
+    let contentLines = lines;
+    const headerMatch = lines[0]?.match(/^=== .+ \| Line (\d+) to /);
+    if (headerMatch) {
+      startLineNum = Number(headerMatch[1]) || startLineNum;
+      contentLines = lines.slice(1);
+    }
+    contentLines.forEach((rawLine, idx) => {
+      const prefixMatch = rawLine.match(/^L(\d+): (.*)$/);
+      const displayNum = prefixMatch ? prefixMatch[1] : String(startLineNum + idx);
+      const lineText = prefixMatch ? prefixMatch[2] : rawLine;
+
       const lineRow = document.createElement("div");
       lineRow.className = "tool-read-line-row";
 
       const numSpan = document.createElement("span");
       numSpan.className = "tool-read-gutter-num";
-      numSpan.textContent = String(idx + 1);
+      numSpan.textContent = displayNum;
       lineRow.appendChild(numSpan);
 
       const codeSpan = document.createElement("span");

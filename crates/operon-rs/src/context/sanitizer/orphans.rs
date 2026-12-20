@@ -119,7 +119,7 @@ mod tests {
                     },
                     ContentBlock::ToolUse {
                         id: "call_paired".into(),
-                        name: "read_files".into(),
+                        name: "read_file".into(),
                         input: serde_json::json!({}),
                         permission: None,
                         subagent_session_id: None,
@@ -140,7 +140,7 @@ mod tests {
                 vec![
                     ContentBlock::ToolResult {
                         tool_use_id: "call_paired".into(),
-                        name: "read_files".into(),
+                        name: "read_file".into(),
                         content: "ok".into(),
                         is_error: false,
                         duration_ms: None,

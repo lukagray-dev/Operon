@@ -28,11 +28,16 @@ impl Drop for TempWs {
 }
 
 #[test]
-fn lists_dirs_first_with_sizes_depth_and_non_empty_empty_dir_banner() {
+fn lists_dirs_first_with_sizes_depth_gitignore_only_and_empty_dir_banner() {
     let env = TempWs::new("depth");
     fs::create_dir_all(env.2.join("empty_sub")).unwrap();
     fs::create_dir_all(env.2.join("src")).unwrap();
+    fs::create_dir_all(env.2.join("target")).unwrap();
+    fs::create_dir_all(env.2.join("ignored_dir")).unwrap();
+    fs::write(env.2.join(".gitignore"), "ignored_dir/\n").unwrap();
     fs::write(env.2.join("src/lib.rs"), "pub fn hi() {}\n").unwrap();
+    fs::write(env.2.join("target/out.bin"), "abcd").unwrap();
+    fs::write(env.2.join("ignored_dir/secret.txt"), "nope").unwrap();
     fs::write(env.2.join("app.ts"), "hi").unwrap();
 
     let args_d2 = parse_args(&json!({ "depth": 2 })).unwrap();
@@ -41,6 +46,10 @@ fn lists_dirs_first_with_sizes_depth_and_non_empty_empty_dir_banner() {
     assert!(res.content.contains("[DIR] empty_sub/ # 0B"));
     assert!(res.content.contains("[DIR] src/ # 15B"));
     assert!(res.content.contains("[FILE] src/lib.rs # 15B"));
+    assert!(res.content.contains("[DIR] target/ # 4B"));
+    assert!(res.content.contains("[FILE] target/out.bin # 4B"));
+    assert!(!res.content.contains("ignored_dir"));
+    assert!(!res.content.contains("secret.txt"));
     assert!(res.content.contains("[FILE] app.ts # 2B"));
 
     let empty_args = parse_args(&json!({ "path": "empty_sub" })).unwrap();

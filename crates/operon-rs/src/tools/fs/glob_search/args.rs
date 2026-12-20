@@ -33,7 +33,7 @@ struct RawGlobSearchArgs {
 /// LLM-facing tool description (`docs/TOOLS-AND-RESEARCH.md` §2.3).
 #[must_use]
 pub fn tool_description() -> &'static str {
-    "Find files and directories matching wildcard glob patterns (`*`, `**`, `?`, `[...]`) across the workspace while automatically respecting `.gitignore` and skipping build artifacts (`target/`, `node_modules/`, `.git/`). Use this tool to locate files by name or extension before reading them. Returns alphabetically sorted relative paths with `/` separators (default 100 matches, ceiling 1,000)."
+    "Find files and directories matching wildcard glob patterns (`*`, `**`, `?`, `[...]`) across the workspace while respecting the repository's `.gitignore` (omitting only `.git/` internal metadata; no hardcoded `target/` or `node_modules/` skips). Use this to locate files by name or extension across subdirectories before reading them. Returns alphabetically sorted relative paths with `/` separators (default 100 matches, ceiling 1,000)."
 }
 
 /// Cross-provider JSON Schema for `glob_search` (zero `oneOf` or `default`).

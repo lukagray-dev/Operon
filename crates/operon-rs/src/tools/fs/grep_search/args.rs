@@ -3,8 +3,6 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::tools::shared::coerce_optional_json_array;
-
 /// Default context lines before and after each match.
 pub const DEFAULT_GREP_CONTEXT_LINES: usize = 2;
 /// Maximum allowed context lines.
@@ -20,8 +18,8 @@ pub const MAX_GREP_MAX_RESULTS: u64 = 500;
 pub struct GrepSearchArgs {
     /// Rust regular expression pattern.
     pub pattern: String,
-    /// Optional target files or directories (defaults to `["."]` in `workspace_dir`).
-    pub paths: Vec<String>,
+    /// Optional target file or directory (defaults to `"."` in `workspace_dir`).
+    pub path: String,
     /// Optional filename glob filter (e.g. `"*.rs"`).
     pub include: Option<String>,
     /// Whether regex matching is case-sensitive (default `true`).
@@ -35,7 +33,7 @@ pub struct GrepSearchArgs {
 #[derive(Debug, Deserialize)]
 struct RawGrepSearchArgs {
     pattern: Option<Value>,
-    paths: Option<Value>,
+    path: Option<Value>,
     include: Option<Value>,
     case_sensitive: Option<Value>,
     context_lines: Option<Value>,
@@ -45,7 +43,7 @@ struct RawGrepSearchArgs {
 /// LLM-facing tool description (`docs/TOOLS-AND-RESEARCH.md` §2.4).
 #[must_use]
 pub fn tool_description() -> &'static str {
-    "Search file contents across one or multiple directories/files using full Rust regular expression syntax with `.gitignore` awareness, optional filename filters, and surrounding context lines. Prefer passing multiple targets in `paths` (e.g., `[\"src\", \"tests\"]`) or an alternation regex (e.g., `foo|bar`) in a single call instead of running separate searches one directory or keyword at a time. Skips binary files and files larger than 10 MB; caps output at 100 matches by default."
+    "Search file contents inside a directory or single file using full Rust regular expression syntax while respecting the repository's `.gitignore`, with optional filename filters and surrounding context lines. Returns workspace-relative `/` paths when inside `workspace_dir`. To search multiple directories in parallel, issue multiple `grep_search` calls in the same turn, or use an alternation regex (e.g., `foo|bar`). Skips binary files and files larger than 10 MB; caps output at 100 matches by default."
 }
 
 /// Cross-provider JSON Schema for `grep_search` (zero `oneOf` or `default`).
@@ -58,11 +56,9 @@ pub fn tool_input_schema() -> Value {
                 "type": "string",
                 "description": "Rust regular expression pattern to search for."
             },
-            "paths": {
-                "type": "array",
-                "items": { "type": "string" },
-                "minItems": 1,
-                "description": "One or more file or directory paths to search (defaults to ['.'] / workspace_dir if omitted)."
+            "path": {
+                "type": "string",
+                "description": "Optional file or directory path to search (defaults to '.' / workspace_dir if omitted)."
             },
             "include": {
                 "type": "string",
@@ -91,7 +87,8 @@ pub fn tool_input_schema() -> Value {
 
 /// Validates raw JSON arguments into [`GrepSearchArgs`].
 pub fn parse_args(input: &Value) -> std::result::Result<GrepSearchArgs, (String, String)> {
-    const EXAMPLE: &str = r#"Example: {"pattern": "SessionRunner", "paths": ["crates/operon-rs/src"], "include": "*.rs"}"#;
+    const EXAMPLE: &str =
+        r#"Example: {"pattern": "SessionRunner", "path": "crates/operon-rs/src", "include": "*.rs"}"#;
 
     if !input.is_object() {
         return Err((
@@ -129,39 +126,21 @@ pub fn parse_args(input: &Value) -> std::result::Result<GrepSearchArgs, (String,
         }
     };
 
-    let paths = match coerce_optional_json_array(
-        raw.paths.as_ref(),
-        "paths",
-        "Field 'paths' must be an array of strings.",
-    )
-    .map_err(|msg| (msg, EXAMPLE.to_string()))?
-    {
-        None => vec![".".to_string()],
-        Some(arr) => {
-            if arr.is_empty() {
-                return Err((
-                    "Field 'paths' must contain at least 1 entry when provided.".to_string(),
-                    EXAMPLE.to_string(),
-                ));
+    let path = match raw.path {
+        None | Some(Value::Null) => ".".to_string(),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                ".".to_string()
+            } else {
+                trimmed.to_string()
             }
-            let mut out = Vec::with_capacity(arr.len());
-            for (idx, item) in arr.into_iter().enumerate() {
-                let Some(s) = item.as_str() else {
-                    return Err((
-                        format!("Element paths[{idx}] must be a string."),
-                        EXAMPLE.to_string(),
-                    ));
-                };
-                let trimmed = s.trim();
-                if trimmed.is_empty() {
-                    return Err((
-                        format!("Element paths[{idx}] must not be empty."),
-                        EXAMPLE.to_string(),
-                    ));
-                }
-                out.push(trimmed.to_string());
-            }
-            out
+        }
+        Some(_) => {
+            return Err((
+                "Field 'path' must be a string.".to_string(),
+                EXAMPLE.to_string(),
+            ));
         }
     };
 
@@ -214,7 +193,7 @@ pub fn parse_args(input: &Value) -> std::result::Result<GrepSearchArgs, (String,
 
     Ok(GrepSearchArgs {
         pattern,
-        paths,
+        path,
         include,
         case_sensitive,
         context_lines,

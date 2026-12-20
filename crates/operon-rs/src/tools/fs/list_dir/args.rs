@@ -30,7 +30,7 @@ struct RawListDirArgs {
 /// LLM-facing description (`docs/TOOLS-AND-RESEARCH.md` §2.2).
 #[must_use]
 pub fn tool_description() -> &'static str {
-    "List files and subdirectories inside a directory with `[DIR]` / `[FILE]` type tags and human-readable sizes (`B`, `KB`, `MB`, `GB`). Use the `depth` parameter (1 to 10; defaults to 1 if omitted) to inspect nested directory trees in a single call instead of traversing folders one level at a time. Capped at 1,000 entries."
+    "List files and subdirectories inside a directory with `[DIR]` / `[FILE]` type tags and human-readable sizes (`B`, `KB`, `MB`, `GB`), respecting the repository's `.gitignore` (omitting only `.git/` internal metadata; no hardcoded `target/` or `node_modules/` skips). Use `depth` (1 to 10; defaults to 1) to inspect folder trees instead of traversing one level at a time. Capped at 1,000 entries. Use `glob_search` to match files by wildcard pattern."
 }
 
 /// Cross-provider JSON Schema for `list_dir` (zero `oneOf` or `default`).

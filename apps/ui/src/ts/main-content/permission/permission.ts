@@ -57,7 +57,7 @@ export function formatApprovalDisplayInfo(
   let displayAction = `run ${tool}`;
   if (n === "edit_file" || n === "write_file" || n === "memory_edit" || n === "memory_write") {
     displayAction = "modify";
-  } else if (n === "read_files" || n === "memory_read" || n === "view_media") {
+  } else if (n === "read_file" || n === "read_files" || n === "memory_read" || n === "view_media") {
     displayAction = "read";
   } else if (n === "list_dir" || n === "glob_search" || n === "grep_search") {
     displayAction = "inspect";

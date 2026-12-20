@@ -18,7 +18,7 @@ use crate::tools::browser::{
     browser_tabs,
 };
 use crate::tools::fs::{
-    edit_file, glob_search, grep_search, list_dir, read_files, view_media, write_file,
+    edit_file, glob_search, grep_search, list_dir, read_file, view_media, write_file,
 };
 use crate::tools::memory::{
     memory_delete, memory_edit, memory_list, memory_read, memory_search, memory_write,
@@ -199,14 +199,14 @@ impl ToolDispatcher {
                 }
             }
 
-            "read_files" => {
-                let args = match read_files::args::parse_args(input) {
+            "read_file" => {
+                let args = match read_file::args::parse_args(input) {
                     Ok(p) => p,
                     Err((w, f)) => {
-                        return invalid_args_outcome(started, "read_files", &w, &f);
+                        return invalid_args_outcome(started, "read_file", &w, &f);
                     }
                 };
-                let res = read_files::executor::execute(
+                let res = read_file::executor::execute(
                     ctx.paths,
                     ctx.workspace_dir,
                     &args,
@@ -665,15 +665,15 @@ mod tests {
                     #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     browser_host: None,
                 },
-                "read_files",
-                &json!({ "paths": ["Cargo.toml"] }),
+                "read_file",
+                &json!({ "path": "Cargo.toml" }),
             )
             .await;
         assert!(res_blocked.is_error);
         assert!(
             res_blocked
                 .content
-                .contains("=== ERROR: Policy Denied (read_files) ===")
+                .contains("=== ERROR: Policy Denied (read_file) ===")
         );
 
         let _ = fs::remove_dir_all(&root);

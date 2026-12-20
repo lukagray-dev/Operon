@@ -20,7 +20,7 @@ struct RawMemoryReadArgs {
 /// LLM-facing tool description (`docs/TOOLS-AND-RESEARCH.md` §3.4.2).
 #[must_use]
 pub fn tool_description() -> &'static str {
-    "Read one or multiple Markdown files from Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Supports targeted `#start-end` and `#start-EOF` line suffixes just like `read_files`. Prefer reading multiple memory files together in one call."
+    "Read one or multiple Markdown files from Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Supports targeted `#start-end` and `#start-EOF` line suffixes. Prefer reading multiple memory files together in one call."
 }
 
 /// Cross-provider JSON Schema for `memory_read` (zero `oneOf` or `default`).

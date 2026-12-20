@@ -126,7 +126,7 @@ test("collectHighRiskPermissionWarnings detects Allow on sensitive built-in and 
     version: 1,
     tools_enabled: true,
     allowed_directories: ["~/.operon/workspace"],
-    fs_tools: { mode: "custom", read_files: "allow", write_file: "ask", edit_file: "ask" },
+    fs_tools: { mode: "custom", read_file: "allow", write_file: "ask", edit_file: "ask" },
     global_tools: { mode: "custom", web_search: "allow", run_command: "ask" },
     browser_tools: { mode: "custom", browser_tabs: "allow", browser_click: "ask" },
     mcp_tools: {
@@ -152,7 +152,7 @@ test("collectHighRiskPermissionWarnings detects Allow on sensitive built-in and 
   assert.equal(groupModeToTriState("custom"), null);
   assert.equal(groupModeToTriState("deny_all"), "deny");
 
-  assert.equal(FS_TOOL_DESCRIPTORS.find((t) => t.key === "read_files")?.label, "Read Files");
+  assert.equal(FS_TOOL_DESCRIPTORS.find((t) => t.key === "read_file")?.label, "Read File");
   assert.equal(formatFriendlyToolName("search_issues"), "Search Issues");
   assert.equal(formatFriendlyToolName("create-event"), "Create Event");
 });

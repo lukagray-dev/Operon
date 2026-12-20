@@ -45,7 +45,7 @@ async fn loads_supported_images_blocks_non_vision_and_redirects_text_files() {
     fs::write(env.2.join("ui.png"), [0x89, b'P', b'N', b'G']).unwrap();
     fs::write(env.2.join("notes.rs"), "fn main() {}\n").unwrap();
 
-    let args_img = parse_args(&json!({ "paths": ["ui.png"] })).unwrap();
+    let args_img = parse_args(&json!({ "path": "ui.png" })).unwrap();
 
     // Non-vision model fails fast.
     let no_vision = ModelConfig {
@@ -92,8 +92,8 @@ async fn loads_supported_images_blocks_non_vision_and_redirects_text_files() {
     assert_eq!(ok.media_refs.len(), 1);
     assert!(matches!(ok.media_refs[0], ContentBlock::MediaRef { .. }));
 
-    // Text file redirects to `read_files`.
-    let args_txt = parse_args(&json!({ "paths": ["notes.rs"] })).unwrap();
+    // Text file redirects to `read_file`.
+    let args_txt = parse_args(&json!({ "path": "notes.rs" })).unwrap();
     let txt_res = execute(
         &env.1,
         &env.4,
@@ -109,5 +109,5 @@ async fn loads_supported_images_blocks_non_vision_and_redirects_text_files() {
             .content
             .contains("=== ERROR: Invalid Media Type (view_media) ===")
     );
-    assert!(txt_res.content.contains("read_files"));
+    assert!(txt_res.content.contains("read_file"));
 }

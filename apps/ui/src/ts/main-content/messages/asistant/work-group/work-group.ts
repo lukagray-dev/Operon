@@ -89,15 +89,16 @@ export function getToolFriendlyTitle(name: string, argsJson: string): string {
   const n = name.toLowerCase();
   const args = parseArgsObject(argsJson);
 
-  if (n === "read_files" || n === "memory_read") {
+  if (n === "read_file" || n === "read_files" || n === "memory_read") {
     const paths = Array.isArray(args.paths) ? (args.paths as string[]) : [];
-    const first = paths[0]
-      ? paths[0]
+    const rawFirst = typeof args.path === "string" ? args.path : paths[0] ?? "";
+    const first = rawFirst
+      ? rawFirst
           .split(/[/\\]/)
           .pop()
           ?.replace(/#\d+.*$/, "")
       : "";
-    return first ? `Reading ${first}` : "Reading files";
+    return first ? `Reading ${first}` : "Reading file";
   }
 
   if (n === "edit_file" || n === "memory_edit") {

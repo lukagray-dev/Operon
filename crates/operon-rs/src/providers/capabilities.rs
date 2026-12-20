@@ -58,7 +58,10 @@ impl ProviderCapabilities {
             supports_video: spec.is_some_and(|s| s.supports_video),
             supports_streaming: true,
             supports_reasoning,
-            supports_strict_tools: matches!(provider.wire_family(), WireFamily::OpenAiCompatible),
+            // Only enable OpenAI strict-mode tool decoding on OpenAI proper; other
+            // OpenAI-compatible endpoints vary in support for `strict: true` and
+            // `additionalProperties: false`.
+            supports_strict_tools: matches!(provider, Provider::OpenAi),
             strip_schema_keywords,
             auth_style,
         }

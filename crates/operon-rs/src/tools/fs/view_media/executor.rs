@@ -52,10 +52,11 @@ pub async fn execute(
         };
     }
 
-    let mut summaries = Vec::with_capacity(args.paths.len());
-    let mut media_refs = Vec::with_capacity(args.paths.len());
+    let raw_path = &args.path;
+    let mut summaries = Vec::with_capacity(1);
+    let mut media_refs = Vec::with_capacity(1);
 
-    for raw_path in &args.paths {
+    {
         let resolved = match resolve_fs_target_path(paths, workspace_dir, raw_path) {
             Ok(p) => p,
             Err(err) => {
@@ -64,7 +65,7 @@ pub async fn execute(
                         "Invalid Path",
                         &err.to_string(),
                         &format!("Requested path: '{raw_path}'"),
-                        r#"Provide a valid image or video path. Example: {"paths": ["screenshot.png"]}"#,
+                        r#"Provide a valid image or video path. Example: {"path": "screenshot.png"}"#,
                     ),
                     is_error: true,
                     media_refs: Vec::new(),
@@ -96,7 +97,7 @@ pub async fn execute(
                     (
                         format!("'{raw_path}' is a UTF-8 text file, not an image or video."),
                         format!(
-                            r#"Use `read_files` to inspect text files. Example: {{"paths": ["{raw_path}"]}}"#
+                            r#"Use `read_file` to inspect text files. Example: {{"path": "{raw_path}"}}"#
                         ),
                     )
                 } else {

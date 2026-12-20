@@ -148,11 +148,13 @@ impl ConfigStore {
         Ok(next.redacted())
     }
 
-    /// Loads `config/permissions.json` and strips any legacy Windows `\\?\` verbatim prefixes.
+    /// Loads `config/permissions.json`, strips any legacy Windows `\\?\` verbatim prefixes,
+    /// and migrates legacy tool keys (such as `"read_files"` -> `"read_file"`).
     pub async fn load_permissions(&self) -> Result<PermissionsConfig> {
         let mut perms: PermissionsConfig =
             read_json_locked(&self.locks, &self.paths.permissions_json()).await?;
         perms.allowed_directories = normalize_preserved_directories(perms.allowed_directories);
+        perms.migrate_legacy_tool_names();
         Ok(perms)
     }
 
@@ -165,6 +167,7 @@ impl ConfigStore {
             PERMISSIONS_SCHEMA_VERSION,
         )?;
         next.allowed_directories = normalize_preserved_directories(next.allowed_directories);
+        next.migrate_legacy_tool_names();
         write_json_locked(&self.locks, &self.paths.permissions_json(), &next).await?;
         Ok(next)
     }

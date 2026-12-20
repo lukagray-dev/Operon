@@ -1,8 +1,10 @@
-//! Executor for `list_dir` with deterministic dirs-first sorting, bounded depth (`1..=10`),
-//! and 1,000-entry safety cap.
+//! Executor for `list_dir` with deterministic dirs-first sorting, `.gitignore` awareness,
+//! bounded depth (`1..=10`), and 1,000-entry safety cap.
 
 use std::fs;
 use std::path::Path;
+
+use crate::tools::fs::shared::build_repo_walker;
 
 use crate::config::paths::OperonPaths;
 use crate::policy::path_guard::resolve_fs_target_path;
@@ -23,7 +25,7 @@ pub struct ListDirExecution {
     pub is_error: bool,
 }
 
-/// Lists directory contents up to `args.depth` levels deep.
+/// Lists directory contents up to `args.depth` levels deep, respecting `.gitignore`.
 pub fn execute(
     paths: &OperonPaths,
     workspace_dir: Option<&str>,
@@ -61,31 +63,74 @@ pub fn execute(
                 &format!("'{raw_dir}' is a file, not a directory."),
                 &format!("Resolved path: '{}'", resolved.display()),
                 &format!(
-                    r#"Use `read_files` to inspect file contents. Example: {{"paths": ["{raw_dir}"]}}"#
+                    r#"Use `read_file` to inspect file contents. Example: {{"path": "{raw_dir}"}}"#
                 ),
             ),
             is_error: true,
         };
     }
 
-    let mut entries = Vec::new();
-    let mut truncated = false;
-    if let Err(err) = collect_recursive(
-        &resolved,
-        &resolved,
-        1,
-        args.depth,
-        &mut entries,
-        &mut truncated,
-    ) {
-        return ListDirExecution {
-            content: format_list_error(
-                &format!("Failed to read directory '{}': {err}", resolved.display()),
-                &format!("Target path: '{}'", resolved.display()),
-                "Verify directory read permissions.",
-            ),
-            is_error: true,
+    let mut builder = build_repo_walker(&resolved);
+    builder.max_depth(Some(args.depth));
+
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+
+    for entry_res in builder.build() {
+        let Ok(entry) = entry_res else {
+            continue;
         };
+        let path = entry.path();
+        if path == resolved {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let rel = path
+            .strip_prefix(&resolved)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+
+        if meta.is_dir() {
+            dirs.push((rel, path.to_path_buf()));
+        } else {
+            files.push((rel, meta.len()));
+        }
+    }
+
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut entries = Vec::with_capacity((dirs.len() + files.len()).min(MAX_LIST_ENTRIES));
+    let mut truncated = false;
+
+    for (rel, dir_path) in dirs {
+        if entries.len() >= MAX_LIST_ENTRIES {
+            truncated = true;
+            break;
+        }
+        let size_bytes = compute_dir_size_bounded(&dir_path);
+        entries.push(ListedEntry {
+            display_name: format!("{rel}/"),
+            is_dir: true,
+            size_bytes,
+        });
+    }
+
+    if !truncated {
+        for (rel, size_bytes) in files {
+            if entries.len() >= MAX_LIST_ENTRIES {
+                truncated = true;
+                break;
+            }
+            entries.push(ListedEntry {
+                display_name: rel,
+                is_dir: false,
+                size_bytes,
+            });
+        }
     }
 
     let display_dir = args
@@ -100,84 +145,6 @@ pub fn execute(
         content: format_listing(&display_dir, &entries, truncated),
         is_error: false,
     }
-}
-
-fn collect_recursive(
-    root: &Path,
-    current: &Path,
-    current_depth: usize,
-    max_depth: usize,
-    out: &mut Vec<ListedEntry>,
-    truncated: &mut bool,
-) -> std::io::Result<()> {
-    if out.len() >= MAX_LIST_ENTRIES {
-        *truncated = true;
-        return Ok(());
-    }
-
-    let mut dirs = Vec::new();
-    let mut files = Vec::new();
-
-    for entry_res in fs::read_dir(current)? {
-        let Ok(entry) = entry_res else {
-            continue;
-        };
-        let path = entry.path();
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        let rel = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-
-        if meta.is_dir() {
-            dirs.push((rel, path));
-        } else {
-            files.push((rel, meta.len()));
-        }
-    }
-
-    dirs.sort_by(|a, b| a.0.cmp(&b.0));
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-
-    for (rel, dir_path) in dirs {
-        if out.len() >= MAX_LIST_ENTRIES {
-            *truncated = true;
-            return Ok(());
-        }
-        let size_bytes = compute_dir_size_bounded(&dir_path);
-        out.push(ListedEntry {
-            display_name: format!("{rel}/"),
-            is_dir: true,
-            size_bytes,
-        });
-        if current_depth < max_depth {
-            collect_recursive(
-                root,
-                &dir_path,
-                current_depth + 1,
-                max_depth,
-                out,
-                truncated,
-            )?;
-        }
-    }
-
-    for (rel, size_bytes) in files {
-        if out.len() >= MAX_LIST_ENTRIES {
-            *truncated = true;
-            return Ok(());
-        }
-        out.push(ListedEntry {
-            display_name: rel,
-            is_dir: false,
-            size_bytes,
-        });
-    }
-
-    Ok(())
 }
 
 fn compute_dir_size_bounded(dir: &Path) -> u64 {

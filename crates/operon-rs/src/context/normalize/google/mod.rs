@@ -122,16 +122,16 @@ mod tests {
             supports_reasoning: true,
         };
         let tool = LoadedTool {
-            name: "read_files".into(),
+            name: "read_file".into(),
             source: "builtin".into(),
             permission: PermissionPolicyDecision::Allow,
-            description: "Read files".into(),
+            description: "Read file".into(),
             input_schema: json!({
                 "$schema": "http://json-schema.org/draft-07/schema#",
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "paths": { "type": "array", "default": [] }
+                    "path": { "type": "string", "default": "" }
                 }
             }),
         };

@@ -422,8 +422,8 @@ mod tests {
                 None,
                 false,
                 false,
-                "read_files",
-                &json!({"paths": ["a.txt"]})
+                "read_file",
+                &json!({"path": "a.txt"})
             ),
             PolicyEvaluation::Deny { .. }
         ));
@@ -480,8 +480,8 @@ mod tests {
             Some(&ext.to_string_lossy()),
             false,
             false,
-            "read_files",
-            &json!({ "paths": ["secret.txt"] }),
+            "read_file",
+            &json!({ "path": "secret.txt" }),
         );
         assert!(matches!(oob, PolicyEvaluation::OutOfBounds { .. }));
 
@@ -492,8 +492,8 @@ mod tests {
             Some("~/.operon/workspace"),
             false,
             false,
-            "read_files",
-            &json!({ "paths": ["../memory/SOUL.md"] }),
+            "read_file",
+            &json!({ "path": "../memory/SOUL.md" }),
         );
         assert!(matches!(mem, PolicyEvaluation::Deny { .. }));
 

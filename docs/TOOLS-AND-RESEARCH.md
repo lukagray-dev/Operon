@@ -11,8 +11,8 @@ This document defines the canonical tool taxonomy, LLM-facing tool descriptions 
 Every built-in tool in Operon belongs to one of three categories based on whether its primary target is a local filesystem path, a path-independent global capability, or a host browser session:
 
 1. **Filesystem Tools (`fs_tools`) — Path-Dependent (7 Tools):**
-   * `read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`.
-   * Governed by `allowed_directories` in `~/.operon/config/permissions.json` (Step 2 of `PermissionEvaluator`), with explicit blocks on `~/.operon/memory/` unless allowlisted.
+   * `read_file`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`.
+   * Governed by `allowed_directories` in `~/.operon/config/permissions.json` (Step 2 of `PermissionEvaluator`), with explicit blocks on `~/.operon/memory/` unless allowlisted. Legacy `"read_files"` keys in `permissions.json` are automatically migrated to `"read_file"` on load/save.
 
 2. **Global Tools (`global_tools`) — Path-Independent (15 Tools):**
    * `run_command`, `web_search`, `web_fetch`, `memory_search`, `memory_read`, `memory_write`, `memory_edit`, `memory_list`, `memory_delete`, `subagent`, `todo_create`, `todo_update`, `todo_list`, `create_plan` (turn-scoped to `/plan`), and `ask_question`.
@@ -25,12 +25,12 @@ Every built-in tool in Operon belongs to one of three categories based on whethe
 ### 1.2 Universal Raw-Text Format, Cross-Provider Schemas & Small-Model Ergonomics
 
 * **Pure Raw Text Output:** Every tool returns **pure raw text** (never serialized JSON) inside `ContentBlock::ToolResult.content`, framed by uniform `=== <Summary Header> ===` banners. This eliminates JSON-escaping overhead, reduces token usage, and keeps LLM context windows clean.
-* **Batch-First Tool Descriptions:** Every tool that supports multi-item execution (`read_files`, `write_file`, `edit_file`, `grep_search`, `view_media`, `memory_read`, `memory_write`, `memory_edit`, `todo_create`, `todo_update`, `browser_fill`) explicitly instructs the model in its `description` to **prefer batching multiple targets/operations into a single tool call** rather than issuing sequential one-by-one tool calls.
+* **Flat Single-File `fs_tools` & Parallel Calls:** Every tool in `fs_tools` targets a single `path: string` per call with typed parameters (no nested `operations` wrappers or `#start-end` string suffixes) so small models make fewer schema errors. Models issue multiple tool calls in parallel in the same turn for multi-file operations. Only `edit_file` keeps a single-file `edits` array for atomic multi-hunk patches. Memory and session batch tools (`memory_read`, `memory_write`, `memory_edit`, `todo_create`, `todo_update`, `browser_fill`) still document their respective shapes.
 * **Shallow, Non-Conditional Schemas (1B–3B Friendly):** Full-file writes (`write_file`, `memory_write`) are separated from search-and-replace edits (`edit_file`, `memory_edit`) so every tool avoids conditional `content`-vs-`edits` branching and keeps nesting shallow with clear `required` fields.
 * **Cross-Provider Schema Portability:**
   * **No `oneOf` or `default` in JSON Schemas:** Union operators (`oneOf`) and `"default"` keys are omitted from `input_schema` (because Google Gemini's OpenAPI-subset `FunctionDeclaration.parameters` rejects them and small models perform better on single uniform types). All defaults are documented inside each parameter's `description` and applied deterministically in Rust.
   * **Adapter Stripping & Rust Validation:** Provider adapters strip any validation keywords unsupported by a target provider endpoint (such as `minimum`, `maximum`, `minItems`, or `maxItems` on legacy endpoints), while `operon-rs` always enforces all bounds deterministically in Rust before tool execution.
-  * **Constrained Decoding Without Forced Temperature:** Never force or override `temperature` on tool turns (preserve each provider/model's native default or user-configured value so thinking models and creative file generation are unaffected). Instead, enable strict/grammar-constrained schema decoding where supported (`strict: true` on OpenAI-compatible APIs, GBNF grammars on local runners) paired with deterministic Rust validation.
+  * **Constrained Decoding Without Forced Temperature:** Never force or override `temperature` on tool turns (preserve each provider/model's native default or user-configured value so thinking models and creative file generation are unaffected). On `Provider::OpenAi`, compatible tool schemas are transformed for Structured Outputs (`"strict": true`, `"additionalProperties": false`, all properties required with optionals widened to nullable, and unsupported keywords like `minItems`/`maxItems`/`minimum`/`maximum`/`minLength`/`maxLength` stripped). Other OpenAI-compatible endpoints stay non-strict to avoid dialect rejections. Google Gemini keeps `minItems`, `minimum`, and `maximum` while stripping `$schema`, `additionalProperties`, `default`, and `oneOf`. All bounds remain enforced deterministically in Rust before execution.
 
 ### 1.3 Self-Correcting Error & Validation Contract
 
@@ -57,10 +57,10 @@ Every tool failure (`is_error: true`) acts as a structured recovery prompt rathe
 
 All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `session.workspace_dir` is `null` and a relative path is supplied, the tool fails immediately with `is_error: true`.
 
-### 2.1 `read_files`
+### 2.1 `read_file`
 
 * **LLM Tool Description (`description`):**
-  > Read the contents of one or more UTF-8 text files in a single call. Supports targeted line-range suffixes (`path#1-25` for lines 1–25, `path#45-EOF` for line 45 to end of file, or `path` with no `#` to read from line 1). Always prefer batching multiple files into a single `read_files` call instead of calling `read_files` repeatedly one file at a time. Automatically rejects binary files and caps full-file reads at 1,000 lines—use `#start-end` suffixes to inspect large files efficiently.
+  > Read the contents of a single UTF-8 text file with `L<n>: ` line numbers prefixed to every line. Optionally pass `start_line` and/or `end_line` (1-indexed, inclusive) to inspect a targeted range. To read multiple files, issue multiple `read_file` tool calls in parallel in the same turn. Rejects binary files and caps full-file reads at 1,000 lines—use `start_line` and `end_line` for large files.
 
 * **Input Schema:**
 
@@ -68,47 +68,53 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
   {
     "type": "object",
     "properties": {
-      "paths": {
-        "type": "array",
-        "items": { "type": "string" },
-        "minItems": 1,
-        "description": "One or more relative or absolute file paths, optionally suffixed with #<start>-<end> or #<start>-EOF (1-indexed, inclusive). Pass all files needed for the current step together in one array."
+      "path": {
+        "type": "string",
+        "description": "Relative or absolute path to the UTF-8 text file to read."
+      },
+      "start_line": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Optional first line to read (1-indexed, inclusive). Defaults to line 1."
+      },
+      "end_line": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Optional last line to read (1-indexed, inclusive). Omit to read through EOF (capped at 1,000 lines when neither bound is set)."
       }
     },
-    "required": ["paths"]
+    "required": ["path"]
   }
   ```
 
 * **Execution Rules:**
-  1. **Forgiving Range Parsing:** Splits on the rightmost `#` (or `:` when not part of a Windows drive prefix like `C:\`) if followed by `<start>-<end>`, `L<start>-L<end>`, or `<start>-EOF` (1-indexed, inclusive). Files whose literal name contains `#` without a valid range suffix are read as full paths. If a malformed range suffix is supplied or `start > total_lines`, returns an explicit range hint with the file's actual total line count (`File has 84 lines; requested #100-150. Retry with #1-84.`).
-  2. **Missing-File Self-Correction:** If a path does not exist, reports the resolved absolute path checked against `workspace_dir` plus up to 5 closest matching filenames from `glob_search` (`Did you mean: ...?`).
-  3. **Binary File Guard:** Inspects the first 8 KB for NUL bytes (`0x00`) and checks known binary extensions (`.exe`, `.dll`, `.so`, `.dylib`, `.apk`, `.ipa`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.mp4`, `.zip`, `.tar`, `.gz`, `.pdf`, `.wasm`, etc.). Binary files are rejected per-entry without aborting sibling files in a multi-file call.
-  4. **Context-Window Guard (1,000-Line Cap):** When no `#` range is specified and a file exceeds **1,000 lines**, `read_files` outputs only lines `1` to `1000` and includes an explicit warning banner instructing the model to use `#start-end` targeted reading.
+  1. **Typed Line Ranges:** Uses 1-indexed inclusive `start_line` / `end_line` integers (`start_line >= 1`, `end_line >= start_line`). If `start_line > total_lines`, returns an explicit range hint with the file's actual total line count.
+  2. **Numbered Lines (`L<n>: `):** Every returned content line is prefixed with its 1-indexed line number (`L1: ...`) to match `grep_search` and eliminate manual line counting.
+  3. **Missing-File Self-Correction:** If a path does not exist, reports the resolved absolute path checked against `workspace_dir` plus up to 5 closest matching filenames (`Did you mean: ...?`).
+  4. **Binary File Guard:** Inspects the first 8 KB for NUL bytes (`0x00`) and checks known binary extensions. Binary files are rejected with a redirect to `view_media` for supported images/videos.
+  5. **Context-Window Guard (1,000-Line Cap):** When neither `start_line` nor `end_line` is specified and a file exceeds **1,000 lines**, `read_file` outputs only lines `1` to `1000` with an explicit warning banner instructing the model to use `start_line` and `end_line`.
 
 * **Raw-Text Output Format:**
 
   ```text
-  === relative/path/to/file1.txt | Line 1 to 25 ===
-  fn main() {
-      println!("Hello, world!");
-  }
-  === relative/path/to/file2.txt | Line 14 to 31 ===
-  <raw-text-content>
+  === relative/path/to/file1.rs | Line 1 to 3 ===
+  L1: fn main() {
+  L2:     println!("Hello, world!");
+  L3: }
   === relative/path/to/file3.txt | Line 45 to End Of File ===
-  <raw-text-content>
-  === relative/path/to/file4.txt | Line 1 to 1000: File is too big (5380 lines total). Complete file reading may bloat your context window. Use targeted reading with `#` limits ===
-  <raw-text-content>
-  === assets/logo.png | ERROR: Binary file detected (image/png). Use `view_media` for supported images/videos. ===
+  L45: <line-content>
+  === relative/path/to/file4.txt | Line 1 to 1000: File is too big (5380 lines total). Complete file reading may bloat your context window. Use `start_line` and `end_line` to read targeted ranges ===
+  L1: <line-content>
   ```
 
-* **Error Semantics:** Sets `is_error: true` only if **all** requested paths fail (missing file, permission denied, invalid line range, or binary-only request). Partial multi-file reads return `is_error: false` with inline `=== <path> | ERROR: ... ===` blocks for failed entries.
+* **Error Semantics:** Returns `is_error: true` with the canonical 3-part `=== ERROR: Read Failed (read_file) ===` banner on any failure. Historical `read_files` calls in older saved sessions remain readable during `ReadLedger` hydration (using `file_outcomes` when present so failed entries in legacy mixed batches are never falsely recorded as read).
 
 ---
 
 ### 2.2 `list_dir`
 
 * **LLM Tool Description (`description`):**
-  > List files and subdirectories inside a directory with `[DIR]` / `[FILE]` type tags and human-readable sizes (`B`, `KB`, `MB`, `GB`). Use the `depth` parameter (1 to 10; defaults to 1 if omitted) to inspect nested directory trees in a single call instead of traversing folders one level at a time. Capped at 1,000 entries.
+  > List files and subdirectories inside a directory with `[DIR]` / `[FILE]` type tags and human-readable sizes (`B`, `KB`, `MB`, `GB`), respecting the repository's `.gitignore` (omitting only `.git/` internal metadata; no hardcoded `target/` or `node_modules/` skips). Use `depth` (1 to 10; defaults to 1) to inspect folder trees instead of traversing one level at a time. Capped at 1,000 entries. Use `glob_search` to match files by wildcard pattern.
 
 * **Input Schema:**
 
@@ -131,6 +137,7 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
   ```
 
 * **Execution Rules:**
+  * Powered by `ignore::WalkBuilder` configured with `.hidden(false).git_ignore(true).git_global(false).git_exclude(false).require_git(false)` and omitting only `.git/` internal metadata. Follows the repository's `.gitignore` exclusively (no hardcoded `target/` or `node_modules/` skips).
   * Formats sizes using binary units (`B`, `KB`, `MB`, `GB`).
   * Caps output at **1,000 entries**; appends a truncation notice if exceeded.
   * Sorts entries deterministically (directories first, then files, alphabetically within each group).
@@ -151,7 +158,7 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
 ### 2.3 `glob_search`
 
 * **LLM Tool Description (`description`):**
-  > Find files and directories matching wildcard glob patterns (`*`, `**`, `?`, `[...]`) across the workspace while automatically respecting `.gitignore` and skipping build artifacts (`target/`, `node_modules/`, `.git/`). Use this tool to locate files by name or extension before reading them. Returns alphabetically sorted relative paths with `/` separators (default 100 matches, ceiling 1,000).
+  > Find files and directories matching wildcard glob patterns (`*`, `**`, `?`, `[...]`) across the workspace while respecting the repository's `.gitignore` (omitting only `.git/` internal metadata; no hardcoded `target/` or `node_modules/` skips). Use this to locate files by name or extension across subdirectories before reading them. Returns alphabetically sorted relative paths with `/` separators (default 100 matches, ceiling 1,000).
 
 * **Input Schema:**
 
@@ -179,7 +186,7 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
   ```
 
 * **Execution Rules:**
-  * Powered by `globset` and ripgrep's `ignore` walker (`WalkBuilder`).
+  * Powered by `globset` and ripgrep's `ignore` walker (`WalkBuilder`) configured with `.hidden(false).git_ignore(true).git_global(false).git_exclude(false).require_git(false)` and omitting only `.git/` internal metadata. Follows the repository's `.gitignore` exclusively.
   * Normalizes all path separators to `/` across Windows, macOS, and Linux, sorted alphabetically.
   * If 0 files match, returns `=== ("<pattern>") in <dir> (0 matches) ===` with a hint to broaden the pattern (e.g., `**/*<name>*`) or inspect root with `list_dir`.
 
@@ -197,7 +204,7 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
 ### 2.4 `grep_search`
 
 * **LLM Tool Description (`description`):**
-  > Search file contents across one or multiple directories/files using full Rust regular expression syntax with `.gitignore` awareness, optional filename filters, and surrounding context lines. Prefer passing multiple targets in `paths` (e.g., `["src", "tests"]`) or an alternation regex (e.g., `foo|bar`) in a single call instead of running separate searches one directory or keyword at a time. Skips binary files and files larger than 10 MB; caps output at 100 matches by default.
+  > Search file contents inside a directory or single file using full Rust regular expression syntax while respecting the repository's `.gitignore`, with optional filename filters and surrounding context lines. Returns workspace-relative `/` paths when inside `workspace_dir`. To search multiple directories in parallel, issue multiple `grep_search` calls in the same turn, or use an alternation regex (e.g., `foo|bar`). Skips binary files and files larger than 10 MB; caps output at 100 matches by default.
 
 * **Input Schema:**
 
@@ -209,11 +216,9 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
         "type": "string",
         "description": "Rust regular expression pattern to search for."
       },
-      "paths": {
-        "type": "array",
-        "items": { "type": "string" },
-        "minItems": 1,
-        "description": "One or more file or directory paths to search (defaults to ['.'] / workspace_dir if omitted)."
+      "path": {
+        "type": "string",
+        "description": "Optional file or directory path to search (defaults to '.' / workspace_dir if omitted)."
       },
       "include": {
         "type": "string",
@@ -241,13 +246,15 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
   ```
 
 * **Execution & Error Rules:**
+  * Follows the repository's `.gitignore` exclusively (`.hidden(false).git_ignore(true).git_global(false).git_exclude(false).require_git(false)`), omitting only `.git/` internal metadata.
+  * Displays workspace-relative `/`-separated paths when matches live inside `workspace_dir` (matching `glob_search` and `list_dir`).
   * Invalid regex syntax returns `=== ERROR: Invalid Regex (grep_search) ===` with the exact syntax error and a hint to escape special regex characters (e.g., `\(`) or simplify the pattern.
-  * Zero matches returns `=== 0 matches found for "<pattern>" in <paths> ===` with a hint to try `case_sensitive: false` or verify filenames with `glob_search`.
+  * Zero matches returns `=== 0 matches found for "<pattern>" in <path> ===` with a hint to try `case_sensitive: false` or verify filenames with `glob_search`.
 
 * **Raw-Text Output Format:**
 
   ```text
-  === /home/user/project/src/main.rs (1 match) ===
+  === src/main.rs (1 match) ===
   L10: fn main() {
   L11:     println!("Hello");
 
@@ -256,17 +263,12 @@ All relative paths in `fs_tools` resolve against `session.workspace_dir`. If `se
 
 ---
 
-### 2.5 `write_file` (Batch Create, Overwrite & Append Tool)
+### 2.5 `write_file` (Single-File Safe Create, Overwrite & Append Tool)
 
-Handles full-file creation, replacement, and appending with a shallow, non-conditional schema (every operation requires `path`, `mode`, and `content`). Surgical modifications to existing files live separately in `edit_file` (§2.6) so small models never confuse `content` with `edits`.
+Handles full-file creation, replacement, and appending for one file per call. Safe by default: refuses to overwrite an existing file unless `overwrite: true` or `append: true` is explicitly set.
 
 * **LLM Tool Description (`description`):**
-  > Create new files, overwrite existing files, or append text to files atomically in a single call. Each entry in `operations` requires `path`, `mode`, and `content`:
-  > * `"create"`: Create a brand-new file (auto-creating missing parent directories); fails safely if the file already exists.
-  > * `"overwrite"`: Create a new file or completely replace an existing file's contents (auto-creating missing parent directories).
-  > * `"append"`: Append `content` to the end of an existing file (or create it if missing).
-  > Example: `{"operations": [{"path": "src/user.rs", "mode": "create", "content": "pub struct User;\n"}]}`.
-  > Always batch multiple file writes into one `write_file` call instead of calling `write_file` repeatedly. Use `edit_file` instead when patching specific lines inside an existing file.
+  > Create a new file, overwrite an existing file, or append text to a file atomically (auto-creating missing parent directories). Fails safely if the file already exists unless `overwrite: true` or `append: true` is set. To write multiple files, issue multiple `write_file` tool calls in parallel in the same turn. Use `edit_file` instead when patching specific lines inside an existing file.
 
 * **Input Schema:**
 
@@ -274,59 +276,47 @@ Handles full-file creation, replacement, and appending with a shallow, non-condi
   {
     "type": "object",
     "properties": {
-      "operations": {
-        "type": "array",
-        "minItems": 1,
-        "description": "One or more full-file write operations to execute in a single call.",
-        "items": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string",
-              "description": "Relative or absolute target file path."
-            },
-            "mode": {
-              "type": "string",
-              "enum": ["create", "overwrite", "append"],
-              "description": "'create' writes a new file (errors if it exists); 'overwrite' creates or replaces the full file; 'append' appends content to the end of the file."
-            },
-            "content": {
-              "type": "string",
-              "description": "Full text content to write or append."
-            }
-          },
-          "required": ["path", "mode", "content"]
-        }
+      "path": {
+        "type": "string",
+        "description": "Relative or absolute target file path."
+      },
+      "content": {
+        "type": "string",
+        "description": "Full text content to write or append."
+      },
+      "overwrite": {
+        "type": "boolean",
+        "description": "Set true to replace an existing file (defaults to false: fails safely if the file already exists)."
+      },
+      "append": {
+        "type": "boolean",
+        "description": "Set true to append content to the end of the file, creating it if missing (defaults to false; cannot be combined with overwrite=true)."
       }
     },
-    "required": ["operations"]
+    "required": ["path", "content"]
   }
   ```
 
 * **Execution & Error Recovery Rules:**
-  1. **Permission Pre-Check:** Every operation path is validated by `PermissionEvaluator` before execution.
-  2. **Per-Operation Modes:**
-     * `create`: If `path` already exists, fails that entry with `=== [FAILED] <path>: File already exists (<N> lines). Use edit_file to patch specific lines or write_file with mode="overwrite" to replace it. ===`.
-     * `overwrite`: Creates missing parent directories (`create_dir_all`) and atomically writes `content` (`<target>.tmp-<uuid>` $\rightarrow$ `sync_all()` $\rightarrow$ `rename`).
-     * `append`: Creates missing parent directories/file if absent, or reads existing UTF-8 content, appends `content` (inserting `\n` if existing content is non-empty and does not end with `\n`), and atomically writes the result.
-  3. **Raw-Text Output:**
+  1. **Permission Pre-Check:** `path` is validated by `PermissionEvaluator` before execution.
+  2. **Conflicting Flags:** Rejects `overwrite: true` combined with `append: true`.
+  3. **Safe Default (`overwrite: false`, `append: false`):** If `path` already exists, fails safely with `=== [FAILED] <path>: File already exists (<N> lines). Set overwrite=true to replace it, append=true to append, or use \`edit_file\` to patch specific lines. ===`.
+  4. **Atomic Writes:** Writes to `<target>.tmp-<uuid>` $\rightarrow$ `sync_all()` $\rightarrow$ `rename`.
+* **Raw-Text Output:**
 
      ```text
-     === Applied 2 of 2 write operation(s) ===
+     === Applied 1 of 1 write operation(s) ===
      [OK] src/models/user.rs (created: 48 lines, 1.4KB)
-     [OK] src/models/mod.rs (appended: +2 lines, total 14 lines)
      ```
 
 ---
 
-### 2.6 `edit_file` (Multi-Hunk Search-and-Replace Patch Tool)
+### 2.6 `edit_file` (Atomic Single-File Multi-Hunk Search-and-Replace Tool)
 
-Dedicated purely to surgical `old_string` $\rightarrow$ `new_string` replacements across one or multiple files in one call, using exact matching with a 6-pass fuzzy line-sequence fallback.
+Dedicated purely to surgical, **all-or-nothing** `old_string` $\rightarrow$ `new_string` replacements inside a single existing file per call. Use parallel `edit_file` calls in the same turn to edit multiple files.
 
 * **LLM Tool Description (`description`):**
-  > Apply surgical `old_string` -> `new_string` search-and-replace edits to one or multiple existing files atomically in a single call. Include 2–3 lines of surrounding context in `old_string` so each edit matches uniquely. Always read the target file with `read_files` first, and batch all related file edits into a single `edit_file` call.
-  > Example: `{"operations": [{"path": "src/lib.rs", "edits": [{"old_string": "let port = 3000;", "new_string": "let port = 8080;"}]}]}`.
-  > Use `write_file` instead when creating a brand-new file or replacing an entire file.
+  > Apply one or more surgical `old_string` -> `new_string` search-and-replace edits to a single existing file atomically. If any hunk fails, no changes are written to disk for that file. Include 2–3 lines of surrounding context in `old_string` so each edit matches uniquely. Always read the target file with `read_file` first. To edit multiple files, issue multiple `edit_file` tool calls in parallel in the same turn. Use `write_file` instead when creating a brand-new file or replacing an entire file.
 
 * **Input Schema:**
 
@@ -334,87 +324,70 @@ Dedicated purely to surgical `old_string` $\rightarrow$ `new_string` replacement
   {
     "type": "object",
     "properties": {
-      "operations": {
+      "path": {
+        "type": "string",
+        "description": "Relative or absolute path to an existing file."
+      },
+      "edits": {
         "type": "array",
         "minItems": 1,
-        "description": "One or more file edit operations to execute in a single call.",
+        "description": "One or more sequential search-and-replace hunks to apply atomically to this file.",
         "items": {
           "type": "object",
           "properties": {
-            "path": {
+            "old_string": {
               "type": "string",
-              "description": "Relative or absolute path to an existing file."
+              "description": "Exact or near-exact existing code block to locate (include 2–3 surrounding lines if needed to avoid ambiguity)."
             },
-            "edits": {
-              "type": "array",
-              "minItems": 1,
-              "description": "Sequential search-and-replace hunks to apply in order.",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "old_string": {
-                    "type": "string",
-                    "description": "Exact or near-exact existing code block to locate (include 2–3 surrounding lines if needed to avoid ambiguity)."
-                  },
-                  "new_string": {
-                    "type": "string",
-                    "description": "Replacement text."
-                  }
-                },
-                "required": ["old_string", "new_string"]
-              }
+            "new_string": {
+              "type": "string",
+              "description": "Replacement text."
             }
           },
-          "required": ["path", "edits"]
+          "required": ["old_string", "new_string"]
         }
       }
     },
-    "required": ["operations"]
+    "required": ["path", "edits"]
   }
   ```
 
 * **Execution & Matching Strategy:**
-  1. **Permission Pre-Check:** Every operation path in `operations` is validated by `PermissionEvaluator` before execution.
-  2. **Sequential Hunk Matching:** Executes `edits` sequentially against the in-memory file buffer so subsequent hunks can build upon earlier replacements:
-     * **Step A — Exact Substring Match:** Checks byte-for-byte occurrences. If `count == 1`, replaces immediately; if `count > 1`, fails that hunk with an **Ambiguous Match** diagnostic listing all matching line numbers (`Matched 3 times at lines 18, 64, 112. Include 2-3 surrounding lines in old_string to target one site.`).
-     * **Step B — 6-Pass Fuzzy Line Sequence Fallback** (when exact substring `count == 0`):
+  1. **Permission & `ReadLedger` Pre-Check:** Validates `path` with `PermissionEvaluator` and verifies the file has been read in the active context window via `read_file`.
+  2. **Sequential Hunk Matching (Case-Sensitive Code Safety):** Executes `edits` sequentially against an in-memory buffer:
+     * **Step A — Exact Substring Match:** Replaces if `count == 1`; fails with an **Ambiguous Match** listing all matching line numbers if `count > 1`.
+     * **Step B — 4-Pass Fuzzy Line Sequence Fallback** (when exact substring `count == 0`):
        * **Pass 1:** Exact line sequence match.
        * **Pass 2:** Trailing whitespace ignored (`rstrip`).
        * **Pass 3:** Leading & trailing whitespace ignored (`trim`).
        * **Pass 4:** Unicode punctuation normalized (em/en dashes, curly quotes, non-breaking spaces $\rightarrow$ ASCII).
-       * **Pass 5:** Case-insensitive trimmed match.
-       * **Pass 6:** Case-insensitive Unicode-normalized match.
-       *(If any fuzzy pass matches $> 1$ sequence, fails with an Ambiguous Match diagnostic listing all matching line numbers.)*
-  3. **Crash-Safe Atomic Disk Writes:** Every modified file is written to `<target>.tmp-<uuid>`, flushed with `sync_all()`, and atomically renamed onto `<target>`. If $M > 0$ hunks succeed and $N > 0$ fail, all $M$ matching hunks are atomically committed to disk while failed hunks report structured raw-text diagnostics for targeted retry; if $0$ hunks match, disk remains unmodified.
-  4. **Missing File / Missing Match Hints:** If `path` does not exist, reports the resolved path plus closest filename matches (`Did you mean: ...?`) or advises `write_file` with `mode="create"` for new files.
+       * *(Case-insensitive passes 5 & 6 are intentionally disabled for `edit_file` so identifier casing mistakes fail loudly instead of silently editing the wrong symbol. `memory_edit` keeps passes 5 & 6 for Markdown prose.)*
+  3. **True Per-File Atomicity:** Writes to disk **only when all hunks succeed** (`failed_count == 0 && applied_count > 0`). If any hunk fails, the disk remains completely unmodified and all hunk failures are reported with `failed_old_string`.
+  4. **Missing File Hints:** Reports the resolved path plus closest filename matches (`Did you mean: ...?`) or advises `write_file`.
 
 * **Raw-Text Output Formats & Error Matrix:**
 
   | Condition | `is_error` | Disk Modified | Raw-Text Output |
   | :--- | :--- | :--- | :--- |
-  | All operations and all hunks succeed | `false` | Yes | Summary header + `[OK]` block per file/hunk |
-  | Partial success (some files/hunks succeed, $\ge 1$ fails) | `true` | Yes (for succeeded files/hunks) | Partial banner + `[OK]` entries + `[FAILED]` entries with failed `old_string` & recovery hint |
-  | Total failure ($0$ files/hunks applied) | `true` | No | Failure banner (`disk unmodified`) + `[FAILED]` diagnostics & recovery hint |
+  | All hunks succeed | `false` | Yes | Summary header + `[OK]` block with applied line ranges |
+  | Any hunk or pre-check fails | `true` | No | Failure banner (`disk unmodified`) + `[FAILED]` diagnostics & recovery hint |
 
-  * **Multi-File Batch Success Example:**
+  * **Success Example:**
 
     ```text
-    === Applied 2 of 2 edit operation(s) ===
+    === Applied 1 of 1 edit operation(s) ===
     [OK] src/lib.rs (patched: 2 of 2 hunks applied)
       - Hunk 1 (L14-L18): Applied (exact match)
       - Hunk 2 (L42-L47): Applied (fuzzy pass 2: rstrip)
-    [OK] src/config.rs (patched: 1 of 1 hunk applied)
-      - Hunk 1 (L8-L11): Applied (exact match)
     ```
 
-  * **Partial Failure Example:**
+  * **Atomic Failure Example:**
 
     ```text
-    === Partially applied 1 of 2 edit operation(s); 1 failed ===
-    [OK] src/config.rs (patched: 1 of 1 hunk applied)
-    [FAILED] src/lib.rs (patched: 1 of 2 hunks applied; 1 failed)
+    === Failed all 1 edit operation(s) (disk unmodified) ===
+    [FAILED] src/lib.rs (patched: 0 of 2 hunks applied; 1 failed)
       - [OK] Hunk 1 (L14-L18): Applied (exact match)
-      - [FAILED] Hunk 2: old_string not found in src/lib.rs (118 lines). Re-read the target line range with `read_files` and retry.
+      - [FAILED] Hunk 2: old_string not found in src/lib.rs (118 lines). Re-read the target line range with `read_file` and retry.
       --- Failed old_string ---
       missing_line
     ```
@@ -424,7 +397,7 @@ Dedicated purely to surgical `old_string` $\rightarrow$ `new_string` replacement
 ### 2.7 `view_media`
 
 * **LLM Tool Description (`description`):**
-  > Load one or more image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) or video (`.mp4`, `.webm`, `.mov`) files from disk into your multimodal visual context when inspecting UI screenshots, diagrams, or recordings. Batch multiple media files into a single `view_media` call (up to 5 files, max 20 MB each). Only works when the active model supports vision/video input.
+  > Load a single image (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) or video (`.mp4`, `.webm`, `.mov`) file from disk into your multimodal visual context when inspecting UI screenshots, diagrams, or recordings (max 20 MB per file). To inspect multiple media files, issue multiple `view_media` calls in parallel. Only available when the active model supports vision/video input.
 
 * **Input Schema:**
 
@@ -432,29 +405,26 @@ Dedicated purely to surgical `old_string` $\rightarrow$ `new_string` replacement
   {
     "type": "object",
     "properties": {
-      "paths": {
-        "type": "array",
-        "items": { "type": "string" },
-        "minItems": 1,
-        "maxItems": 5,
-        "description": "One or more paths to supported image or video files (up to 5 per call)."
+      "path": {
+        "type": "string",
+        "description": "Relative or absolute path to a supported image or video file."
       }
     },
-    "required": ["paths"]
+    "required": ["path"]
   }
   ```
 
 * **Execution & Multimodal Adapter Rules:**
-  1. **Capability Check:** Verifies that the active provider/model supports image/video input; fails fast with `is_error: true` (`=== ERROR: Unsupported Capability (view_media) ===\nActive model '<model>' does not support image/video input. Use text-based inspection tools or ask the user to switch to a vision-capable model.`) if unsupported.
-  2. **Validation & Text-File Redirect:** Enforces supported MIME types (`image/png`, `image/jpeg`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`, `video/quicktime`) and a **20 MB per-file** ceiling. If given a UTF-8 text file, returns `=== ERROR: Invalid Media Type (view_media) ===` instructing the model to use `read_files` instead.
-  3. **Wire Attachment:** Emits the raw-text confirmation header inside `ToolResult.content` and attaches the binary payload into the provider adapter's next turn (inline inside `tool_result` for Anthropic/Gemini, or paired immediately in the following `user` media turn for OpenAI Chat Completions).
+  1. **Dynamic Tool Visibility:** Automatically omitted from the active turn's tool definitions when the selected model reports both `supports_vision = false` and `supports_video = false`.
+  2. **Capability Check:** Still fails fast with `is_error: true` (`=== ERROR: Unsupported Capability (view_media) ===`) if invoked on a non-vision model.
+  3. **Validation & Text-File Redirect:** Enforces supported MIME types (`image/png`, `image/jpeg`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`, `video/quicktime`) and a **20 MB per-file** ceiling. If given a UTF-8 text file, returns `=== ERROR: Invalid Media Type (view_media) ===` instructing the model to use `read_file` instead.
+  4. **Wire Attachment:** Emits the raw-text confirmation header inside `ToolResult.content` and attaches the binary payload into the provider adapter's next turn.
 
 * **Raw-Text Output Format:**
 
   ```text
-  === Loaded 2 media file(s) ===
+  === Loaded 1 media file(s) ===
   [OK] screenshots/ui_bug.png (image/png, 246KB)
-  [OK] screenshots/expected.png (image/png, 198KB)
   ```
 
 ---
@@ -607,7 +577,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/`. Any path
 
 2. **`memory_read`**
    * **LLM Tool Description (`description`):**
-     > Read one or multiple Markdown files from Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Supports targeted `#start-end` and `#start-EOF` line suffixes just like `read_files`. Prefer reading multiple memory files together in one call.
+     > Read one or multiple Markdown files from Operon's persistent memory store (`MEMORY.md`, `SOUL.md`, or `<topic>.md`) in a single call. Supports targeted `#start-end` and `#start-EOF` line suffixes. Prefer reading multiple memory files together in one call.
    * **Input Schema:**
 
      ```json
@@ -625,7 +595,7 @@ All `memory_*` tools resolve paths strictly inside `~/.operon/memory/`. Any path
      }
      ```
 
-   * **Raw-Text Output:** Identical `=== <file> | Line <start> to <end> ===` format as `read_files`.
+   * **Raw-Text Output:** Unnumbered `=== <file> | Line <start> to <end> ===` banner format (with `1,000`-line full-read cap).
 
 3. **`memory_search`**
    * **LLM Tool Description (`description`):**
@@ -948,7 +918,7 @@ Only injected into the active turn's tool list when the user triggers `/plan` (P
     ```text
     === Plan Created ===
     Path: <resolved_workspace_dir>/.operon/<filename>.md
-    Note: Please ensure `.operon/` is added to `.gitignore` if this workspace is a git repository, then continue with your tasks. Use standard filesystem tools (`read_files`, `edit_file`, `write_file`) to update this plan or write `SUMMARY.md` inside `.operon/` on subsequent turns.
+    Note: Please ensure `.operon/` is added to `.gitignore` if this workspace is a git repository, then continue with your tasks. Use standard filesystem tools (`read_file`, `edit_file`, `write_file`) to update this plan or write `SUMMARY.md` inside `.operon/` on subsequent turns.
     ```
 
 ### 3.9 On-Demand MCP Session Tools (`session_tools::mcp`)

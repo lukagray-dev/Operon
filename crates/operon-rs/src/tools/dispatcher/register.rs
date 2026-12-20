@@ -15,7 +15,7 @@ use crate::tools::browser::{
     browser_click, browser_fill, browser_navigate, browser_scroll, browser_snapshot, browser_tabs,
 };
 use crate::tools::fs::{
-    edit_file, glob_search, grep_search, list_dir, read_files, view_media, write_file,
+    edit_file, glob_search, grep_search, list_dir, read_file, view_media, write_file,
 };
 use crate::tools::memory::{
     memory_delete, memory_edit, memory_list, memory_read, memory_search, memory_write,
@@ -98,9 +98,9 @@ fn work_catalog(permissions: &PermissionsConfig) -> Vec<LoadedTool> {
             ask_question::args::tool_input_schema(),
         ),
         (
-            "read_files",
-            read_files::args::tool_description(),
-            read_files::args::tool_input_schema(),
+            "read_file",
+            read_file::args::tool_description(),
+            read_file::args::tool_input_schema(),
         ),
         (
             "list_dir",
@@ -288,12 +288,71 @@ pub fn build_turn_tools_with_host(
     plan_mode: bool,
     browser_host_available: bool,
 ) -> Vec<LoadedTool> {
-    // Older sessions also receive the current MCP built-ins when resumed.
+    // Older sessions also receive the current MCP built-ins and latest fs_tools
+    // schemas (including migrating `read_files` -> `read_file`) when resumed.
     let mut tools = base_loaded_tools.to_vec();
     tools.retain(|tool| {
         !matches!(tool.name.as_str(), "list_mcp" | "load_mcp_tools")
             && !tool.name.starts_with("mcp__")
     });
+    if mode == SessionMode::Work && permissions.tools_enabled {
+        tools.retain(|tool| {
+            !matches!(
+                tool.name.as_str(),
+                "read_files"
+                    | "read_file"
+                    | "list_dir"
+                    | "glob_search"
+                    | "grep_search"
+                    | "write_file"
+                    | "edit_file"
+                    | "view_media"
+            )
+        });
+        let fs_specs = [
+            (
+                "read_file",
+                read_file::args::tool_description(),
+                read_file::args::tool_input_schema(),
+            ),
+            (
+                "list_dir",
+                list_dir::args::tool_description(),
+                list_dir::args::tool_input_schema(),
+            ),
+            (
+                "glob_search",
+                glob_search::args::tool_description(),
+                glob_search::args::tool_input_schema(),
+            ),
+            (
+                "grep_search",
+                grep_search::args::tool_description(),
+                grep_search::args::tool_input_schema(),
+            ),
+            (
+                "write_file",
+                write_file::args::tool_description(),
+                write_file::args::tool_input_schema(),
+            ),
+            (
+                "edit_file",
+                edit_file::args::tool_description(),
+                edit_file::args::tool_input_schema(),
+            ),
+            (
+                "view_media",
+                view_media::args::tool_description(),
+                view_media::args::tool_input_schema(),
+            ),
+        ];
+        for (name, desc, schema) in fs_specs {
+            let decision = static_tool_decision(permissions, name);
+            if decision != PermissionPolicyDecision::Deny {
+                tools.push(builtin_tool(name, decision, desc, schema));
+            }
+        }
+    }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if mode == SessionMode::Work && permissions.tools_enabled {
         tools.extend(mcp_builtin_tools());
@@ -465,7 +524,7 @@ mod tests {
                 tool.name
             );
         }
-        assert!(work_enabled.iter().any(|t| t.name == "read_files"));
+        assert!(work_enabled.iter().any(|t| t.name == "read_file"));
         assert!(work_enabled.iter().any(|t| t.name == "todo_create"));
         assert!(work_enabled.iter().any(|t| t.name == "browser_tabs"));
         assert!(!work_enabled.iter().any(|t| t.name == "memory_delete"));

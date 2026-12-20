@@ -226,6 +226,9 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
             false,
             browser_host_available,
         );
+        if !params.model_cfg.supports_vision && !params.model_cfg.supports_video {
+            turn_tools.retain(|tool| tool.name != "view_media");
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         turn_tools.retain(|tool| !crate::tools::cron::NAMES.contains(&tool.name.as_str()));
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

@@ -126,12 +126,16 @@ pub fn normalise_unicode_punctuation(s: &str) -> String {
 }
 
 /// Finds all starting line indices (0-based) where `pattern` matches `lines` using
-/// the tightest pass among the 6 fuzzy line-sequence strategies.
+/// the tightest pass among the fuzzy line-sequence strategies.
+///
+/// When `allow_case_insensitive` is `false`, skips passes 5 and 6 so code edits fail
+/// loudly on identifier casing mismatches instead of silently patching the wrong symbol.
 #[must_use]
-pub fn find_sequence_matches(
+pub fn find_sequence_matches_with_options(
     lines: &[&str],
     pattern: &[&str],
     start: usize,
+    allow_case_insensitive: bool,
 ) -> Option<(MatchPass, Vec<usize>)> {
     if pattern.is_empty() || pattern.len() > lines.len() || start > lines.len() - pattern.len() {
         return None;
@@ -139,7 +143,7 @@ pub fn find_sequence_matches(
 
     type LineEqFn = fn(&str, &str) -> bool;
     let max_start = lines.len() - pattern.len();
-    let passes: [(MatchPass, LineEqFn); 6] = [
+    let all_passes: [(MatchPass, LineEqFn); 6] = [
         (MatchPass::LineExact, |a, b| a == b),
         (MatchPass::LineRstrip, |a, b| a.trim_end() == b.trim_end()),
         (MatchPass::LineTrim, |a, b| a.trim() == b.trim()),
@@ -155,8 +159,13 @@ pub fn find_sequence_matches(
                 == normalise_unicode_punctuation(b).to_lowercase()
         }),
     ];
+    let passes = if allow_case_insensitive {
+        &all_passes[..]
+    } else {
+        &all_passes[..4]
+    };
 
-    for (pass, eq_fn) in passes {
+    for &(pass, eq_fn) in passes {
         let mut hits = Vec::new();
         for i in start..=max_start {
             let mut ok = true;
@@ -178,6 +187,17 @@ pub fn find_sequence_matches(
     None
 }
 
+/// Finds all starting line indices (0-based) where `pattern` matches `lines` using
+/// all 6 fuzzy line-sequence strategies (including case-insensitive passes).
+#[must_use]
+pub fn find_sequence_matches(
+    lines: &[&str],
+    pattern: &[&str],
+    start: usize,
+) -> Option<(MatchPass, Vec<usize>)> {
+    find_sequence_matches_with_options(lines, pattern, start, true)
+}
+
 /// Convenience helper mirroring Codex's `seek_sequence` for callers needing only the
 /// first matching line index from `start` (optionally preferring EOF first).
 #[must_use]
@@ -196,13 +216,25 @@ pub fn seek_sequence(lines: &[&str], pattern: &[&str], start: usize, eof: bool) 
     find_sequence_matches(lines, pattern, search_start).map(|(_, hits)| hits[0])
 }
 
-/// Applies `edits` sequentially to `original_text`, returning the updated buffer and
-/// detailed per-hunk diagnostics.
+/// Applies `edits` sequentially to `original_text` using all 6 fuzzy passes (including
+/// case-insensitive matching — suitable for prose such as Markdown memory notes).
 #[must_use]
 pub fn apply_sequential_edits(
     display_path: &str,
     original_text: &str,
     edits: &[TextEditHunk],
+) -> SequentialEditOutcome {
+    apply_sequential_edits_with_options(display_path, original_text, edits, true)
+}
+
+/// Applies `edits` sequentially to `original_text` with configurable case-insensitive
+/// fallback (`false` for code edits so casing mistakes fail instead of silently matching).
+#[must_use]
+pub fn apply_sequential_edits_with_options(
+    display_path: &str,
+    original_text: &str,
+    edits: &[TextEditHunk],
+    allow_case_insensitive: bool,
 ) -> SequentialEditOutcome {
     let preferred_eol = if original_text.contains("\r\n") {
         "\r\n"
@@ -279,7 +311,12 @@ pub fn apply_sequential_edits(
         let line_refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         let pat_refs: Vec<&str> = pattern.iter().map(String::as_str).collect();
 
-        match find_sequence_matches(&line_refs, &pat_refs, 0) {
+        match find_sequence_matches_with_options(
+            &line_refs,
+            &pat_refs,
+            0,
+            allow_case_insensitive,
+        ) {
             Some((pass, hits)) if hits.len() == 1 => {
                 let start_idx = hits[0];
                 let start_line = start_idx + 1;
@@ -322,7 +359,7 @@ pub fn apply_sequential_edits(
                 hunk_results.push(HunkApplyResult::Failed {
                     hunk_index,
                     reason: format!(
-                        "old_string not found in {display_path} ({total_lines} lines). Re-read the target line range with `read_files` and retry."
+                        "old_string not found in {display_path} ({total_lines} lines). Re-read the target line range with `read_file` and retry."
                     ),
                     failed_old_string: Some(edit.old_string.clone()),
                 });
@@ -439,6 +476,19 @@ mod tests {
                 ..
             }
         ));
+
+        // Case-insensitive pass disabled for code edits fails cleanly on casing mismatch.
+        let strict_case = apply_sequential_edits_with_options(
+            "a.rs",
+            "  let FOO = 1;\n",
+            &[TextEditHunk {
+                old_string: "let foo = 1;".into(),
+                new_string: "let foo = 2;".into(),
+            }],
+            false,
+        );
+        assert_eq!(strict_case.applied_count, 0);
+        assert_eq!(strict_case.failed_count, 1);
 
         // Pass 6 (case-insensitive unicode)
         let res_ci_uni = apply_sequential_edits(

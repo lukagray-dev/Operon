@@ -168,7 +168,22 @@ export function extractReviewChangesFromMessages(
 
         if (toolName === "edit_file" || toolName === "modify_file" || toolName === "multi_edit") {
           const singlePath = String(args.path ?? args.file ?? args.file_path ?? "");
-          if (singlePath && typeof args.new_string === "string") {
+          if (singlePath && Array.isArray(args.edits) && args.edits.length > 0) {
+            const firstHunk = args.edits[0] as Record<string, unknown>;
+            const lastHunk = args.edits[args.edits.length - 1] as Record<string, unknown>;
+            if (typeof firstHunk?.new_string === "string" || typeof lastHunk?.new_string === "string") {
+              recordMutation(singlePath, {
+                baseline: (args.edits as Array<Record<string, unknown>>)
+                  .map((h) => String(h.old_string ?? ""))
+                  .join("\n...\n"),
+                updated: (args.edits as Array<Record<string, unknown>>)
+                  .map((h) => String(h.new_string ?? ""))
+                  .join("\n...\n"),
+                badge: "M",
+                editedByAgent: true,
+              });
+            }
+          } else if (singlePath && typeof args.new_string === "string") {
             recordMutation(singlePath, {
               baseline: typeof args.old_string === "string" ? args.old_string : "",
               updated: args.new_string,
@@ -214,7 +229,10 @@ export function extractReviewChangesFromMessages(
                 ? args.plan
                 : null;
           if (singlePath && content !== null) {
-            const isNew = args.mode === "create" || toolName === "create_plan";
+            const isNew =
+              args.mode === "create" ||
+              (toolName === "write_file" && args.overwrite !== true && args.append !== true && args.mode !== "overwrite" && args.mode !== "append") ||
+              toolName === "create_plan";
             recordMutation(singlePath, {
               baseline: isNew ? null : "",
               updated: content,

@@ -235,7 +235,14 @@ function computeSingleModOpStats(
   toolName: string,
   op: Record<string, unknown>,
 ): { insertions: number; deletions: number } {
-  const mode = typeof op.mode === "string" ? op.mode.toLowerCase() : "";
+  const mode =
+    typeof op.mode === "string"
+      ? op.mode.toLowerCase()
+      : op.append === true
+        ? "append"
+        : op.overwrite === true
+          ? "overwrite"
+          : "";
   if (
     toolName.includes("write") &&
     (mode === "create" || mode === "overwrite" || typeof op.content === "string")
@@ -375,7 +382,14 @@ export function buildToolHeaderPresentation(
     const firstOp = ops[0] ?? args;
     const rawPath = String(firstOp.path ?? firstOp.file ?? args.path ?? args.file_path ?? "");
     const base = rawPath.split(/[/\\]/).pop() || "";
-    const mode = typeof firstOp.mode === "string" ? firstOp.mode.toLowerCase() : "";
+    const mode =
+      typeof firstOp.mode === "string"
+        ? firstOp.mode.toLowerCase()
+        : firstOp.append === true
+          ? "append"
+          : firstOp.overwrite === true
+            ? "overwrite"
+            : "";
     const verb =
       mode === "create"
         ? isRunning

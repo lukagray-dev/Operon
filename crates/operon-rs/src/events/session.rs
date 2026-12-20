@@ -272,12 +272,12 @@ mod tests {
             },
             SessionEvent::ToolCallStart {
                 call_id: "call_1".into(),
-                name: "read_files".into(),
+                name: "read_file".into(),
             },
             SessionEvent::ToolCallArgsReady {
                 call_id: "call_1".into(),
-                name: "read_files".into(),
-                args_json: r#"{"paths":["Cargo.toml"]}"#.into(),
+                name: "read_file".into(),
+                args_json: r#"{"path":"Cargo.toml"}"#.into(),
             },
             SessionEvent::ToolCallProgress {
                 call_id: "call_1".into(),
@@ -285,7 +285,7 @@ mod tests {
             },
             SessionEvent::ToolCallResult {
                 call_id: "call_1".into(),
-                name: "read_files".into(),
+                name: "read_file".into(),
                 is_error: false,
                 content: "=== Cargo.toml ===".into(),
                 duration_ms: Some(12),
@@ -315,10 +315,10 @@ mod tests {
             },
             SessionEvent::OutOfBoundsDirPrompt {
                 request_id: "perm_2".into(),
-                tool: "read_files".into(),
+                tool: "read_file".into(),
                 path: "C:\\Other".into(),
                 reason: "Outside allowed_directories".into(),
-                args_json: r#"{"paths":["C:\\Other\\a.txt"]}"#.into(),
+                args_json: r#"{"path":"C:\\Other\\a.txt"}"#.into(),
             },
             SessionEvent::SubagentSpawned {
                 call_id: "call_2".into(),

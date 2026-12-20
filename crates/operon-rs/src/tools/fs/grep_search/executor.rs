@@ -5,12 +5,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use globset::GlobBuilder;
-use ignore::WalkBuilder;
 use regex::RegexBuilder;
 
 use crate::config::paths::OperonPaths;
 use crate::policy::path_guard::resolve_fs_target_path;
 use crate::tools::fs::shared::binary::is_binary_file_bytes;
+use crate::tools::fs::shared::build_repo_walker;
 
 use super::args::GrepSearchArgs;
 use super::error::format_grep_error;
@@ -49,49 +49,52 @@ pub struct GrepSearchExecution {
     pub is_error: bool,
 }
 
-/// Executes `grep_search` against workspace/target paths.
+/// Executes `grep_search` against workspace/target path.
 pub fn execute(
     paths: &OperonPaths,
     workspace_dir: Option<&str>,
     args: &GrepSearchArgs,
 ) -> GrepSearchExecution {
-    let mut resolved_roots = Vec::with_capacity(args.paths.len());
-    for raw in &args.paths {
-        match resolve_fs_target_path(paths, workspace_dir, raw) {
-            Ok(p) => {
-                if !p.exists() {
-                    return GrepSearchExecution {
-                        content: format_grep_error(
-                            "Not Found",
-                            "grep_search",
-                            &format!("Search target '{raw}' does not exist."),
-                            &format!("Resolved path checked: '{}'", p.display()),
-                            r#"Verify the path with `list_dir` or `glob_search` first. Example: {"pattern": "TODO", "paths": ["."]}"#,
-                        ),
-                        is_error: true,
-                    };
-                }
-                resolved_roots.push(p);
-            }
-            Err(err) => {
+    let raw = args.path.as_str();
+    let resolved = match resolve_fs_target_path(paths, workspace_dir, raw) {
+        Ok(p) => {
+            if !p.exists() {
                 return GrepSearchExecution {
                     content: format_grep_error(
-                        "Invalid Path",
+                        "Not Found",
                         "grep_search",
-                        &err.to_string(),
-                        &format!("Target path: '{raw}'"),
-                        r#"Pass an absolute path or configure workspace_dir. Example: {"pattern": "fn main"}"#,
+                        &format!("Search target '{raw}' does not exist."),
+                        &format!("Resolved path checked: '{}'", p.display()),
+                        r#"Verify the path with `list_dir` or `glob_search` first. Example: {"pattern": "TODO", "path": "."}"#,
                     ),
                     is_error: true,
                 };
             }
+            p
         }
-    }
+        Err(err) => {
+            return GrepSearchExecution {
+                content: format_grep_error(
+                    "Invalid Path",
+                    "grep_search",
+                    &err.to_string(),
+                    &format!("Target path: '{raw}'"),
+                    r#"Pass an absolute path or configure workspace_dir. Example: {"pattern": "fn main"}"#,
+                ),
+                is_error: true,
+            };
+        }
+    };
+
+    let display_base = workspace_dir
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|ws| resolve_fs_target_path(paths, None, ws).ok());
 
     execute_grep_in_roots(&GrepQuery {
         tool_name: "grep_search",
-        roots: resolved_roots,
-        display_base: None,
+        roots: vec![resolved],
+        display_base,
         pattern: args.pattern.clone(),
         include: args.include.clone(),
         case_sensitive: args.case_sensitive,
@@ -148,14 +151,7 @@ pub fn execute_grep_in_roots(query: &GrepQuery) -> GrepSearchExecution {
             }
             continue;
         }
-        let mut builder = WalkBuilder::new(root);
-        builder
-            .hidden(false)
-            .git_ignore(true)
-            .filter_entry(|entry| {
-                let name = entry.file_name().to_string_lossy();
-                name != ".git" && name != "target" && name != "node_modules"
-            });
+        let builder = build_repo_walker(root);
         for entry_res in builder.build() {
             let Ok(entry) = entry_res else {
                 continue;

@@ -317,7 +317,7 @@ Memory lives inside `~/.operon/memory/` and is accessed exclusively through dedi
 
 * **Root Resolution:** All `memory_*` tools resolve relative paths strictly against `~/.operon/memory/`.
 * **Path Traversal Prevention:** `operon-rs` canonicalizes every `memory_*` target path and verifies `canonical_target.starts_with(memory_root)`. Any `..` escape attempt is rejected immediately.
-* **Filesystem Tool Isolation:** Standard `fs_tools` (`read_files`, `write_file`, `edit_file`, `grep_search`, `view_media`, etc.) are **blocked from accessing `~/.operon/memory/`** unless explicitly added to `allowed_directories`. This prevents prompt-injected workspace files from reading or tampering with `SOUL.md` or `MEMORY.md` via filesystem tools.
+* **Filesystem Tool Isolation:** Standard `fs_tools` (`read_file`, `write_file`, `edit_file`, `grep_search`, `view_media`, etc.) are **blocked from accessing `~/.operon/memory/`** unless explicitly added to `allowed_directories`. This prevents prompt-injected workspace files from reading or tampering with `SOUL.md` or `MEMORY.md` via filesystem tools.
 
 ### Shared Grep Engine for `memory_search`
 

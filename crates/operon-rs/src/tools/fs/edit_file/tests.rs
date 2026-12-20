@@ -31,20 +31,20 @@ impl Drop for TempWs {
 }
 
 #[tokio::test]
-async fn enforces_read_ledger_and_commits_partial_hunks_atomically() {
+async fn enforces_read_ledger_and_applies_multi_hunk_edits_atomically() {
     let env = TempWs::new("edit");
     let target = env.2.join("src/lib.rs");
     fs::create_dir_all(target.parent().unwrap()).unwrap();
     fs::write(&target, "fn alpha() {}\nfn beta() {}\n").unwrap();
 
-    let args = parse_args(&json!({
-        "operations": [{
-            "path": "src/lib.rs",
-            "edits": [
-                { "old_string": "fn alpha() {}", "new_string": "fn alpha() -> i32 { 1 }" },
-                { "old_string": "fn missing() {}", "new_string": "fn nope() {}" }
-            ]
-        }]
+    assert!(parse_args(&json!({ "operations": [] })).is_err());
+
+    let mixed_args = parse_args(&json!({
+        "path": "src/lib.rs",
+        "edits": [
+            { "old_string": "fn alpha() {}", "new_string": "fn alpha() -> i32 { 1 }" },
+            { "old_string": "fn missing() {}", "new_string": "fn nope() {}" }
+        ]
     }))
     .unwrap();
 
@@ -55,7 +55,7 @@ async fn enforces_read_ledger_and_commits_partial_hunks_atomically() {
         &env.3,
         &env.0,
         Some(&env.2.to_string_lossy()),
-        &args,
+        &mixed_args,
         &ledger,
     )
     .await;
@@ -65,31 +65,78 @@ async fn enforces_read_ledger_and_commits_partial_hunks_atomically() {
             .content
             .contains("has not been read in the active context window")
     );
+    assert!(blocked.content.contains("read_file"));
     assert_eq!(
         fs::read_to_string(&target).unwrap(),
         "fn alpha() {}\nfn beta() {}\n"
     );
 
-    // After reading, hunk 1 commits atomically while hunk 2 reports structured failure.
+    // After reading, if ANY hunk fails, disk MUST remain unmodified (true atomicity).
     ledger.record_read(fs::canonicalize(&target).unwrap(), None);
-    let partial = execute(
+    let atomic_fail = execute(
         &env.1,
         &env.3,
         &env.0,
         Some(&env.2.to_string_lossy()),
-        &args,
+        &mixed_args,
         &ledger,
     )
     .await;
-    assert!(partial.is_error);
-    // A failed hunk must not erase the change that reached disk.
-    assert_eq!(partial.file_outcomes[0].status, "partial");
-    assert!(partial.file_outcomes[0].before.is_some());
-    assert!(partial.file_outcomes[0].after.is_some());
-    assert!(partial.content.contains("Hunk 1"));
-    assert!(partial.content.contains("[FAILED] Hunk 2"));
+    assert!(atomic_fail.is_error);
+    assert_eq!(atomic_fail.file_outcomes[0].status, "failed");
+    assert!(atomic_fail.file_outcomes[0].after.is_none());
+    assert!(atomic_fail.content.contains("disk unmodified"));
+    assert!(atomic_fail.content.contains("[FAILED] Hunk 2"));
     assert_eq!(
         fs::read_to_string(&target).unwrap(),
-        "fn alpha() -> i32 { 1 }\nfn beta() {}\n"
+        "fn alpha() {}\nfn beta() {}\n"
+    );
+
+    // When all hunks match (and exact case matches), all apply cleanly.
+    let ok_args = parse_args(&json!({
+        "path": "src/lib.rs",
+        "edits": [
+            { "old_string": "fn alpha() {}", "new_string": "fn alpha() -> i32 { 1 }" },
+            { "old_string": "fn beta() {}", "new_string": "fn beta() -> i32 { 2 }" }
+        ]
+    }))
+    .unwrap();
+    let ok = execute(
+        &env.1,
+        &env.3,
+        &env.0,
+        Some(&env.2.to_string_lossy()),
+        &ok_args,
+        &ledger,
+    )
+    .await;
+    assert!(!ok.is_error);
+    assert_eq!(ok.file_outcomes[0].status, "ok");
+    assert_eq!(
+        fs::read_to_string(&target).unwrap(),
+        "fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\n"
+    );
+
+    // Casing mismatch must NOT silently match in code edits.
+    let case_args = parse_args(&json!({
+        "path": "src/lib.rs",
+        "edits": [
+            { "old_string": "fn ALPHA() -> i32 { 1 }", "new_string": "fn wrong() {}" }
+        ]
+    }))
+    .unwrap();
+    let case_fail = execute(
+        &env.1,
+        &env.3,
+        &env.0,
+        Some(&env.2.to_string_lossy()),
+        &case_args,
+        &ledger,
+    )
+    .await;
+    assert!(case_fail.is_error);
+    assert_eq!(
+        fs::read_to_string(&target).unwrap(),
+        "fn alpha() -> i32 { 1 }\nfn beta() -> i32 { 2 }\n"
     );
 }

@@ -1318,7 +1318,7 @@ mod tests {
                     let idx = seq.fetch_add(1, Ordering::SeqCst);
                     let body = if idx == 0 {
                         concat!(
-                            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_rf_bridge\",\"type\":\"function\",\"function\":{\"name\":\"read_files\",\"arguments\":\"{\\\"paths\\\":[\\\"hello.txt\\\"]}\"}}]}}]}\n\n",
+                            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_rf_bridge\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"hello.txt\\\"}\"}}]}}]}\n\n",
                             "data: [DONE]\n\n"
                         )
                     } else {

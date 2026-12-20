@@ -28,19 +28,23 @@ impl Drop for TempWs {
 }
 
 #[test]
-fn finds_sorted_matches_skips_build_artifacts_and_handles_zero_matches() {
+fn finds_sorted_matches_respects_gitignore_only_and_handles_zero_matches() {
     let env = TempWs::new("glob");
     fs::create_dir_all(env.2.join("src")).unwrap();
     fs::create_dir_all(env.2.join("target/debug")).unwrap();
+    fs::create_dir_all(env.2.join("ignored_dir")).unwrap();
+    fs::write(env.2.join(".gitignore"), "ignored_dir/\n").unwrap();
     fs::write(env.2.join("src/lib.rs"), "").unwrap();
     fs::write(env.2.join("src/main.rs"), "").unwrap();
-    fs::write(env.2.join("target/debug/ignored.rs"), "").unwrap();
+    fs::write(env.2.join("target/debug/kept.rs"), "").unwrap();
+    fs::write(env.2.join("ignored_dir/ignored.rs"), "").unwrap();
 
     let args = parse_args(&json!({ "pattern": "**/*.rs" })).unwrap();
     let res = execute(&env.1, Some(&env.2.to_string_lossy()), &args);
     assert!(!res.is_error);
     assert!(res.content.contains("src/lib.rs"));
     assert!(res.content.contains("src/main.rs"));
+    assert!(res.content.contains("target/debug/kept.rs"));
     assert!(!res.content.contains("ignored.rs"));
 
     let zero_args = parse_args(&json!({ "pattern": "**/*.zig" })).unwrap();

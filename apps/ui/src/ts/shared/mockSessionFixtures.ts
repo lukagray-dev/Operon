@@ -322,9 +322,13 @@ export function seedInitialSessions(
               name: "edit_file",
               input: {
                 path: "crates/operon-rs/src/config/atomic.rs",
-                old_string: "pub fn write_atomic() {}",
-                new_string:
-                  "pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {\n    Ok(())\n}",
+                edits: [
+                  {
+                    old_string: "pub fn write_atomic() {}",
+                    new_string:
+                      "pub async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {\n    Ok(())\n}",
+                  },
+                ],
               },
             },
             {
@@ -340,7 +344,6 @@ export function seedInitialSessions(
               id: "call_mock_summary_1",
               name: "write_file",
               input: {
-                mode: "create",
                 path: ".operon/SUMMARY.md",
                 content: "# Walkthrough\n\nImplemented atomic writes and verified unit tests.",
               },

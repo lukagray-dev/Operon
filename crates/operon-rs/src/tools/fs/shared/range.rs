@@ -7,7 +7,7 @@
 //!   when no explicit range is requested.
 //!
 //! How it connects:
-//! - Reused by `tools::fs::read_files` and `tools::memory::memory_read`.
+//! - Reused by `tools::fs::read_file` and `tools::memory::memory_read`.
 
 use crate::tools::dispatcher::ReadRange;
 
@@ -245,12 +245,27 @@ pub fn slice_text_by_range(
 /// Formats a [`SlicedFileText`] banner matching `docs/TOOLS-AND-RESEARCH.md` §2.1.
 #[must_use]
 pub fn format_sliced_file_block(display_path: &str, sliced: &SlicedFileText) -> String {
+    format_sliced_file_block_impl(display_path, sliced, false)
+}
+
+/// Formats a [`SlicedFileText`] banner with `L<n>: ` line prefixes so callers can
+/// reference exact line numbers without manually counting lines.
+#[must_use]
+pub fn format_sliced_file_block_numbered(display_path: &str, sliced: &SlicedFileText) -> String {
+    format_sliced_file_block_impl(display_path, sliced, true)
+}
+
+fn format_sliced_file_block_impl(
+    display_path: &str,
+    sliced: &SlicedFileText,
+    numbered: bool,
+) -> String {
     if sliced.total_lines == 0 {
         return format!("=== {display_path} | Empty file (0 lines) ===");
     }
     let header = if sliced.capped_at_limit {
         format!(
-            "=== {display_path} | Line 1 to {FULL_READ_LINE_CAP}: File is too big ({} lines total). Complete file reading may bloat your context window. Use targeted reading with `#` limits ===",
+            "=== {display_path} | Line 1 to {FULL_READ_LINE_CAP}: File is too big ({} lines total). Complete file reading may bloat your context window. Use `start_line` and `end_line` to read targeted ranges ===",
             sliced.total_lines
         )
     } else if sliced.is_eof {
@@ -264,7 +279,17 @@ pub fn format_sliced_file_block(display_path: &str, sliced: &SlicedFileText) -> 
             sliced.actual_start, sliced.actual_end
         )
     };
-    format!("{header}\n{}", sliced.text)
+    if !numbered {
+        return format!("{header}\n{}", sliced.text);
+    }
+    let numbered_lines = sliced
+        .text
+        .split('\n')
+        .enumerate()
+        .map(|(idx, line)| format!("L{}: {line}", sliced.actual_start + idx))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("{header}\n{numbered_lines}")
 }
 
 #[cfg(test)]
@@ -314,6 +339,22 @@ mod tests {
 
         let out = format_sliced_file_block("big.txt", &sliced);
         assert!(out.contains("File is too big (1205 lines total)"));
+
+        let numbered = format_sliced_file_block_numbered(
+            "slice.rs",
+            &SlicedFileText {
+                actual_start: 10,
+                actual_end: 12,
+                total_lines: 20,
+                is_eof: false,
+                capped_at_limit: false,
+                text: "a\nb\nc".to_string(),
+            },
+        );
+        assert_eq!(
+            numbered,
+            "=== slice.rs | Line 10 to 12 ===\nL10: a\nL11: b\nL12: c"
+        );
 
         let err = slice_text_by_range(
             "big.txt",

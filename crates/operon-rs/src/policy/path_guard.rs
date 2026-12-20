@@ -292,12 +292,20 @@ fn is_valid_range_spec(spec: &str) -> bool {
 
 /// Extracts all raw target paths and whether the tool targets directories from `tool_name` + `input`.
 ///
-/// Returning `(".")` for omitted optional `path` / `paths` (`list_dir`, `glob_search`, `grep_search`)
+/// Supports both current flat single-file `path` arguments and legacy `paths` / `operations`
+/// shapes so policy checks stay accurate across historical tool payloads.
+/// Returning `(".")` for omitted optional `path` (`list_dir`, `glob_search`, `grep_search`)
 /// ensures Step 2 still verifies `workspace_dir` is inside `allowed_directories`.
 #[must_use]
 pub fn extract_fs_tool_targets(tool_name: &str, input: &Value) -> (Vec<String>, bool) {
     match tool_name {
-        "read_files" => {
+        "read_file" | "read_files" => {
+            if let Some(single) = input.get("path").and_then(Value::as_str) {
+                let cleaned = strip_read_range_suffix(single);
+                if !cleaned.is_empty() {
+                    return (vec![cleaned.to_string()], false);
+                }
+            }
             let paths = input
                 .get("paths")
                 .and_then(coerce_json_array_lenient)
@@ -312,6 +320,14 @@ pub fn extract_fs_tool_targets(tool_name: &str, input: &Value) -> (Vec<String>, 
             (paths, false)
         }
         "view_media" => {
+            if let Some(single) = input
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return (vec![single.to_string()], false);
+            }
             let paths = input
                 .get("paths")
                 .and_then(coerce_json_array_lenient)
@@ -335,6 +351,14 @@ pub fn extract_fs_tool_targets(tool_name: &str, input: &Value) -> (Vec<String>, 
             (vec![single.to_string()], true)
         }
         "grep_search" => {
+            if let Some(single) = input
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return (vec![single.to_string()], true);
+            }
             let paths = input
                 .get("paths")
                 .and_then(coerce_json_array_lenient)
@@ -350,6 +374,14 @@ pub fn extract_fs_tool_targets(tool_name: &str, input: &Value) -> (Vec<String>, 
             (paths, true)
         }
         "write_file" | "edit_file" => {
+            if let Some(single) = input
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return (vec![single.to_string()], false);
+            }
             let paths = input
                 .get("operations")
                 .and_then(coerce_json_array_lenient)
@@ -449,6 +481,13 @@ mod tests {
             r"C:\Operon\a.txt"
         );
 
+        let (single_read, sr_dir) = extract_fs_tool_targets(
+            "read_file",
+            &json!({ "path": "src/main.rs", "start_line": 1, "end_line": 50 }),
+        );
+        assert!(!sr_dir);
+        assert_eq!(single_read, vec!["src/main.rs"]);
+
         let (targets, is_dir) = extract_fs_tool_targets(
             "read_files",
             &json!({ "paths": ["src/main.rs#1-50", "Cargo.toml"] }),
@@ -459,6 +498,11 @@ mod tests {
         let (ls_targets, ls_dir) = extract_fs_tool_targets("list_dir", &json!({}));
         assert!(ls_dir);
         assert_eq!(ls_targets, vec!["."]);
+
+        let (edit_single, es_dir) =
+            extract_fs_tool_targets("edit_file", &json!({ "path": "../secret.txt", "edits": [] }));
+        assert!(!es_dir);
+        assert_eq!(edit_single, vec!["../secret.txt"]);
 
         let (oob_targets, is_write_dir) = extract_fs_tool_targets(
             "edit_file",

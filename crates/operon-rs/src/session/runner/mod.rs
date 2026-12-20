@@ -729,8 +729,8 @@ mod tests {
         let url = spawn_mock_sse_server(vec![
                 concat!(
                     r#"data: {"choices":[{"delta":{"tool_calls":["#,
-                    r#"{"index":0,"id":"save","type":"function","function":{"name":"write_file","arguments":"{\"operations\":[{\"path\":\"a.txt\",\"mode\":\"create\",\"content\":\"saved\"}]}"}},"#,
-                    r#"{"index":1,"id":"read","type":"function","function":{"name":"read_files","arguments":"{\"paths\":[\"a.txt\"]}"}}]}}]}"#,
+                    r#"{"index":0,"id":"save","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"a.txt\",\"content\":\"saved\"}"}},"#,
+                    r#"{"index":1,"id":"read","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]}}]}"#,
                     "\n\ndata: [DONE]\n\n"
                 )
             ]).await;
@@ -749,7 +749,7 @@ mod tests {
         perms
             .fs_tools
             .tools
-            .insert("read_files".into(), PermissionPolicyDecision::Ask);
+            .insert("read_file".into(), PermissionPolicyDecision::Ask);
         env.store.config().save_permissions(perms).await.unwrap();
         let session = env
             .store
@@ -798,7 +798,7 @@ mod tests {
                     );
                 }
                 SessionEvent::ApprovalRequired { tool, .. } => {
-                    assert_eq!(tool, "read_files");
+                    assert_eq!(tool, "read_file");
                     commands.send(SessionCommand::Cancel).await.unwrap();
                 }
                 SessionEvent::OutOfBoundsDirPrompt { request_id, .. } => {
@@ -828,19 +828,19 @@ mod tests {
         fs::write(ext_ws.join("app.rs"), "fn port() -> u16 { 3000 }\n").unwrap();
 
         // Sequence of mock SSE responses:
-        // 1) Parent: read_files on external file (triggers OutOfBoundsDirPrompt + ApprovalRequired)
+        // 1) Parent: read_file on external file (triggers OutOfBoundsDirPrompt + ApprovalRequired)
         // 2) Parent: edit_file + create_plan + todo_create
         // 3) Parent: subagent call
         // 4) Subagent child: todo_list -> 5) Subagent child final reply
         // 6) Parent final reply
         let base_url = spawn_sequential_mock_sse_server(vec![
             concat!(
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_read\",\"type\":\"function\",\"function\":{\"name\":\"read_files\",\"arguments\":\"{\\\"paths\\\":[\\\"app.rs\\\"]}\"}}]}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_read\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"app.rs\\\"}\"}}]}}]}\n\n",
                 "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":200,\"completion_tokens\":20}}\n\n",
                 "data: [DONE]\n\n"
             ),
             concat!(
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_edit\",\"type\":\"function\",\"function\":{\"name\":\"edit_file\",\"arguments\":\"{\\\"operations\\\":[{\\\"path\\\":\\\"app.rs\\\",\\\"edits\\\":[{\\\"old_string\\\":\\\"fn port() -> u16 { 3000 }\\\",\\\"new_string\\\":\\\"fn port() -> u16 { 8080 }\\\"}]}]}\"}},{\"index\":1,\"id\":\"call_plan\",\"type\":\"function\",\"function\":{\"name\":\"create_plan\",\"arguments\":\"{\\\"title\\\":\\\"Port Update\\\",\\\"content\\\":\\\"# Plan\\\\n- Update port to 8080\\\"}\"}},{\"index\":2,\"id\":\"call_todo\",\"type\":\"function\",\"function\":{\"name\":\"todo_create\",\"arguments\":\"{\\\"items\\\":[\\\"Change port to 8080\\\"]}\"}}]}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_edit\",\"type\":\"function\",\"function\":{\"name\":\"edit_file\",\"arguments\":\"{\\\"path\\\":\\\"app.rs\\\",\\\"edits\\\":[{\\\"old_string\\\":\\\"fn port() -> u16 { 3000 }\\\",\\\"new_string\\\":\\\"fn port() -> u16 { 8080 }\\\"}]}\"}},{\"index\":1,\"id\":\"call_plan\",\"type\":\"function\",\"function\":{\"name\":\"create_plan\",\"arguments\":\"{\\\"title\\\":\\\"Port Update\\\",\\\"content\\\":\\\"# Plan\\\\n- Update port to 8080\\\"}\"}},{\"index\":2,\"id\":\"call_todo\",\"type\":\"function\",\"function\":{\"name\":\"todo_create\",\"arguments\":\"{\\\"items\\\":[\\\"Change port to 8080\\\"]}\"}}]}}]}\n\n",
                 "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":350,\"completion_tokens\":30}}\n\n",
                 "data: [DONE]\n\n"
             ),
@@ -877,11 +877,11 @@ mod tests {
         env.store.config().save_profile(profile).await.unwrap();
 
         // Set fs_tools = allow_all after allowlisting so second step doesn't need extra prompts,
-        // while keeping read_files as ask initially via default ask_all on first OOB check.
+        // while keeping read_file as ask initially via default ask_all on first OOB check.
         let mut perms = env.store.config().load_permissions().await.unwrap();
         perms.fs_tools.mode = crate::config::schema::PermissionGroupMode::Custom;
         perms.fs_tools.tools.insert(
-            "read_files".into(),
+            "read_file".into(),
             crate::config::schema::PermissionPolicyDecision::Ask,
         );
         perms.fs_tools.tools.insert(
@@ -940,7 +940,7 @@ mod tests {
                 SessionEvent::ApprovalRequired {
                     request_id, tool, ..
                 } => {
-                    assert_eq!(tool, "read_files");
+                    assert_eq!(tool, "read_file");
                     saw_ask_approval = true;
                     cmd_tx
                         .send(SessionCommand::Approve {

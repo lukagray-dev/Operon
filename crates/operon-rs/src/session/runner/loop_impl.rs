@@ -365,6 +365,9 @@ async fn execute_turn_inner(
             effective_plan_mode,
             browser_host_available,
         );
+        if !model_cfg.supports_vision && !model_cfg.supports_video {
+            turn_tools.retain(|tool| tool.name != "view_media");
+        }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if bundle.mode == SessionMode::Work {
             turn_tools.extend(mcp.definitions(&perms));

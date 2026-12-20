@@ -8,7 +8,7 @@ pub mod edit_file;
 pub mod glob_search;
 pub mod grep_search;
 pub mod list_dir;
-pub mod read_files;
+pub mod read_file;
 pub mod shared;
 pub mod view_media;
 pub mod write_file;

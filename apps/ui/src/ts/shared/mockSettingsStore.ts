@@ -366,7 +366,7 @@ function createInitialPermissionsConfig(): PermissionsConfig {
     allowed_directories: ["~/.operon/workspace", "D:\\Operon"],
     fs_tools: {
       mode: "custom",
-      read_files: "allow",
+      read_file: "allow",
       write_file: "allow",
       edit_file: "ask",
       grep_search: "allow",

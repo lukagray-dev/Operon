@@ -412,7 +412,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     if (lower.includes("oob") || lower.includes("approve") || lower.includes("permission")) {
       const isOob = lower.includes("oob") || lower.includes("out-of-bounds");
       const reqId = `perm_${seq++}`;
-      const tool = isOob ? "read_files" : "run_command";
+      const tool = isOob ? "read_file" : "run_command";
       const path = isOob ? "C:\\ExternalProject\\config.json" : "D:\\Operon";
       pendingApprovals.set(reqId, { sessionId, tool, callId, model: selectedModel, path });
       turnState.timers.push(
@@ -429,7 +429,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
                   tool,
                   path,
                   reason: "Path is outside allowed_directories",
-                  args_json: JSON.stringify({ paths: [path] }),
+                  args_json: JSON.stringify({ path }),
                 }
               : {
                   type: "ApprovalRequired",
@@ -446,11 +446,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
     }
 
     // Standard streamed turn simulation (`WorkSpanTick` -> `ToolCall*` -> `TextDelta` -> `Done`).
-    const toolName = summary.mode === "research" ? "web_search" : "read_files";
+    const toolName = summary.mode === "research" ? "web_search" : "read_file";
     const toolInput: Record<string, unknown> =
       summary.mode === "research"
         ? { query: text || "Operon", max_results: 3 }
-        : { paths: ["apps/ui/src/ts/app.ts"] };
+        : { path: "apps/ui/src/ts/app.ts" };
     const toolArgsJson = JSON.stringify(toolInput);
     const toolResult =
       summary.mode === "research"

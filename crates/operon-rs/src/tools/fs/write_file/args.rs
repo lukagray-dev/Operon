@@ -3,47 +3,40 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::tools::shared::parse_required_json_array;
-
-/// Supported per-operation write mode (`create`, `overwrite`, `append`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// Effective write mode resolved from `overwrite` / `append` flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteFileMode {
-    /// Create a brand-new file; fail if it already exists.
+    /// Create a brand-new file; fail if it already exists (default when both flags are false).
     Create,
-    /// Create or completely replace an existing file.
+    /// Create or completely replace an existing file (`overwrite: true`).
     Overwrite,
-    /// Append `content` to the end of an existing file (or create if missing).
+    /// Append `content` to the end of an existing file, or create if missing (`append: true`).
     Append,
-}
-
-/// Single full-file write operation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WriteFileOperation {
-    /// Relative or absolute target path.
-    pub path: String,
-    /// Write mode.
-    pub mode: WriteFileMode,
-    /// Full UTF-8 text to write or append.
-    pub content: String,
 }
 
 /// Validated arguments for `write_file`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteFileArgs {
-    /// Non-empty batch of write operations.
-    pub operations: Vec<WriteFileOperation>,
+    /// Relative or absolute target path.
+    pub path: String,
+    /// Full UTF-8 text to write or append.
+    pub content: String,
+    /// Resolved write mode.
+    pub mode: WriteFileMode,
 }
 
 #[derive(Debug, Deserialize)]
 struct RawWriteFileArgs {
-    operations: Option<Value>,
+    path: Option<Value>,
+    content: Option<Value>,
+    overwrite: Option<Value>,
+    append: Option<Value>,
 }
 
 /// LLM-facing tool description (`docs/TOOLS-AND-RESEARCH.md` §2.5).
 #[must_use]
 pub fn tool_description() -> &'static str {
-    "Create new files, overwrite existing files, or append text to files atomically in a single call. Each entry in `operations` requires `path`, `mode`, and `content`:\n* `\"create\"`: Create a brand-new file (auto-creating missing parent directories); fails safely if the file already exists.\n* `\"overwrite\"`: Create a new file or completely replace an existing file's contents (auto-creating missing parent directories).\n* `\"append\"`: Append `content` to the end of an existing file (or create it if missing).\nExample: `{\"operations\": [{\"path\": \"src/user.rs\", \"mode\": \"create\", \"content\": \"pub struct User;\\n\"}]}`.\nAlways batch multiple file writes into one `write_file` call instead of calling `write_file` repeatedly. Use `edit_file` instead when patching specific lines inside an existing file."
+    "Create a new file, overwrite an existing file, or append text to a file atomically (auto-creating missing parent directories). Fails safely if the file already exists unless `overwrite: true` or `append: true` is set. To write multiple files, issue multiple `write_file` tool calls in parallel in the same turn. Use `edit_file` instead when patching specific lines inside an existing file."
 }
 
 /// Cross-provider JSON Schema for `write_file` (zero `oneOf` or `default`).
@@ -52,42 +45,34 @@ pub fn tool_input_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "operations": {
-                "type": "array",
-                "minItems": 1,
-                "description": "One or more full-file write operations to execute in a single call.",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Relative or absolute target file path."
-                        },
-                        "mode": {
-                            "type": "string",
-                            "enum": ["create", "overwrite", "append"],
-                            "description": "'create' writes a new file (errors if it exists); 'overwrite' creates or replaces the full file; 'append' appends content to the end of the file."
-                        },
-                        "content": {
-                            "type": "string",
-                            "description": "Full text content to write or append."
-                        }
-                    },
-                    "required": ["path", "mode", "content"]
-                }
+            "path": {
+                "type": "string",
+                "description": "Relative or absolute target file path."
+            },
+            "content": {
+                "type": "string",
+                "description": "Full text content to write or append."
+            },
+            "overwrite": {
+                "type": "boolean",
+                "description": "Set true to replace an existing file (defaults to false: fails safely if the file already exists)."
+            },
+            "append": {
+                "type": "boolean",
+                "description": "Set true to append content to the end of the file, creating it if missing (defaults to false; cannot be combined with overwrite=true)."
             }
         },
-        "required": ["operations"]
+        "required": ["path", "content"]
     })
 }
 
 /// Validates raw JSON arguments into [`WriteFileArgs`].
 pub fn parse_args(input: &Value) -> std::result::Result<WriteFileArgs, (String, String)> {
-    const EXAMPLE: &str = r#"Example: {"operations": [{"path": "src/user.rs", "mode": "create", "content": "pub struct User;\n"}]}"#;
+    const EXAMPLE: &str = r#"Example: {"path": "src/user.rs", "content": "pub struct User;\n"}"#;
 
     if !input.is_object() {
         return Err((
-            "Tool input must be a JSON object with an 'operations' array.".to_string(),
+            "Tool input must be a JSON object with 'path' and 'content'.".to_string(),
             EXAMPLE.to_string(),
         ));
     }
@@ -99,69 +84,85 @@ pub fn parse_args(input: &Value) -> std::result::Result<WriteFileArgs, (String, 
         )
     })?;
 
-    let arr = parse_required_json_array(
-        raw.operations.as_ref(),
-        "operations",
-        "Field 'operations' must contain at least 1 write operation.",
-        "Field 'operations' must be an array.",
-    )
-    .map_err(|msg| (msg, EXAMPLE.to_string()))?;
-
-    let mut operations = Vec::with_capacity(arr.len());
-    for (idx, item) in arr.into_iter().enumerate() {
-        let Some(obj) = item.as_object() else {
+    let path = match raw.path {
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Err((
+                    "Field 'path' must not be empty.".to_string(),
+                    EXAMPLE.to_string(),
+                ));
+            }
+            trimmed.to_string()
+        }
+        Some(_) => {
             return Err((
-                format!("operations[{idx}] must be an object with 'path', 'mode', and 'content'."),
+                "Field 'path' must be a string.".to_string(),
                 EXAMPLE.to_string(),
             ));
-        };
+        }
+        None => {
+            return Err((
+                "Missing required field 'path'. Pass a single file path string (call `write_file` in parallel for multiple files).".to_string(),
+                EXAMPLE.to_string(),
+            ));
+        }
+    };
 
-        let path = match obj.get("path").and_then(Value::as_str).map(str::trim) {
-            Some(s) if !s.is_empty() => s.to_string(),
-            _ => {
-                return Err((
-                    format!("operations[{idx}].path must be a non-empty string."),
-                    EXAMPLE.to_string(),
-                ));
-            }
-        };
+    let content = match raw.content {
+        Some(Value::String(s)) => s,
+        Some(_) => {
+            return Err((
+                "Field 'content' must be a string.".to_string(),
+                EXAMPLE.to_string(),
+            ));
+        }
+        None => {
+            return Err((
+                "Missing required field 'content'.".to_string(),
+                EXAMPLE.to_string(),
+            ));
+        }
+    };
 
-        let mode = match obj.get("mode").and_then(Value::as_str).map(str::trim) {
-            Some("create") => WriteFileMode::Create,
-            Some("overwrite") => WriteFileMode::Overwrite,
-            Some("append") => WriteFileMode::Append,
-            Some(other) => {
-                return Err((
-                    format!(
-                        "Invalid operations[{idx}].mode '{other}': expected 'create', 'overwrite', or 'append'."
-                    ),
-                    EXAMPLE.to_string(),
-                ));
-            }
-            None => {
-                return Err((
-                    format!("Missing operations[{idx}].mode ('create', 'overwrite', or 'append')."),
-                    EXAMPLE.to_string(),
-                ));
-            }
-        };
+    let overwrite = parse_optional_bool(raw.overwrite, "overwrite", EXAMPLE)?;
+    let append = parse_optional_bool(raw.append, "append", EXAMPLE)?;
 
-        let content = match obj.get("content").and_then(Value::as_str) {
-            Some(s) => s.to_string(),
-            None => {
-                return Err((
-                    format!("Missing or non-string operations[{idx}].content."),
-                    EXAMPLE.to_string(),
-                ));
-            }
-        };
-
-        operations.push(WriteFileOperation {
-            path,
-            mode,
-            content,
-        });
+    if overwrite && append {
+        return Err((
+            "Fields 'overwrite' and 'append' cannot both be true.".to_string(),
+            format!(
+                r#"Use either {{"path": "{path}", "content": "...", "overwrite": true}} or {{"path": "{path}", "content": "...", "append": true}}."#
+            ),
+        ));
     }
 
-    Ok(WriteFileArgs { operations })
+    let mode = if overwrite {
+        WriteFileMode::Overwrite
+    } else if append {
+        WriteFileMode::Append
+    } else {
+        WriteFileMode::Create
+    };
+
+    Ok(WriteFileArgs {
+        path,
+        content,
+        mode,
+    })
+}
+
+fn parse_optional_bool(
+    val: Option<Value>,
+    field: &str,
+    example: &str,
+) -> std::result::Result<bool, (String, String)> {
+    match val {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(b),
+        Some(_) => Err((
+            format!("Field '{field}' must be a boolean."),
+            example.to_string(),
+        )),
+    }
 }

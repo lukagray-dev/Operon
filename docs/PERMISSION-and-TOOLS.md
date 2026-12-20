@@ -8,7 +8,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
 
 1. **Single-Owner Allowlist Trust Model (Zero Untrusted Guests):** Operon runs exclusively for the device **Owner**. Any inbound MCP connector configured with `inbound.enabled: true` checks incoming sender identifiers against `inbound.allowlist` in `config/mcp.json` **before** creating or resuming a session—messages from unlisted senders are silently dropped so untrusted external users never trigger LLM turns or tools.
 2. **Master Kill Switch (`tools_enabled`):** A top-level `tools_enabled` boolean controls all agentic tool execution. When `false`, all tools are disabled and the agent operates strictly in text-only conversation mode (except the built-in `ask_question` clarification prompt).
-3. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_files`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`) is strictly confined to paths listed in `allowed_directories` (which includes `~/.operon/workspace` and any allowlisted project `workspace_dir`, where workspace-local `.operon/` plan/summary artifacts also live). Any out-of-bounds target triggers an interactive out-of-bounds directory approval prompt.
+3. **Directory-Scoped Filesystem Access:** Every filesystem tool (`read_file`, `list_dir`, `glob_search`, `grep_search`, `write_file`, `edit_file`, `view_media`) is strictly confined to paths listed in `allowed_directories` (which includes `~/.operon/workspace` and any allowlisted project `workspace_dir`, where workspace-local `.operon/` plan/summary artifacts also live). Any out-of-bounds target triggers an interactive out-of-bounds directory approval prompt.
 4. **Three-State Decision Engine:** Every tool and MCP server resolves to one of three deterministic states:
    * `"allow"` — Executes immediately without user interruption.
    * `"ask"` — Pauses execution and dispatches a human-in-the-loop approval prompt to the user.
@@ -36,7 +36,7 @@ This document defines the canonical security, directory sandboxing, and tool exe
   # Tools that depend on a directory path (defaults to `ask_all`)
   "fs_tools": {
     "mode": "custom",
-    "read_files": "allow",
+    "read_file": "allow",
     "write_file": "allow",
     "edit_file": "ask",
     "grep_search": "allow",
@@ -165,13 +165,13 @@ When a session invokes an `fs_tool` on a path outside `allowed_directories` (suc
 
 Controls local file and directory operations within `allowed_directories` (and blocks access to `~/.operon/memory/` unless explicitly allowlisted; see `docs/TOOLS-AND-RESEARCH.md` for full schemas):
 
-* `read_files` — Read UTF-8 file contents (with `#start-end` range support).
-* `write_file` — Atomically create, overwrite, or append full files.
-* `edit_file` — Atomically apply surgical `old_string` $\rightarrow$ `new_string` edits to existing files.
-* `grep_search` — Search file contents using Rust regex patterns.
-* `glob_search` — Find files matching filename glob patterns.
-* `list_dir` — List directory contents with type tags and sizes.
-* `view_media` — Load supported image or video files into multimodal visual context.
+* `read_file` — Read a single UTF-8 text file with numbered lines and optional `start_line` / `end_line` range. (Legacy `read_files` keys in `permissions.json` migrate automatically to `read_file`.)
+* `write_file` — Atomically create a single file (safe default), overwrite (`overwrite: true`), or append (`append: true`).
+* `edit_file` — Atomically apply surgical multi-hunk `old_string` $\rightarrow$ `new_string` edits to a single existing file (all-or-nothing per file).
+* `grep_search` — Search file contents in a directory or file using Rust regex patterns, respecting `.gitignore`.
+* `glob_search` — Find files matching filename glob patterns, respecting `.gitignore`.
+* `list_dir` — List directory contents with type tags and sizes, respecting `.gitignore`.
+* `view_media` — Load a single supported image or video file into multimodal visual context (omitted on non-vision models).
 
 ### Global Tools (`global_tools`)
 

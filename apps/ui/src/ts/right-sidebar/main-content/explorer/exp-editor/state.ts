@@ -80,6 +80,13 @@ export function extractFileContentFromSession(
         if (singlePath && normalizeCmp(singlePath) === target) {
           if (typeof args.content === "string") {
             latestContent = args.content;
+          } else if (Array.isArray(args.edits) && args.edits.length > 0) {
+            const snippets = (args.edits as Array<Record<string, unknown>>)
+              .map((h) => (typeof h?.new_string === "string" ? h.new_string : ""))
+              .filter(Boolean);
+            if (snippets.length > 0) {
+              latestContent = snippets.join("\n...\n");
+            }
           } else if (typeof args.new_string === "string") {
             latestContent = args.new_string;
           }
@@ -91,6 +98,13 @@ export function extractFileContentFromSession(
             if (opPath && normalizeCmp(opPath) === target) {
               if (typeof op.content === "string") {
                 latestContent = op.content;
+              } else if (Array.isArray(op.edits) && op.edits.length > 0) {
+                const snippets = (op.edits as Array<Record<string, unknown>>)
+                  .map((h) => (typeof h?.new_string === "string" ? h.new_string : ""))
+                  .filter(Boolean);
+                if (snippets.length > 0) {
+                  latestContent = snippets.join("\n...\n");
+                }
               } else if (typeof op.new_string === "string") {
                 latestContent = op.new_string;
               }

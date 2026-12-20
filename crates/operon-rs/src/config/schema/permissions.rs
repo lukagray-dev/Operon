@@ -47,7 +47,7 @@ pub enum PermissionGroupMode {
 
 /// Tool group map storing group `mode` alongside per-tool `allow` / `ask` / `deny` states.
 ///
-/// Serializes flat as `{"mode": "custom", "read_files": "allow", ...}` matching
+/// Serializes flat as `{"mode": "custom", "read_file": "allow", ...}` matching
 /// `ToolGroupPolicy` in `apps/ui/src/ts/shared/types.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ToolGroupPolicy {
@@ -121,7 +121,7 @@ pub struct PermissionsConfig {
 
 /// Canonical `fs_tools` keys matching `FS_TOOL_DESCRIPTORS` in UI Settings.
 pub const FS_TOOL_NAMES: &[&str] = &[
-    "read_files",
+    "read_file",
     "write_file",
     "edit_file",
     "grep_search",
@@ -192,6 +192,21 @@ impl Default for PermissionsConfig {
     }
 }
 
+impl PermissionsConfig {
+    /// Migrates legacy tool keys in-place (currently `"read_files"` -> `"read_file"`).
+    /// Returns `true` if any key was migrated.
+    pub fn migrate_legacy_tool_names(&mut self) -> bool {
+        if let Some(legacy_decision) = self.fs_tools.tools.remove("read_files") {
+            self.fs_tools
+                .tools
+                .entry("read_file".to_string())
+                .or_insert(legacy_decision);
+            return true;
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,7 +219,7 @@ mod tests {
         assert_eq!(perms.allowed_directories, vec!["~/.operon/workspace"]);
         assert_eq!(perms.fs_tools.mode, PermissionGroupMode::AskAll);
         assert_eq!(
-            perms.fs_tools.effective_decision("read_files"),
+            perms.fs_tools.effective_decision("read_file"),
             PermissionPolicyDecision::Ask
         );
         assert_eq!(
@@ -215,28 +230,42 @@ mod tests {
 
         let json = serde_json::to_value(&perms).expect("serialize permissions");
         assert_eq!(json["fs_tools"]["mode"], "ask_all");
-        assert_eq!(json["fs_tools"]["read_files"], "ask");
+        assert_eq!(json["fs_tools"]["read_file"], "ask");
 
         let back: PermissionsConfig = serde_json::from_value(json).expect("deserialize");
         assert_eq!(back, perms);
     }
 
     #[test]
-    fn custom_mode_fails_closed_for_unknown_tools() {
+    fn custom_mode_fails_closed_for_unknown_tools_and_migrates_legacy_read_files() {
         let mut group = ToolGroupPolicy {
             mode: PermissionGroupMode::Custom,
             ..Default::default()
         };
         group
             .tools
-            .insert("read_files".into(), PermissionPolicyDecision::Allow);
+            .insert("read_file".into(), PermissionPolicyDecision::Allow);
         assert_eq!(
-            group.effective_decision("read_files"),
+            group.effective_decision("read_file"),
             PermissionPolicyDecision::Allow
         );
         assert_eq!(
             group.effective_decision("unknown_tool"),
             PermissionPolicyDecision::Deny
+        );
+
+        let mut perms = PermissionsConfig::default();
+        perms.fs_tools.mode = PermissionGroupMode::Custom;
+        perms.fs_tools.tools.remove("read_file");
+        perms
+            .fs_tools
+            .tools
+            .insert("read_files".into(), PermissionPolicyDecision::Allow);
+        assert!(perms.migrate_legacy_tool_names());
+        assert!(!perms.fs_tools.tools.contains_key("read_files"));
+        assert_eq!(
+            perms.fs_tools.effective_decision("read_file"),
+            PermissionPolicyDecision::Allow
         );
     }
 }

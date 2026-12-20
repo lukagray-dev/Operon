@@ -1,7 +1,7 @@
 //! Executor for `glob_search` using `globset` + `ignore::WalkBuilder`.
 
 use globset::GlobBuilder;
-use ignore::WalkBuilder;
+use crate::tools::fs::shared::build_repo_walker;
 
 use crate::config::paths::OperonPaths;
 use crate::policy::path_guard::resolve_fs_target_path;
@@ -72,14 +72,7 @@ pub fn execute(
         }
     };
 
-    let mut builder = WalkBuilder::new(&base_dir);
-    builder
-        .hidden(false)
-        .git_ignore(true)
-        .filter_entry(|entry| {
-            let name = entry.file_name().to_string_lossy();
-            name != ".git" && name != "target" && name != "node_modules"
-        });
+    let builder = build_repo_walker(&base_dir);
 
     let mut matches = Vec::new();
     for entry_res in builder.build() {
