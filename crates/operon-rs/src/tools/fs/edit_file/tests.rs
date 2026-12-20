@@ -86,6 +86,7 @@ async fn enforces_read_ledger_and_applies_multi_hunk_edits_atomically() {
     assert_eq!(atomic_fail.file_outcomes[0].status, "failed");
     assert!(atomic_fail.file_outcomes[0].after.is_none());
     assert!(atomic_fail.content.contains("disk unmodified"));
+    assert!(atomic_fail.content.contains("[ROLLED BACK] Hunk 1"));
     assert!(atomic_fail.content.contains("[FAILED] Hunk 2"));
     assert_eq!(
         fs::read_to_string(&target).unwrap(),

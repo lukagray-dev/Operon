@@ -80,11 +80,17 @@ pub fn format_edit_reports(reports: &[FileEditReport]) -> String {
                     end_line,
                     pass,
                 } => {
-                    let prefix = if report.failed_hunks > 0 { "[OK] " } else { "" };
-                    lines.push(format!(
-                        "  - {prefix}Hunk {hunk_index} (L{start_line}-L{end_line}): Applied ({})",
-                        pass.label()
-                    ));
+                    if report.failed_hunks > 0 {
+                        lines.push(format!(
+                            "  - [ROLLED BACK] Hunk {hunk_index} (L{start_line}-L{end_line}): matched ({}); not written — disk unmodified",
+                            pass.label()
+                        ));
+                    } else {
+                        lines.push(format!(
+                            "  - Hunk {hunk_index} (L{start_line}-L{end_line}): Applied ({})",
+                            pass.label()
+                        ));
+                    }
                 }
                 HunkApplyResult::Failed {
                     hunk_index,

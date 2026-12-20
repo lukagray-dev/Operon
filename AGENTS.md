@@ -57,4 +57,5 @@ Whenever committing changes, append your `Co-authored-by:` trailer at the end of
 - **OpenAI Codex:** `Co-authored-by: openai-codex[bot] <199175422+openai-codex[bot]@users.noreply.github.com>`
 - **Claude Code:** `Co-authored-by: Claude <noreply@anthropic.com>`
 - **GitHub Copilot:** `Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>`
+- **Antigravity:** `Co-authored-by: Antigravity <noreply@antigravity.dev>`
 - Never attribute an agent that did not contribute to the commit.

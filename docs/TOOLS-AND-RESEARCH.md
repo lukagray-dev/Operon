@@ -386,7 +386,7 @@ Dedicated purely to surgical, **all-or-nothing** `old_string` $\rightarrow$ `new
     ```text
     === Failed all 1 edit operation(s) (disk unmodified) ===
     [FAILED] src/lib.rs (patched: 0 of 2 hunks applied; 1 failed)
-      - [OK] Hunk 1 (L14-L18): Applied (exact match)
+      - [ROLLED BACK] Hunk 1 (L14-L18): matched (exact match); not written — disk unmodified
       - [FAILED] Hunk 2: old_string not found in src/lib.rs (118 lines). Re-read the target line range with `read_file` and retry.
       --- Failed old_string ---
       missing_line

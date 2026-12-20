@@ -48,6 +48,7 @@ async fn edits_memory_file_atomically_with_prose_fuzzy_fallback() {
     let fail_res = execute(&env.1, &env.2, &mixed).await;
     assert!(fail_res.is_error);
     assert!(fail_res.content.contains("disk unmodified"));
+    assert!(fail_res.content.contains("[ROLLED BACK] Hunk 1"));
     assert!(
         fs::read_to_string(&notes)
             .unwrap()
