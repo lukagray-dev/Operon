@@ -71,6 +71,7 @@ function applyBootBundleToAppState(bundle: SettingsBundle): void {
     notifyOnPermissionRequest: bundle.app.behavior.notify_on_permission_request,
     notifyOnResponseComplete: bundle.app.behavior.notify_on_response_complete,
     autoUpdateChecks: bundle.app.behavior.auto_update_checks,
+    compactionThresholdRatio: bundle.app.behavior.compaction_threshold_ratio ?? 0.95,
   });
   if (bundle.profile_redacted.google_account) {
     appState.setAuthAccount(bundle.profile_redacted.google_account);

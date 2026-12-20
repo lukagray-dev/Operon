@@ -240,6 +240,19 @@ export function buildInputDisplayModel(
   const activeBranch = snapshot.activeBranchName?.trim() || "";
   const hasGitRepo = activeBranch.length > 0 || local.availableBranches.length > 0;
 
+  const compactPrompt = parseCompactSlashCommand(local.draftText);
+  const effectiveThresholdRatio =
+    typeof snapshot.compactionThresholdRatio === "number" &&
+    Number.isFinite(snapshot.compactionThresholdRatio)
+      ? snapshot.compactionThresholdRatio
+      : local.compactionThresholdRatio;
+  const canCompact =
+    compactPrompt !== null &&
+    !isStreaming &&
+    hasSelectedModel &&
+    activeSession !== null &&
+    local.draftHasUserMessage;
+
   return {
     hostKind: snapshot.hostKind,
     activeMode: snapshot.activeMode,
@@ -262,7 +275,7 @@ export function buildInputDisplayModel(
     contextMetrics: computeContextUsageMetrics(
       local.usedInputTokens,
       effectiveLimit,
-      local.compactionThresholdRatio,
+      effectiveThresholdRatio,
     ),
     hasSelectedModel,
     providerId: selectedModel.provider,
@@ -279,8 +292,10 @@ export function buildInputDisplayModel(
     canSubmit:
       !remoteBlocked &&
       (isStreaming ||
-        (hasDraftContent && hasSelectedModel) ||
-        parseSideQuestionPrompt(local.draftText) !== null),
+        (compactPrompt !== null
+          ? canCompact
+          : (hasDraftContent && hasSelectedModel) ||
+            parseSideQuestionPrompt(local.draftText) !== null)),
     hasAttachments: local.attachments.length > 0,
   };
 }
@@ -382,14 +397,6 @@ const SLASH_COMMANDS: ReadonlyArray<SlashCommandDescriptor> = [
     workOnly: true,
   },
   {
-    id: "boost",
-    command: "/boost",
-    label: "Boost",
-    description: "Deep thinking, strategic planning, and rigorous verification.",
-    iconClass: "icon-input-boost",
-    workOnly: true,
-  },
-  {
     id: "cron",
     command: "/cron",
     label: "Cron",
@@ -416,9 +423,15 @@ export function parseSideQuestionPrompt(text: string): string | null {
   return match ? match[1].trim() : null;
 }
 
+/** Only a leading, complete `/compact` command triggers manual compaction. */
+export function parseCompactSlashCommand(text: string): string | null {
+  const match = /^\/compact(?=\s|$)([\s\S]*)$/.exec(text.trimStart());
+  return match ? match[1].trim() : null;
+}
+
 /**
  * Returns slash commands available for `mode`, optionally filtered by `query`.
- * Research mode excludes Work-only commands (`Plan` and `Boost`).
+ * Research mode excludes Work-only commands (`Plan`).
  */
 export function getSlashCommandsForMode(
   mode: SessionMode,

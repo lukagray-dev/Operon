@@ -39,6 +39,7 @@ use super::compaction::{CompactionRunContext, maybe_compact_before_turn_with_led
 use super::http::{StreamOutcome, stream_chat_request_with_http};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use super::prompt::build_turn_browser_context;
+use super::prompt::GRILL_MODE_INSTRUCTIONS;
 use super::tool_dispatch::{ToolBatchContext, ToolBatchOutcome, execute_tool_batch};
 use super::work_spans::WorkSpanTracker;
 use super::{TurnAttachment, TurnRequest};
@@ -131,6 +132,16 @@ pub fn is_plan_slash_command(text: &str) -> bool {
     false
 }
 
+/// Detects a leading `/grill` slash command (`"/grill"`, `"/grill ..."`, `"/grill\n..."`).
+#[must_use]
+pub fn is_grill_slash_command(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("/grill") {
+        return rest.is_empty() || rest.starts_with(char::is_whitespace);
+    }
+    false
+}
+
 async fn execute_turn_inner(
     store: &SessionStore,
     http: &ProviderHttpClient,
@@ -155,6 +166,8 @@ async fn execute_turn_inner(
 
     let effective_plan_mode =
         req.plan_mode.unwrap_or(false) || is_plan_slash_command(&trimmed_text);
+    let effective_grill_mode =
+        req.grill_mode.unwrap_or(false) || is_grill_slash_command(&trimmed_text);
     let reasoning_effort = req.reasoning_effort.unwrap_or(ReasoningEffort::Medium);
     let auto_approve = req.auto_approve.unwrap_or(false);
 
@@ -390,11 +403,17 @@ async fn execute_turn_inner(
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let dynamic_browser_ctx: Option<String> = None;
 
-        let effective_system_prompt = match dynamic_browser_ctx {
+        let mut effective_system_prompt = match dynamic_browser_ctx {
             Some(ctx) if !base_system_prompt.is_empty() => format!("{base_system_prompt}\n\n{ctx}"),
             Some(ctx) => ctx,
             None => base_system_prompt.to_string(),
         };
+        if effective_grill_mode {
+            if !effective_system_prompt.is_empty() {
+                effective_system_prompt.push_str("\n\n");
+            }
+            effective_system_prompt.push_str(GRILL_MODE_INSTRUCTIONS);
+        }
         let system_prompt = effective_system_prompt.as_str();
 
         let chat_req = build_chat_request(&ChatRequestParams {

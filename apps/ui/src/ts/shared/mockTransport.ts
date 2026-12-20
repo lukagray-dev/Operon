@@ -874,6 +874,49 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
           : handleSendTurn(idx, params, id);
       }
 
+      case "session.compact": {
+        const idx = findSessionIdx(params.session_id);
+        if (idx === -1) {
+          return errReply(id, -32602, "Invalid session_id for session.compact");
+        }
+        const session = sessions[idx];
+        const ctx = sessionContexts.get(session.id) ?? defaultContextForMode(session.mode, false);
+        sessionContexts.set(session.id, ctx);
+        const instructions =
+          typeof params.instructions === "string" ? params.instructions.trim() : "";
+        const tokensBefore = Math.max(ctx.last_input_tokens, 4000);
+        const tokensAfter = Math.max(600, Math.round(tokensBefore * 0.25));
+        const turnState = { cancelled: false, timers: [] as ReturnType<typeof setTimeout>[] };
+        cancelActiveTurn(session.id);
+        activeTurns.set(session.id, turnState);
+        emitSessionEvent(session.id, { type: "CompactionStarted", tokens_before: tokensBefore });
+        turnState.timers.push(
+          setTimeout(() => {
+            if (turnState.cancelled) return;
+            ctx.last_input_tokens = tokensAfter;
+            const summary = instructions
+              ? `Compacted conversation context (focus: ${instructions}).`
+              : "Compacted conversation context into a concise continuation checkpoint.";
+            emitSessionEvent(session.id, {
+              type: "CompactionOccurred",
+              tokens_before: tokensBefore,
+              tokens_after: tokensAfter,
+              active_from_message_index: ctx.active_from_message_index,
+              summary,
+            });
+            emitSessionEvent(session.id, {
+              type: "TokenUsageUpdated",
+              input_tokens: tokensAfter,
+              output_tokens: 0,
+              context_window_limit: ctx.context_window_limit,
+            });
+            emitSessionEvent(session.id, { type: "Done" });
+            activeTurns.delete(session.id);
+          }, 120),
+        );
+        return okReply(id, { accepted: true });
+      }
+
       case "session.cancel": {
         const sessionId = typeof params.session_id === "string" ? params.session_id.trim() : "";
         if (!sessionId) return errReply(id, -32602, "Invalid session_id for session.cancel");

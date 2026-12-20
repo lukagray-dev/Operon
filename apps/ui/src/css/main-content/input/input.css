@@ -1166,11 +1166,6 @@ html[data-host="chrome"] .input-disclaimer {
   mask-image: url("../../../assets/icons/right-sidebar/list-todo.svg");
 }
 
-.icon-input-boost {
-  -webkit-mask-image: url("../../../assets/icons/right-sidebar/sparkles.svg");
-  mask-image: url("../../../assets/icons/right-sidebar/sparkles.svg");
-}
-
 .icon-input-cron {
   -webkit-mask-image: url("../../../assets/icons/left-sidebar/automation.svg");
   mask-image: url("../../../assets/icons/left-sidebar/automation.svg");

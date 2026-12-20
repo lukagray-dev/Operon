@@ -77,6 +77,7 @@ export interface AppStateSnapshot {
   notifyOnPermissionRequest: boolean;
   notifyOnResponseComplete: boolean;
   autoUpdateChecks: boolean;
+  compactionThresholdRatio: number;
   uiPreferences: AppUiPreferences;
   browserPreferences: AppBrowserConfig;
   selectedModelByMode: Record<SessionMode, SelectedModelConfig>;
@@ -230,6 +231,7 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   notifyOnPermissionRequest: true,
   notifyOnResponseComplete: true,
   autoUpdateChecks: true,
+  compactionThresholdRatio: 0.95,
   uiPreferences: createDefaultUiPreferences(),
   browserPreferences: createDefaultBrowserConfig(),
   selectedModelByMode: createDefaultSelectedModels(),
@@ -484,6 +486,7 @@ export class AppStateManager {
     notifyOnPermissionRequest: boolean;
     notifyOnResponseComplete: boolean;
     autoUpdateChecks: boolean;
+    compactionThresholdRatio: number;
   } {
     return {
       globalAutoApproveDefault: this.state.globalAutoApproveDefault,
@@ -492,6 +495,7 @@ export class AppStateManager {
       notifyOnPermissionRequest: this.state.notifyOnPermissionRequest,
       notifyOnResponseComplete: this.state.notifyOnResponseComplete,
       autoUpdateChecks: this.state.autoUpdateChecks,
+      compactionThresholdRatio: this.state.compactionThresholdRatio,
     };
   }
 
@@ -502,7 +506,13 @@ export class AppStateManager {
     notifyOnPermissionRequest?: boolean;
     notifyOnResponseComplete?: boolean;
     autoUpdateChecks?: boolean;
+    compactionThresholdRatio?: number;
   }): void {
+    const nextRatio = opts.compactionThresholdRatio;
+    const validRatio =
+      typeof nextRatio === "number" && Number.isFinite(nextRatio)
+        ? Math.max(0.1, Math.min(1, nextRatio))
+        : this.state.compactionThresholdRatio;
     this.update({
       globalAutoApproveDefault:
         opts.globalAutoApproveDefault ?? this.state.globalAutoApproveDefault,
@@ -514,6 +524,7 @@ export class AppStateManager {
       notifyOnResponseComplete:
         opts.notifyOnResponseComplete ?? this.state.notifyOnResponseComplete,
       autoUpdateChecks: opts.autoUpdateChecks ?? this.state.autoUpdateChecks,
+      compactionThresholdRatio: validRatio,
     });
   }
 

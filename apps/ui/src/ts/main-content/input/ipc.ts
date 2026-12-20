@@ -12,6 +12,7 @@ import type {
   ProviderModelMetadataResult,
   RpcOkResult,
   SessionBundle,
+  SessionCompactParams,
   SessionGetResult,
   SessionSendParams,
   SessionSendResult,
@@ -75,6 +76,14 @@ export async function checkoutWorkspaceBranchIpc(
 export async function sendSessionMessageIpc(params: SessionSendParams): Promise<SessionSendResult> {
   return getRpc().call<SessionSendResult>(
     "session.send",
+    params as unknown as Record<string, unknown>,
+  );
+}
+
+/** Triggers explicit manual context compaction on an idle session. */
+export async function compactSessionIpc(params: SessionCompactParams): Promise<SessionSendResult> {
+  return getRpc().call<SessionSendResult>(
+    "session.compact",
     params as unknown as Record<string, unknown>,
   );
 }

@@ -167,6 +167,7 @@ async fn run_turn(
         reasoning_effort: None,
         auto_approve: Some(false),
         plan_mode: None,
+        grill_mode: None,
     });
     active.insert(session_id.clone(), commands.clone());
     drop(active);

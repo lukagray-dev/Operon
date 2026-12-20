@@ -274,3 +274,50 @@ export function createTextField(opts: {
 
   return { wrapper, input };
 }
+
+/** Creates a monochrome range slider with a live tabular value readout. */
+export function createRangeSlider(opts: {
+  id: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  formatValue: (value: number) => string;
+  ariaLabel: string;
+  onInput?: (value: number) => void;
+  onChange: (value: number) => void;
+}): { wrapper: HTMLElement; input: HTMLInputElement; output: HTMLOutputElement } {
+  const wrapper = document.createElement("div");
+  wrapper.className = "settings-slider-wrap";
+
+  const input = document.createElement("input");
+  input.id = opts.id;
+  input.type = "range";
+  input.className = "settings-slider";
+  input.min = String(opts.min);
+  input.max = String(opts.max);
+  input.step = String(opts.step);
+  input.value = String(opts.value);
+  input.setAttribute("aria-label", opts.ariaLabel);
+
+  const output = document.createElement("output");
+  output.className = "settings-slider-value";
+  output.htmlFor = opts.id;
+  output.textContent = opts.formatValue(opts.value);
+
+  input.addEventListener("input", () => {
+    const val = Number(input.value);
+    output.textContent = opts.formatValue(val);
+    opts.onInput?.(val);
+  });
+
+  input.addEventListener("change", () => {
+    const val = Number(input.value);
+    output.textContent = opts.formatValue(val);
+    opts.onChange(val);
+  });
+
+  wrapper.appendChild(input);
+  wrapper.appendChild(output);
+  return { wrapper, input, output };
+}

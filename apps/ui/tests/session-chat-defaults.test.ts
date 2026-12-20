@@ -6,7 +6,7 @@ import { notifyPermissionRequest, notifyResponseComplete } from "../src/ts/share
 import { appState } from "../src/ts/shared/state.js";
 import { syncTitlebarUpdateButton } from "../src/ts/titlebar/updater-ui.js";
 
-test("appState stores and exposes all six Session & Chat Defaults", () => {
+test("appState stores and exposes all seven Session & Chat Defaults", () => {
   appState.setBehaviorPreferences({
     globalAutoApproveDefault: true,
     autoScrollStream: false,
@@ -14,6 +14,7 @@ test("appState stores and exposes all six Session & Chat Defaults", () => {
     notifyOnPermissionRequest: false,
     notifyOnResponseComplete: false,
     autoUpdateChecks: false,
+    compactionThresholdRatio: 0.75,
   });
 
   assert.deepEqual(appState.getBehaviorPreferences(), {
@@ -23,6 +24,7 @@ test("appState stores and exposes all six Session & Chat Defaults", () => {
     notifyOnPermissionRequest: false,
     notifyOnResponseComplete: false,
     autoUpdateChecks: false,
+    compactionThresholdRatio: 0.75,
   });
 
   appState.setBehaviorPreferences({
@@ -32,6 +34,7 @@ test("appState stores and exposes all six Session & Chat Defaults", () => {
     notifyOnPermissionRequest: true,
     notifyOnResponseComplete: true,
     autoUpdateChecks: true,
+    compactionThresholdRatio: 0.95,
   });
 });
 

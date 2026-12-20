@@ -28,6 +28,7 @@ import {
   computeInputPopoverCoordinates,
   computeTextareaAutoHeight,
   detectInputTrigger,
+  parseCompactSlashCommand,
   parseMcpSlashPrompt,
   formatFileSize,
   formatReasoningLabel,
@@ -578,10 +579,16 @@ test("detectInputTrigger triggers at start or after whitespace and filters slash
   });
 
   const workCommands = getSlashCommandsForMode("work").map((c) => c.label);
-  assert.deepEqual(workCommands, ["Side Question", "Compact", "Grill", "Plan", "Boost", "Cron"]);
+  assert.deepEqual(workCommands, ["Side Question", "Compact", "Grill", "Plan", "Cron"]);
 
   const researchCommands = getSlashCommandsForMode("research").map((c) => c.label);
   assert.deepEqual(researchCommands, ["Side Question", "Compact", "Grill", "Cron"]);
+
+  assert.equal(parseCompactSlashCommand("/compact"), "");
+  assert.equal(parseCompactSlashCommand("  /compact  keep API schema  "), "keep API schema");
+  assert.equal(parseCompactSlashCommand("/compact\npreserve test names"), "preserve test names");
+  assert.equal(parseCompactSlashCommand("/compaction foo"), null);
+  assert.equal(parseCompactSlashCommand("run /compact now"), null);
 
   const workMentions = getMentionCategoriesForMode("work", false, true).map((c) => c.label);
   assert.deepEqual(workMentions, [

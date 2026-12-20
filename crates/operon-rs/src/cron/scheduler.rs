@@ -188,6 +188,7 @@ async fn run_job(
         reasoning_effort: None,
         auto_approve: Some(false),
         plan_mode: None,
+        grill_mode: None,
     });
     let result = tokio::time::timeout(Duration::from_secs(900), async {
         let mut outcome = "failed";

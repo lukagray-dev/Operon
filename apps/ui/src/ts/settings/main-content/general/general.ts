@@ -14,6 +14,7 @@ import { resolveAssetUrl } from "../../../shared/host.js";
 import { appState } from "../../../shared/state.js";
 import type { HostKind, SettingsBundle } from "../../../shared/types.js";
 import {
+  createRangeSlider,
   createSegmentedControl,
   createSettingsCard,
   createSettingsPageHeading,
@@ -69,6 +70,7 @@ export function renderGeneralPanel(
         notifyOnPermissionRequest: app.behavior.notify_on_permission_request,
         notifyOnResponseComplete: app.behavior.notify_on_response_complete,
         autoUpdateChecks: app.behavior.auto_update_checks,
+        compactionThresholdRatio: app.behavior.compaction_threshold_ratio,
       });
       return true;
     } catch (err) {
@@ -577,6 +579,37 @@ export function renderGeneralPanel(
       }),
     );
   });
+
+  const initialThresholdPct = Math.round(
+    Math.max(50, Math.min(95, (app.behavior.compaction_threshold_ratio ?? 0.95) * 100)) / 5,
+  ) * 5;
+  appendChatDiv();
+  chatCard.appendChild(
+    createSettingsRow({
+      title: "Compaction Trigger Threshold",
+      description:
+        "Automatically compact conversation context when usage reaches this percentage of the model's window",
+      control: createRangeSlider({
+        id: "slider-gen-compaction-threshold",
+        min: 50,
+        max: 95,
+        step: 5,
+        value: initialThresholdPct,
+        formatValue: (v) => `${v}%`,
+        ariaLabel: "Compaction trigger threshold percentage",
+        onInput: (v) => {
+          const ratio = Number((v / 100).toFixed(2));
+          app.behavior.compaction_threshold_ratio = ratio;
+          appState.setBehaviorPreferences({ compactionThresholdRatio: ratio });
+        },
+        onChange: (v) => {
+          const ratio = Number((v / 100).toFixed(2));
+          app.behavior.compaction_threshold_ratio = ratio;
+          void persistApp();
+        },
+      }).wrapper,
+    }),
+  );
 
   container.appendChild(chatCard);
 }

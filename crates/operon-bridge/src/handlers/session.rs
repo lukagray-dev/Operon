@@ -2,8 +2,8 @@
 //!
 //! What this file does:
 //! - Handles `session.list`, `session.get`, `session.create`, `session.send`,
-//!   `session.cancel`, `session.rollback`, `session.fork`, `session.feedback`,
-//!   `session.move`, `session.rename`, `session.pin`,
+//!   `session.compact`, `session.cancel`, `session.rollback`, `session.fork`,
+//!   `session.feedback`, `session.move`, `session.rename`, `session.pin`,
 //!   `session.delete`, `workspace.branches`, `workspace.checkout`, `workspace.list_entries`,
 //!   and `workspace.allow_directory`.
 //! - Stores each active session's `mpsc::Sender<SessionCommand>` in `BridgeState.active_sessions`
@@ -74,7 +74,20 @@ struct SessionSendParams {
     auto_approve: Option<bool>,
     #[serde(default)]
     plan_mode: Option<bool>,
+    #[serde(default)]
+    grill_mode: Option<bool>,
     mcp_server_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionCompactParams {
+    session_id: String,
+    #[serde(default)]
+    instructions: Option<String>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,6 +171,7 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
         "session.get" => handle_get(state, params).await,
         "session.create" => handle_create(state, params).await,
         "session.send" => handle_send(state, params).await,
+        "session.compact" => handle_compact(state, params).await,
         "session.media_read" => handle_media(state, params, false).await,
         "session.media_delete" => handle_media(state, params, true).await,
         "session.cancel" => handle_cancel(state, params).await,
@@ -323,6 +337,7 @@ async fn handle_send(state: &BridgeState, params: Value) -> Result<Value, RpcErr
         reasoning_effort: req.reasoning_effort,
         auto_approve: req.auto_approve,
         plan_mode: req.plan_mode,
+        grill_mode: req.grill_mode,
     };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let (mut ev_rx, cmd_tx, runner_handle) = runner.spawn_turn_with_mcp(turn, mcp);
@@ -406,6 +421,89 @@ async fn handle_media(state: &BridgeState, params: Value, delete: bool) -> Resul
                 .map_err(|error| RpcError::from_operon(&error))?;
         Ok(json!({"mime_type":mime_type,"data_base64":data_base64}))
     }
+}
+
+async fn handle_compact(state: &BridgeState, params: Value) -> Result<Value, RpcError> {
+    let req: SessionCompactParams = parse_params("session.compact", params)?;
+    let session_id = req.session_id.trim().to_string();
+    if session_id.is_empty() {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "session.compact requires a non-empty session_id",
+        ));
+    }
+
+    let mut active = state.active_sessions.write().await;
+    if active.contains_key(&session_id) {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Finish the active turn before compacting",
+        ));
+    }
+
+    let bundle = state
+        .session_store
+        .load_bundle(&session_id)
+        .await
+        .map_err(|e| RpcError::from_operon(&e))?;
+    if bundle.connector_id.is_some() {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Connector sessions do not support manual compaction",
+        ));
+    }
+    if operon_rs::context::compaction::prepare_manual_compaction(
+        &bundle.messages,
+        bundle.context.active_from_message_index,
+        req.instructions.as_deref(),
+    )
+    .is_none()
+    {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Nothing to compact in this conversation yet",
+        ));
+    }
+
+    let runner = SessionRunner::new(state.session_store.clone(), state.provider_http.clone());
+    let (mut ev_rx, cmd_tx, compact_handle) =
+        runner.spawn_compact(operon_rs::session::runner::compaction::CompactRequest {
+            session_id: session_id.clone(),
+            instructions: req.instructions,
+            provider: req.provider,
+            model: req.model,
+        });
+
+    active.insert(session_id.clone(), cmd_tx.clone());
+    drop(active);
+
+    let sink_opt = state.sink();
+    let pump_handle = if let Some(sink) = sink_opt {
+        Some(spawn_session_event_pump(session_id.clone(), ev_rx, sink))
+    } else {
+        Some(tokio::spawn(async move {
+            while ev_rx.recv().await.is_some() {}
+        }))
+    };
+
+    let active_map = state.active_sessions.clone();
+    let drive_sync = state.drive_sync.clone();
+    tokio::spawn(async move {
+        let _ = compact_handle.await;
+        if let Some(pump) = pump_handle {
+            let _ = pump.await;
+        }
+        let mut guard = active_map.write().await;
+        if let Some(current) = guard.get(&session_id)
+            && current.same_channel(&cmd_tx)
+        {
+            guard.remove(&session_id);
+        }
+        drop(guard);
+        let _ = drive_sync.sync_if_enabled().await;
+    });
+
+    Ok(json!({ "accepted": true }))
 }
 
 async fn handle_cancel(state: &BridgeState, params: Value) -> Result<Value, RpcError> {

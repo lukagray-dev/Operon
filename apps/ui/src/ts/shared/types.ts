@@ -401,8 +401,17 @@ export interface SessionSendParams {
   reasoning_effort?: ReasoningEffort;
   auto_approve?: boolean;
   plan_mode?: boolean;
+  grill_mode?: boolean;
   /** MCP connector selected through the Work composer slash menu. */
   mcp_server_id?: string;
+}
+
+/** Parameters accepted by `session.compact`. */
+export interface SessionCompactParams {
+  session_id: string;
+  instructions?: string;
+  provider?: string;
+  model?: string;
 }
 
 /** Result returned by `session.send`. */
@@ -569,6 +578,7 @@ export interface AppBehaviorConfig {
   auto_collapse_reasoning_tools: boolean;
   auto_update_checks: boolean;
   telemetry_enabled: boolean;
+  compaction_threshold_ratio: number;
 }
 
 /** Target browser used when opening web links from chat or UI. */

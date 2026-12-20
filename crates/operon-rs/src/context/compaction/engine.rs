@@ -65,15 +65,66 @@ pub fn prepare_compaction(
         return None;
     }
 
-    let summarization_prompt = format!(
-        "=== CONVERSATION HISTORY TO COMPACT ===\n\n{formatted_history}\n\n{COMPACTION_INSTRUCTIONS}"
-    );
+    let summarization_prompt = build_summarization_prompt(&formatted_history, None);
 
     Some(CompactionPlan {
         slice_start: start,
         insert_index: turn_start,
         summarization_prompt,
     })
+}
+
+/// Prepares a manual `/compact` plan covering the entire active slice
+/// `messages[active_from..messages.len()]`, optionally appending user focus instructions.
+///
+/// Returns `None` if there are no new non-checkpoint, non-timestamp messages to compact.
+#[must_use]
+pub fn prepare_manual_compaction(
+    messages: &[SessionMessage],
+    active_from: usize,
+    focus_instructions: Option<&str>,
+) -> Option<CompactionPlan> {
+    let start = active_from.min(messages.len());
+    let end = messages.len();
+    if start >= end {
+        return None;
+    }
+
+    let history_slice = &messages[start..end];
+    let has_compactable_turn = history_slice
+        .iter()
+        .any(|m| !matches!(m.kind, MessageKind::Compaction | MessageKind::TurnTimestamp));
+    if !has_compactable_turn {
+        return None;
+    }
+
+    let formatted_history = format_slice_for_summary(history_slice);
+    if formatted_history.trim().is_empty() {
+        return None;
+    }
+
+    let summarization_prompt = build_summarization_prompt(&formatted_history, focus_instructions);
+
+    Some(CompactionPlan {
+        slice_start: start,
+        insert_index: end,
+        summarization_prompt,
+    })
+}
+
+fn build_summarization_prompt(
+    formatted_history: &str,
+    focus_instructions: Option<&str>,
+) -> String {
+    let mut prompt = format!(
+        "=== CONVERSATION HISTORY TO COMPACT ===\n\n{formatted_history}\n\n{COMPACTION_INSTRUCTIONS}"
+    );
+    if let Some(focus) = focus_instructions.map(str::trim).filter(|s| !s.is_empty()) {
+        prompt.push_str(&format!(
+            "\n\n=== USER COMPACTION FOCUS ===\nPrioritize preserving and highlighting details relevant to the following instructions from the user:\n{focus}"
+        ));
+    }
+    prompt
 }
 
 /// Applies the generated compaction summary non-destructively to `bundle`, inserting a
@@ -293,5 +344,40 @@ mod tests {
         assert_eq!(bundle.messages[1].id, "m1");
         assert_eq!(bundle.messages[3].kind, MessageKind::Compaction);
         assert_eq!(bundle.messages[idx2].kind, MessageKind::Compaction);
+    }
+
+    #[test]
+    fn manual_compaction_covers_full_active_slice_and_includes_focus_prompt() {
+        let mut messages = vec![
+            make_msg("m0", MessageRole::System, MessageKind::TurnTimestamp, "> ts 1"),
+            make_msg("m1", MessageRole::User, MessageKind::Message, "Build auth"),
+            make_msg("m2", MessageRole::Assistant, MessageKind::Message, "Added login route"),
+        ];
+
+        assert!(prepare_manual_compaction(&[], 0, None).is_none());
+
+        let plan = prepare_manual_compaction(&messages, 0, Some("Preserve exact API paths"))
+            .expect("manual compaction plan");
+        assert_eq!(plan.slice_start, 0);
+        assert_eq!(plan.insert_index, messages.len());
+        assert!(plan.summarization_prompt.contains("Added login route"));
+        assert!(plan.summarization_prompt.contains("=== USER COMPACTION FOCUS ==="));
+        assert!(plan.summarization_prompt.contains("Preserve exact API paths"));
+
+        // Applying checkpoint leaves zero new turns after the checkpoint.
+        messages.push(make_msg(
+            "cmp1",
+            MessageRole::System,
+            MessageKind::Compaction,
+            "Summary 1",
+        ));
+        assert!(prepare_manual_compaction(&messages, 3, None).is_none());
+
+        // Adding a new turn enables another manual compaction referencing the prior summary.
+        messages.push(make_msg("m3", MessageRole::User, MessageKind::Message, "Add OAuth"));
+        let plan2 =
+            prepare_manual_compaction(&messages, 3, None).expect("second manual compaction plan");
+        assert!(plan2.summarization_prompt.contains("PRIOR COMPACTION SUMMARY"));
+        assert!(plan2.summarization_prompt.contains("Add OAuth"));
     }
 }

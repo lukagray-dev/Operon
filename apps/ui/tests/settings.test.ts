@@ -226,7 +226,9 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
     // Save AppConfig & verify persistence
     bundle.app.ui.mono_font = "JetBrains Mono";
     bundle.app.behavior.global_auto_approve_default = true;
+    bundle.app.behavior.compaction_threshold_ratio = 0.7;
     await saveAppConfigIpc(bundle.app);
+    assert.equal((await getSettingsBundleIpc()).app.behavior.compaction_threshold_ratio, 0.7);
 
     // Save Profile & Provider Discovery
     bundle.profile_redacted.defaults.work_provider = "anthropic";

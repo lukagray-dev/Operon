@@ -340,6 +340,7 @@ async fn discovers_metadata_then_loads_and_calls_only_the_selected_server() {
             reasoning_effort: None,
             auto_approve: Some(true),
             plan_mode: None,
+            grill_mode: None,
         };
         let first = if slash_selection {
             let mut selected = TurnMcp::default();

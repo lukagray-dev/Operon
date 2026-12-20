@@ -128,6 +128,13 @@ impl ConfigStore {
         next.browser
             .validate_and_normalize()
             .map_err(|msg| OperonError::Validation(format!("{msg} (config/config.json -> browser)")))?;
+        if !next.behavior.compaction_threshold_ratio.is_finite()
+            || !(0.1..=1.0).contains(&next.behavior.compaction_threshold_ratio)
+        {
+            return Err(OperonError::Validation(
+                "compaction_threshold_ratio must be a finite number between 0.1 and 1.0 (config/config.json -> behavior)".to_string(),
+            ));
+        }
         write_json_locked(&self.locks, &self.paths.app_config_json(), &next).await?;
         Ok(next)
     }

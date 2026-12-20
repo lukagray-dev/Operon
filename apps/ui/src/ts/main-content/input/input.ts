@@ -36,6 +36,7 @@ import type {
 import {
   cancelSessionTurnIpc,
   checkoutWorkspaceBranchIpc,
+  compactSessionIpc,
   createSessionIpc,
   fetchModelMetadataIpc,
   getSessionContextIpc,
@@ -60,6 +61,7 @@ import {
   computeTextareaAutoHeight,
   detectInputTrigger,
   isConnectorSession,
+  parseCompactSlashCommand,
   parseSideQuestionPrompt,
   parseMcpSlashPrompt,
 } from "./state.js";
@@ -220,6 +222,7 @@ function renderInputPanel(): void {
   const sendIcon = document.getElementById("icon-input-send");
   if (sendBtn && sendIcon) {
     const sideQuestion = parseSideQuestionPrompt(localState.draftText) !== null;
+    const compactCommand = parseCompactSlashCommand(localState.draftText) !== null;
     const stopping = model.isStreaming && !sideQuestion;
     const hasDraft = localState.draftText.trim().length > 0 || localState.attachments.length > 0;
     sendBtn.disabled = !model.canSubmit || (!stopping && pendingAttachmentReads > 0);
@@ -227,17 +230,29 @@ function renderInputPanel(): void {
     sendBtn.classList.toggle("is-ready", model.canSubmit && !stopping);
     sendBtn.setAttribute(
       "aria-label",
-      sideQuestion ? "Open Side Question" : stopping ? "Stop response" : "Send message",
+      sideQuestion
+        ? "Open Side Question"
+        : compactCommand && !stopping
+          ? "Compact conversation"
+          : stopping
+            ? "Stop response"
+            : "Send message",
     );
     sendBtn.setAttribute(
       "data-tooltip",
       sideQuestion
         ? "Open Side Question (Enter)"
-        : stopping
-          ? "Stop generation"
-          : hasDraft && !model.hasSelectedModel
-            ? "Select a model before sending"
-            : "Send message (Enter)",
+        : compactCommand && !stopping
+          ? !model.activeSession || !localState.draftHasUserMessage
+            ? "Nothing to compact yet"
+            : !model.hasSelectedModel
+              ? "Select a model before compacting"
+              : "Compact conversation (Enter)"
+          : stopping
+            ? "Stop generation"
+            : hasDraft && !model.hasSelectedModel
+              ? "Select a model before sending"
+              : "Send message (Enter)",
     );
     sendIcon.classList.toggle("icon-input-stop", stopping);
     sendIcon.classList.toggle("icon-input-send", !stopping);
@@ -318,7 +333,9 @@ async function syncSessionContext(sessionId: string | null): Promise<void> {
     const bundleLimit = bundle.context?.context_window_limit ?? 0;
     localState.contextWindowLimit =
       bundleLimit > 0 ? bundleLimit : appState.getSelectedModel(bundle.mode).contextWindowLimit;
-    localState.compactionThresholdRatio = bundle.context?.compaction_threshold_ratio ?? 0.95;
+    localState.compactionThresholdRatio =
+      bundle.context?.compaction_threshold_ratio ??
+      appState.getBehaviorPreferences().compactionThresholdRatio;
     renderInputPanel();
   } catch (err) {
     console.warn("[InputPanel] Failed to sync session context:", err);
@@ -510,6 +527,55 @@ async function submitPrompt(): Promise<void> {
     if (textarea) textarea.value = "";
     renderInputPanel();
     openSideQuestion(sidePrompt);
+    return;
+  }
+  const compactPrompt = parseCompactSlashCommand(localState.draftText);
+  if (compactPrompt !== null) {
+    const model = getDisplayModel();
+    const sessionId = appState.getActiveSessionId();
+    if (
+      isSubmittingPrompt ||
+      model.isStreaming ||
+      isConnectorSession(model.activeSession) ||
+      !sessionId ||
+      !localState.draftHasUserMessage ||
+      !model.hasSelectedModel
+    ) {
+      return;
+    }
+    const previousDraft = localState.draftText;
+    dismissInputPopovers();
+    voiceController.stop();
+    localState.draftText = "";
+    localState.isVoiceListening = false;
+    const textarea = document.querySelector<HTMLTextAreaElement>("#prompt-textarea");
+    if (textarea) textarea.value = "";
+    appState.setActiveStreamingSessionId(sessionId);
+    renderInputPanel();
+    isSubmittingPrompt = true;
+    try {
+      await compactSessionIpc({
+        session_id: sessionId,
+        instructions: compactPrompt || undefined,
+        provider: model.providerId,
+        model: model.modelId,
+      });
+    } catch (err) {
+      console.warn("[InputPanel] Compaction failed:", err);
+      appState.setActiveStreamingSessionId(null);
+      if (appState.getActiveSessionId() === sessionId) {
+        localState.draftText ||= previousDraft;
+        if (textarea && !textarea.value) textarea.value = localState.draftText;
+        void showActionDialog({
+          title: "Couldn't compact conversation",
+          message: err instanceof Error ? err.message : String(err),
+          options: [],
+        });
+      }
+      renderInputPanel();
+    } finally {
+      isSubmittingPrompt = false;
+    }
     return;
   }
   if (isSubmittingPrompt) {
@@ -1027,6 +1093,10 @@ function setupRpcListeners(): void {
       case "TokenUsageUpdated":
         localState.usedInputTokens = payload.event.input_tokens;
         localState.contextWindowLimit = payload.event.context_window_limit;
+        renderInputPanel();
+        break;
+      case "CompactionOccurred":
+        localState.usedInputTokens = payload.event.tokens_after;
         renderInputPanel();
         break;
       case "Done":

@@ -228,8 +228,12 @@ impl Default for AppSyncConfig {
     }
 }
 
+fn default_compaction_threshold_ratio() -> f64 {
+    crate::context::types::DEFAULT_COMPACTION_THRESHOLD_RATIO
+}
+
 /// Desktop & session behavior defaults stored under `config.json -> behavior`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppBehaviorConfig {
     /// Launch Operon Desktop automatically on OS login.
     pub autostart_enabled: bool,
@@ -253,6 +257,9 @@ pub struct AppBehaviorConfig {
     pub auto_update_checks: bool,
     /// Opt-in telemetry flag (off by default).
     pub telemetry_enabled: bool,
+    /// Fraction of `context_window_limit` that triggers automatic compaction (`0.50..=0.95` in UI, `0.1..=1.0` accepted).
+    #[serde(default = "default_compaction_threshold_ratio")]
+    pub compaction_threshold_ratio: f64,
 }
 
 impl Default for AppBehaviorConfig {
@@ -269,6 +276,7 @@ impl Default for AppBehaviorConfig {
             auto_collapse_reasoning_tools: false,
             auto_update_checks: true,
             telemetry_enabled: false,
+            compaction_threshold_ratio: default_compaction_threshold_ratio(),
         }
     }
 }
@@ -506,6 +514,18 @@ mod tests {
         assert!(cfg.browser.persistent_profile);
         assert!(!cfg.browser.devtools_enabled);
         assert!(!cfg.browser.headless_browser);
+    }
+
+    #[test]
+    fn legacy_app_behavior_without_compaction_threshold_defaults_to_95_percent() {
+        let mut behavior_val = serde_json::to_value(AppBehaviorConfig::default()).unwrap();
+        behavior_val
+            .as_object_mut()
+            .unwrap()
+            .remove("compaction_threshold_ratio");
+        let cfg: AppBehaviorConfig =
+            serde_json::from_value(behavior_val).expect("deserialize legacy AppBehaviorConfig");
+        assert!((cfg.compaction_threshold_ratio - 0.95).abs() < f64::EPSILON);
     }
 
     #[test]

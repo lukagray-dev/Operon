@@ -70,6 +70,8 @@ pub struct TurnRequest {
     pub auto_approve: Option<bool>,
     /// Optional explicit Plan mode toggle (in addition to leading `/plan` prompt command).
     pub plan_mode: Option<bool>,
+    /// Optional explicit Grill interview mode toggle (in addition to leading `/grill` prompt command).
+    pub grill_mode: Option<bool>,
 }
 
 /// Stateless runner facade spawning isolated async session turn tasks.
@@ -139,6 +141,26 @@ impl SessionRunner {
         JoinHandle<()>,
     ) {
         self.spawn_turn_inner(req, mcp)
+    }
+
+    /// Spawns a manual `/compact` task on Tokio, returning `(event_rx, cmd_tx, task_handle)`.
+    #[must_use]
+    pub fn spawn_compact(
+        &self,
+        req: compaction::CompactRequest,
+    ) -> (
+        mpsc::Receiver<SessionEvent>,
+        mpsc::Sender<SessionCommand>,
+        JoinHandle<()>,
+    ) {
+        let (event_tx, event_rx) = mpsc::channel(32);
+        let (cmd_tx, cmd_rx) = mpsc::channel(8);
+        let store = self.store.clone();
+        let http = self.http.clone();
+        let handle = tokio::spawn(async move {
+            compaction::execute_manual_compaction(&store, &http, req, event_tx, cmd_rx).await;
+        });
+        (event_rx, cmd_tx, handle)
     }
 
     fn spawn_turn_inner(
@@ -313,6 +335,7 @@ mod tests {
             reasoning_effort: Some(ReasoningEffort::Medium),
             auto_approve: Some(false),
             plan_mode: None,
+            grill_mode: None,
         });
 
         let mut events = Vec::new();
@@ -398,6 +421,7 @@ mod tests {
             reasoning_effort: None,
             auto_approve: None,
             plan_mode: None,
+            grill_mode: None,
         });
 
         // Wait until the stream opens (`WorkSpanTick`), then cancel immediately.
@@ -497,6 +521,7 @@ mod tests {
             reasoning_effort: Some(ReasoningEffort::Off),
             auto_approve: Some(false),
             plan_mode: None,
+            grill_mode: None,
         });
 
         let mut events = Vec::new();
@@ -674,6 +699,7 @@ mod tests {
             reasoning_effort: Some(ReasoningEffort::Medium),
             auto_approve: Some(false),
             plan_mode: None,
+            grill_mode: None,
         });
 
         let mut events = Vec::new();
@@ -773,6 +799,7 @@ mod tests {
             reasoning_effort: None,
             auto_approve: Some(false),
             plan_mode: None,
+            grill_mode: None,
         });
 
         // Read the bundle through the same entry point as a user clicking the
@@ -918,6 +945,7 @@ mod tests {
             reasoning_effort: Some(ReasoningEffort::Medium),
             auto_approve: Some(false),
             plan_mode: None,
+            grill_mode: None,
         });
 
         let mut saw_oob = false;
@@ -1247,6 +1275,7 @@ mod tests {
             reasoning_effort: Some(ReasoningEffort::Off),
             auto_approve: Some(false),
             plan_mode: None,
+            grill_mode: None,
         });
 
         let mut saw_fill_approval = false;
@@ -1287,5 +1316,245 @@ mod tests {
                 .iter()
                 .any(|b| matches!(b, crate::context::types::ContentBlock::MediaRef { mime_type, .. } if mime_type == "image/png"))
         }));
+    }
+
+    async fn spawn_capturing_mock_sse_server(
+        captured: Arc<tokio::sync::Mutex<Vec<String>>>,
+        responses: Vec<Vec<String>>,
+    ) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seq = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let responses = Arc::new(responses);
+
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let cap_c = captured.clone();
+                let seq_c = seq.clone();
+                let resps_c = responses.clone();
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut buf = [0_u8; 4096];
+                    let mut header_end: Option<usize> = None;
+                    let mut content_len: usize = 0;
+                    loop {
+                        let Ok(n) = sock.read(&mut buf).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if header_end.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            let hend = pos + 4;
+                            header_end = Some(hend);
+                            for line in String::from_utf8_lossy(&raw[..hend]).lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(hend) = header_end
+                            && raw.len() >= hend + content_len
+                        {
+                            break;
+                        }
+                    }
+                    let req_head = String::from_utf8_lossy(&raw);
+                    if req_head.starts_with("GET ") {
+                        let _ = sock
+                            .write_all(
+                                b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                            )
+                            .await;
+                        return;
+                    }
+                    if let Some(hend) = header_end {
+                        cap_c
+                            .lock()
+                            .await
+                            .push(String::from_utf8_lossy(&raw[hend..]).into_owned());
+                    }
+                    let idx = seq_c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let body = resps_c
+                        .get(idx)
+                        .or_else(|| resps_c.last())
+                        .map(|chunks| chunks.join(""))
+                        .unwrap_or_default();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        format!("http://{addr}/v1")
+    }
+
+    #[test]
+    fn detects_grill_slash_command_and_scales_preflight_ratio() {
+        assert!(loop_impl::is_grill_slash_command("/grill"));
+        assert!(loop_impl::is_grill_slash_command("  /grill auth flow"));
+        assert!(loop_impl::is_grill_slash_command("/grill\nmultiline"));
+        assert!(!loop_impl::is_grill_slash_command("/grilling auth flow"));
+        assert!(!loop_impl::is_grill_slash_command("please /grill me"));
+
+        assert!((compaction::compute_preflight_ratio(0.95) - 0.85).abs() < 1e-9);
+        assert!((compaction::compute_preflight_ratio(0.60) - 0.50).abs() < 1e-9);
+        assert!((compaction::compute_preflight_ratio(0.15) - 0.10).abs() < 1e-9);
+    }
+
+    #[tokio::test]
+    async fn grill_command_appends_instructions_for_turn_only() {
+        let env = TempRunnerEnv::new("grill-prompt");
+        let captured_prompts = Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
+        let base_url = spawn_capturing_mock_sse_server(
+            captured_prompts.clone(),
+            vec![vec![
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Aligned on requirements.\"}}]}\n\n".into(),
+                "data: [DONE]\n\n".into(),
+            ]],
+        )
+        .await;
+
+        let mut profile = env.store.config().load_profile_raw().await.unwrap();
+        let entry = profile.providers.get_mut("openai").unwrap();
+        entry.api_key = SecretString::new("sk-test-local");
+        entry.base_url = base_url;
+        entry.enabled = true;
+        env.store.config().save_profile(profile).await.unwrap();
+
+        let created = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Work,
+                host: Some(HostKind::Desktop),
+                workspace_dir: None,
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+
+        let runner = SessionRunner::new(env.store.clone(), ProviderHttpClient::new());
+        let (mut ev_rx, _cmd_tx, handle) = runner.spawn_turn(TurnRequest {
+            session_id: created.id.clone(),
+            text: "/grill Build notification settings".into(),
+            attachments: vec![],
+            edit: None,
+            provider: Some("openai".into()),
+            model: Some("gpt-4o".into()),
+            reasoning_effort: Some(ReasoningEffort::Off),
+            auto_approve: Some(false),
+            plan_mode: None,
+            grill_mode: None,
+        });
+        while ev_rx.recv().await.is_some() {}
+        handle.await.unwrap();
+
+        let reqs = captured_prompts.lock().await;
+        assert!(reqs[0].contains("=== GRILL MODE (REQUIREMENTS INTERVIEW) ==="));
+        assert!(reqs[0].contains("ask_question"));
+
+        let saved = env.store.load_bundle(&created.id).await.unwrap();
+        assert!(
+            !saved
+                .initial_snapshot
+                .as_ref()
+                .unwrap()
+                .system_prompt
+                .contains("GRILL MODE")
+        );
+    }
+
+    #[tokio::test]
+    async fn manual_compact_runs_with_focus_prompt_and_emits_events() {
+        let env = TempRunnerEnv::new("manual-compact");
+        let captured_prompts = Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
+        let base_url = spawn_capturing_mock_sse_server(
+            captured_prompts.clone(),
+            vec![vec![
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Manual summary checkpoint.\"}}]}\n\n".into(),
+                "data: [DONE]\n\n".into(),
+            ]],
+        )
+        .await;
+
+        let mut profile = env.store.config().load_profile_raw().await.unwrap();
+        let entry = profile.providers.get_mut("openai").unwrap();
+        entry.api_key = SecretString::new("sk-test-local");
+        entry.base_url = base_url;
+        entry.enabled = true;
+        env.store.config().save_profile(profile).await.unwrap();
+
+        let created = env
+            .store
+            .create_session(CreateSessionRequest {
+                mode: SessionMode::Work,
+                host: Some(HostKind::Desktop),
+                workspace_dir: None,
+                title: None,
+                connector_id: None,
+            })
+            .await
+            .unwrap();
+
+        let mut bundle = env.store.load_bundle(&created.id).await.unwrap();
+        bundle.messages.push(crate::context::types::SessionMessage {
+            id: "m_u1".into(),
+            role: crate::context::types::MessageRole::User,
+            kind: crate::context::types::MessageKind::Message,
+            timestamp: "2026-12-20T10:00:00Z".into(),
+            provider: None,
+            model: None,
+            feedback: None,
+            feedback_updated_at: None,
+            usage: None,
+            work_spans: None,
+            cited_source_indices: None,
+            compaction: None,
+            content: vec![crate::context::types::ContentBlock::Text {
+                text: "Design compaction API".into(),
+            }],
+        });
+        env.store.save_bundle_and_sync_index(&bundle).await.unwrap();
+
+        let runner = SessionRunner::new(env.store.clone(), ProviderHttpClient::new());
+        let (mut ev_rx, _cmd_tx, handle) = runner.spawn_compact(compaction::CompactRequest {
+            session_id: created.id.clone(),
+            instructions: Some("Keep RPC method names".into()),
+            provider: Some("openai".into()),
+            model: Some("gpt-4o".into()),
+        });
+
+        let mut events = Vec::new();
+        while let Some(ev) = ev_rx.recv().await {
+            events.push(ev);
+        }
+        handle.await.unwrap();
+
+        assert!(events.iter().any(|e| matches!(e, SessionEvent::CompactionStarted { .. })));
+        assert!(events.iter().any(|e| matches!(e, SessionEvent::CompactionOccurred { .. })));
+        assert!(events.iter().any(|e| matches!(e, SessionEvent::TokenUsageUpdated { .. })));
+        assert!(events.iter().any(|e| matches!(e, SessionEvent::Done)));
+
+        let saved = env.store.load_bundle(&created.id).await.unwrap();
+        assert_eq!(saved.context.active_from_message_index, 1);
+        assert_eq!(
+            saved.messages[1].kind,
+            crate::context::types::MessageKind::Compaction
+        );
+        let reqs = captured_prompts.lock().await;
+        assert!(reqs[0].contains("Keep RPC method names"));
     }
 }

@@ -255,6 +255,15 @@ impl SessionStore {
         );
         let now = snapshot.captured_at.clone();
 
+        let compaction_threshold_ratio = self
+            .config
+            .load_app()
+            .await
+            .map(|app| app.behavior.compaction_threshold_ratio)
+            .ok()
+            .filter(|r| r.is_finite() && (0.1..=1.0).contains(r))
+            .unwrap_or(crate::context::types::DEFAULT_COMPACTION_THRESHOLD_RATIO);
+
         let bundle = SessionBundle {
             version: SESSION_BUNDLE_SCHEMA_VERSION,
             id: session_id.clone(),
@@ -274,6 +283,7 @@ impl SessionStore {
             todos: (req.mode == SessionMode::Work).then(Vec::new),
             context: SessionContextState {
                 context_window_limit,
+                compaction_threshold_ratio,
                 ..SessionContextState::default()
             },
             initial_snapshot: Some(snapshot),

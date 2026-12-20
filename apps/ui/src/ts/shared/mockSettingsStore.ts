@@ -266,6 +266,7 @@ function createInitialAppConfig(): AppConfig {
       auto_collapse_reasoning_tools: false,
       auto_update_checks: true,
       telemetry_enabled: false,
+      compaction_threshold_ratio: 0.95,
     },
     browser: {
       open_links_in: "builtin",
