@@ -252,6 +252,7 @@ function createInitialAppConfig(): AppConfig {
       google_client_id: "",
       google_client_secret: "",
       remote_enabled: true,
+      remote_allow_terminal_and_apps: true,
       firebase_database_url: "",
     },
     behavior: {

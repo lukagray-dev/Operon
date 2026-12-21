@@ -321,11 +321,35 @@ export function renderGeneralPanel(
           ariaLabel: "Toggle Remote Control Host",
           onChange: (checked) => {
             app.sync.remote_enabled = checked;
-            void persistApp();
+            void persistApp().then(() => {
+              const latest = settingsState.getBundle() ?? bundle;
+              renderGeneralPanel(container, latest, host);
+            });
           },
         }),
       }),
     );
+
+    if (host === "desktop" || host === "vscode") {
+      appendSyncDiv();
+      syncCard.appendChild(
+        createSettingsRow({
+          title: "Allow Remote Terminal & External App Launch",
+          description:
+            "Allow connected Mobile devices to spawn terminals and run Open In actions on this host",
+          control: createToggleSwitch({
+            id: "toggle-gen-remote-terminal-apps",
+            checked: app.sync.remote_allow_terminal_and_apps ?? true,
+            disabled: !(app.sync.remote_enabled ?? true),
+            ariaLabel: "Allow remote terminal and external app launch",
+            onChange: (checked) => {
+              app.sync.remote_allow_terminal_and_apps = checked;
+              void persistApp();
+            },
+          }),
+        }),
+      );
+    }
   }
   container.appendChild(syncCard);
 

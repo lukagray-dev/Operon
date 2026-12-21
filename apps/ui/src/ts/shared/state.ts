@@ -244,6 +244,18 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
 };
 
 /**
+ * Returns the host whose capabilities & workspace are currently being operated.
+ * On Mobile while connected over P2P WebRTC, this resolves to the remote host's kind
+ * (`"desktop"`, `"vscode"`, or `"chrome"`); otherwise returns `snapshot.hostKind`.
+ */
+export function getEffectiveHostKind(snapshot: AppStateSnapshot): HostKind {
+  if (snapshot.hostKind === "mobile" && snapshot.remoteStatus.connected) {
+    return snapshot.remoteStatus.device?.host ?? "desktop";
+  }
+  return snapshot.hostKind;
+}
+
+/**
  * Resolves whether `host` can currently switch into `targetMode`.
  *
  * On Mobile, `Work` is completely unavailable unless actively connected to a
@@ -564,6 +576,10 @@ export class AppStateManager {
     return this.state.activeMode;
   }
 
+  public getEffectiveHostKind(): HostKind {
+    return getEffectiveHostKind(this.state);
+  }
+
   /**
    * Switches between `research` and `work` modes when permitted on the active surface.
    * Returns `true` if mode changed or already matched, or `false` if blocked (e.g., Mobile -> Work).
@@ -574,18 +590,6 @@ export class AppStateManager {
 
   public setRemotePageOpen(open: boolean): void {
     this.update(open ? { remotePageOpen: true, settingsOpen: false } : { remotePageOpen: false });
-  }
-
-  /**
-   * Returns the effective host surface controlling feature availability:
-   * on connected Mobile, adopts the paired remote host (`desktop`, `vscode`, or `chrome`)
-   * so Right Sidebar tabs and Summary actions mirror the host accurately.
-   */
-  public getEffectiveHostKind(): HostKind {
-    if (this.state.hostKind === "mobile" && this.state.remoteStatus.connected) {
-      return this.state.remoteStatus.device?.host ?? "desktop";
-    }
-    return this.state.hostKind;
   }
 
   public getRemoteControlled(): boolean {

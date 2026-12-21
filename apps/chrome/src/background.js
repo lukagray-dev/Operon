@@ -762,6 +762,39 @@ async function executeBrowserCall(tool, args) {
 }
 
 async function handleReverseRpcRequest(port, msg) {
+  if (msg.method === "host.rpc") {
+    const targetMethod = msg.params && typeof msg.params.method === "string" ? msg.params.method : "";
+    const targetParams =
+      msg.params && msg.params.params && typeof msg.params.params === "object"
+        ? msg.params.params
+        : {};
+    if (targetMethod === "shell.open_external") {
+      const rawUrl = typeof targetParams.url === "string" ? targetParams.url.trim() : "";
+      if (!rawUrl.startsWith("https://") || rawUrl.length <= "https://".length) {
+        port.postMessage({
+          jsonrpc: "2.0",
+          id: msg.id,
+          error: { code: -32602, message: "only https:// URLs are permitted" },
+        });
+        return;
+      }
+      chrome.tabs.create({ url: rawUrl }, () => {
+        port.postMessage({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { ok: true },
+        });
+      });
+      return;
+    }
+    port.postMessage({
+      jsonrpc: "2.0",
+      id: msg.id,
+      error: { code: -32601, message: `Unsupported Chrome host.rpc method: ${targetMethod}` },
+    });
+    return;
+  }
+
   if (msg.method !== "browser.call") {
     port.postMessage({
       jsonrpc: "2.0",

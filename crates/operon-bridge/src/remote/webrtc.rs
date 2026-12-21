@@ -47,6 +47,7 @@ pub enum PeerEvent {
 
 enum PeerCommand {
     SendText(String),
+    SendLatestFrame { key: String, text: String },
     AcceptAnswer(String, oneshot::Sender<Result<(), String>>),
     Shutdown,
 }
@@ -79,6 +80,21 @@ impl WebRtcPeer {
     pub fn send_text(&self, text: impl Into<String>) -> Result<(), String> {
         self.cmd_tx
             .send(PeerCommand::SendText(text.into()))
+            .map_err(|_| "WebRTC DataChannel peer is closed".to_string())
+    }
+
+    /// Enqueues a coalesced preview frame keyed by `key` (latest-frame-wins so stale
+    /// browser screenshots never stall correlated RPC traffic).
+    pub fn send_latest_frame(
+        &self,
+        key: impl Into<String>,
+        text: impl Into<String>,
+    ) -> Result<(), String> {
+        self.cmd_tx
+            .send(PeerCommand::SendLatestFrame {
+                key: key.into(),
+                text: text.into(),
+            })
             .map_err(|_| "WebRTC DataChannel peer is closed".to_string())
     }
 
@@ -380,6 +396,8 @@ async fn run_peer_loop(
 
     let mut channel_id: Option<ChannelId> = None;
     let mut outbound_queue: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    let mut latest_frames: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
     let mut reassembler = Reassembler::default();
     let mut last_activity = Instant::now();
     let mut keepalive_timer = tokio::time::interval(KEEPALIVE_INTERVAL);
@@ -388,6 +406,22 @@ async fn run_peer_loop(
     let close_reason: String;
 
     loop {
+        // When primary RPC/control queue is empty, promote one coalesced latest preview frame.
+        if outbound_queue.is_empty()
+            && let Some((_, next_preview)) = latest_frames.pop_first()
+        {
+            if next_preview.len() > MAX_DC_MESSAGE_BYTES {
+                tracing::warn!(
+                    "dropping oversized preview frame ({} bytes > {MAX_DC_MESSAGE_BYTES})",
+                    next_preview.len()
+                );
+            } else {
+                for frame in encode_packet_frames(&next_preview) {
+                    outbound_queue.push_back(frame);
+                }
+            }
+        }
+
         // Flush queued JSON frames while SCTP send window has room.
         if let Some(cid) = channel_id {
             while let Some(front) = outbound_queue.front() {
@@ -547,9 +581,20 @@ async fn run_peer_loop(
             cmd_opt = cmd_rx.recv() => {
                 match cmd_opt {
                     Some(PeerCommand::SendText(text)) => {
-                        for frame in encode_packet_frames(&text) {
-                            outbound_queue.push_back(frame);
+                        if text.len() > MAX_DC_MESSAGE_BYTES {
+                            tracing::warn!(
+                                "dropping oversized outbound DC message ({} bytes > {MAX_DC_MESSAGE_BYTES})",
+                                text.len()
+                            );
+                        } else {
+                            for frame in encode_packet_frames(&text) {
+                                outbound_queue.push_back(frame);
+                            }
                         }
+                    }
+                    Some(PeerCommand::SendLatestFrame { key, text }) => {
+                        // Latest-frame-wins: overwrite any unsent preview frame for this key.
+                        latest_frames.insert(key, text);
                     }
                     Some(PeerCommand::AcceptAnswer(sdp_str, reply)) => {
                         let result = match pending_offer.take() {

@@ -111,7 +111,19 @@ pub enum DcPacket {
     Bye,
 }
 
-/// Mirrors the active screen, panel, model, and approval state between host and Mobile
+/// Lightweight descriptor for an open Right Sidebar tab mirrored over Remote Control.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteMirroredTab {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// Mirrors the active screen, panel, tabs, model, and approval state between host and Mobile
 /// for full AnyDesk-style control.
 ///
 /// Matches `RemoteUiState` in `apps/ui/src/ts/shared/types.ts` 1:1.
@@ -135,6 +147,16 @@ pub struct RemoteUiState {
     #[serde(default)]
     pub right_sidebar_tab: Option<String>,
     #[serde(default)]
+    pub right_sidebar_tabs: Option<Vec<RemoteMirroredTab>>,
+    #[serde(default)]
+    pub right_sidebar_active_tab_id: Option<String>,
+    #[serde(default)]
+    pub review_scope: Option<String>,
+    #[serde(default)]
+    pub review_selected_file: Option<String>,
+    #[serde(default)]
+    pub remote_browser_url: Option<String>,
+    #[serde(default)]
     pub auto_approve: bool,
     #[serde(default)]
     pub selected_model_by_mode: Option<serde_json::Value>,
@@ -145,10 +167,13 @@ pub struct RemoteUiState {
 }
 
 /// High-frequency, fire-and-forget UI interaction event (live typing, popover toggles,
-/// sidebar search, button presses) streamed directly over the P2P DataChannel.
+/// sidebar search, scroll, explorer/review selection, browser frames/input) streamed
+/// directly over the P2P DataChannel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteLiveEvent {
-    /// Event kind (`"draft_text"`, `"popover"`, `"sidebar_search"`, `"focus_composer"`, `"click"`, `"right_tab"`).
+    /// Event kind (`"draft_text"`, `"popover"`, `"sidebar_search"`, `"focus_composer"`,
+    /// `"click"`, `"right_tab"`, `"scroll"`, `"explorer_open"`, `"review_select"`,
+    /// `"browser_frame"`, `"browser_input"`).
     pub kind: String,
     #[serde(default)]
     pub text: Option<String>,
@@ -171,6 +196,12 @@ pub struct RemoteHostInfo {
     pub version: String,
     #[serde(default)]
     pub workspace_dir: Option<String>,
+    #[serde(default = "default_true")]
+    pub allow_terminal_and_apps: bool,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 /// Current Unix timestamp in milliseconds.

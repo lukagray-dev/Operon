@@ -49,58 +49,68 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(not(mobile))]
 use tauri::{
-    AppHandle, Manager, State, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
-    WindowEvent,
+    AppHandle, Emitter, Manager, State, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 
 #[cfg(not(mobile))]
 static WINDOW_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
 /// Mobile IPC command: invokes the embedded async `RpcRouter` directly in-process
-/// (handling Mobile `shell.open_external` via Android `Intent.ACTION_VIEW` when applicable).
+/// (handling Mobile `shell.open_external` via Android `Intent.ACTION_VIEW` when disconnected
+/// or when `params.local_only == true`; proxying to the remote host otherwise).
 #[cfg(mobile)]
 #[tauri::command]
 async fn rpc_call(router: State<'_, RpcRouter>, payload: String) -> Result<String, String> {
     if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&payload)
         && parsed.get("method").and_then(serde_json::Value::as_str) == Some("shell.open_external")
     {
-        let id = parsed.get("id").cloned().unwrap_or(serde_json::Value::Null);
-        let raw_url = parsed
+        let params = parsed
             .get("params")
-            .and_then(|p| p.get("url"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("");
-        match validate_external_https_url(raw_url) {
-            Ok(url) => {
-                #[cfg(target_os = "android")]
-                let launch_res = mobile_auth::open_android_external_url(&url);
-                #[cfg(not(target_os = "android"))]
-                let launch_res: Result<(), String> = {
-                    let _ = url;
-                    Err("shell.open_external is not implemented on this mobile OS".to_string())
-                };
-                return Ok(match launch_res {
-                    Ok(()) => serde_json::json!({
+            .unwrap_or(&serde_json::Value::Null);
+        let should_proxy = router
+            .state()
+            .remote_client
+            .should_proxy_to_remote("shell.open_external", params)
+            .await;
+        if !should_proxy {
+            let id = parsed.get("id").cloned().unwrap_or(serde_json::Value::Null);
+            let raw_url = params
+                .get("url")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            match validate_external_https_url(raw_url) {
+                Ok(url) => {
+                    #[cfg(target_os = "android")]
+                    let launch_res = mobile_auth::open_android_external_url(&url);
+                    #[cfg(not(target_os = "android"))]
+                    let launch_res: Result<(), String> = {
+                        let _ = url;
+                        Err("shell.open_external is not implemented on this mobile OS".to_string())
+                    };
+                    return Ok(match launch_res {
+                        Ok(()) => serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": { "ok": true }
+                        })
+                        .to_string(),
+                        Err(err) => serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": { "code": -32603, "message": err }
+                        })
+                        .to_string(),
+                    });
+                }
+                Err(err) => {
+                    return Ok(serde_json::json!({
                         "jsonrpc": "2.0",
                         "id": id,
-                        "result": { "ok": true }
+                        "error": { "code": -32602, "message": err }
                     })
-                    .to_string(),
-                    Err(err) => serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "error": { "code": -32603, "message": err }
-                    })
-                    .to_string(),
-                });
-            }
-            Err(err) => {
-                return Ok(serde_json::json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "error": { "code": -32602, "message": err }
-                })
-                .to_string());
+                    .to_string());
+                }
             }
         }
     }
@@ -109,6 +119,90 @@ async fn rpc_call(router: State<'_, RpcRouter>, payload: String) -> Result<Strin
         .handle_json_str(&payload)
         .await
         .ok_or_else(|| "notification produced no JSON-RPC response".to_string())
+}
+
+/// Dispatches a daemon-initiated `host.rpc` request received from a connected Mobile peer
+/// against the Desktop window's native browser, terminal, or shell launchers.
+#[cfg(not(mobile))]
+pub(crate) async fn dispatch_remote_host_rpc(
+    app: &AppHandle,
+    method: &str,
+    params: &Value,
+) -> Result<Value, (i32, String)> {
+    let pick_window = || -> Result<Window, (i32, String)> {
+        let windows = app.windows();
+        windows
+            .get("main")
+            .or_else(|| windows.values().next())
+            .cloned()
+            .ok_or_else(|| (-32000, "No active Operon Desktop window is open.".to_string()))
+    };
+
+    if method.starts_with("browser.") {
+        let window = pick_window()?;
+        let browsers = app
+            .try_state::<browser::Browsers>()
+            .ok_or_else(|| (-32000, "Built-in Desktop browser is unavailable.".to_string()))?;
+        let is_nav = method == "browser.navigate";
+        let tab_id_opt = params.get("tabId").and_then(Value::as_str).map(str::to_string);
+        let url_opt = params.get("url").and_then(Value::as_str).map(str::to_string);
+        let result = browsers
+            .dispatch(&window, method, params)
+            .await
+            .map_err(|err| (-32602, err))?;
+        // Mirror remotely-opened/navigated browser tabs inside Desktop's real UI right away.
+        if is_nav
+            && let (Some(tab_id), Some(url)) = (tab_id_opt, url_opt)
+        {
+            let notif = json!({
+                "jsonrpc": "2.0",
+                "method": "browser.agent_open_tab",
+                "params": { "tabId": tab_id, "url": url }
+            })
+            .to_string();
+            let _ = app.emit_to(window.label(), "operon:rpc", notif);
+        }
+        return Ok(result);
+    }
+
+    if method.starts_with("terminal.") {
+        let window = pick_window()?;
+        let terminals = app
+            .try_state::<terminal::Terminals>()
+            .ok_or_else(|| (-32000, "Desktop terminal host is unavailable.".to_string()))?
+            .inner()
+            .clone();
+        let method_owned = method.to_owned();
+        let params_owned = params.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            terminals.dispatch(window, &method_owned, params_owned)
+        })
+        .await
+        .map_err(|e| (-32603, e.to_string()))?
+        .map_err(|e| (-32602, e));
+    }
+
+    match method {
+        "shell.open_external" => {
+            let raw_url = params.get("url").and_then(Value::as_str).unwrap_or("");
+            let url = validate_external_https_url(raw_url).map_err(|e| (-32602, e))?;
+            open_external_browser(&url).map_err(|e| (-32603, e))?;
+            Ok(json!({ "ok": true }))
+        }
+        "shell.open_in" => {
+            let target = params.get("target").and_then(Value::as_str).unwrap_or("");
+            let path = params.get("path").and_then(Value::as_str).unwrap_or("");
+            open_in_external_app(target, path).map_err(|e| (-32602, e))?;
+            Ok(json!({ "ok": true }))
+        }
+        "shell.notify" => {
+            let title = params.get("title").and_then(Value::as_str).unwrap_or("Operon");
+            let body = params.get("body").and_then(Value::as_str).unwrap_or("");
+            show_native_notification(title, body);
+            Ok(json!({ "ok": true }))
+        }
+        _ => Err((-32601, format!("Unsupported host.rpc method: {method}"))),
+    }
 }
 
 /// Validates that an external URL uses `https://` and contains no whitespace or

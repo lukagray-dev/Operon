@@ -11,6 +11,7 @@ use std::env;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -285,19 +286,75 @@ fn route_daemon_line(
         }
     }
 
+    // Handle daemon-initiated generic reverse-RPC (`host.rpc` -> `rev_<ULID>`) for remote
+    // Mobile control of Desktop `browser.*`, `terminal.*`, and `shell.*`.
+    if let Some(ref parsed) = parsed_line
+        && parsed.get("method").and_then(Value::as_str) == Some("host.rpc")
+        && let Some(id_val) = parsed.get("id").cloned()
+        && let Some(app) = app_handle.cloned()
+    {
+        let method_opt = parsed
+            .get("params")
+            .and_then(|p| p.get("method"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let params = parsed
+            .get("params")
+            .and_then(|p| p.get("params"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let stdin_reply = Arc::clone(stdin);
+        tauri::async_runtime::spawn(async move {
+            let reply = match method_opt {
+                Some(method) => match crate::dispatch_remote_host_rpc(&app, &method, &params).await
+                {
+                    Ok(result) => serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id_val,
+                        "result": result,
+                    }),
+                    Err((code, message)) => serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id_val,
+                        "error": { "code": code, "message": message },
+                    }),
+                },
+                None => serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id_val,
+                    "error": { "code": -32602, "message": "Missing host.rpc target method" },
+                }),
+            };
+            let _ = write_stdin_line(&stdin_reply, &reply.to_string());
+        });
+        return;
+    }
+
     // Unsolicited notifications (`storage.changed`, `session.event`) carry no `id`.
     if let Some(app) = app_handle {
-        if parsed_line
+        if let Some(method) = parsed_line
             .as_ref()
             .and_then(|v| v.get("method"))
             .and_then(Value::as_str)
-            == Some("storage.changed")
         {
-            if let Some(state) = app.try_state::<crate::desktop_behavior::DesktopBehaviorState>() {
-                state.reload_from_disk(app);
-            }
-            if let Some(browsers) = app.try_state::<crate::browser::Browsers>() {
-                browsers.reload_config();
+            if method == "storage.changed" {
+                if let Some(state) =
+                    app.try_state::<crate::desktop_behavior::DesktopBehaviorState>()
+                {
+                    state.reload_from_disk(app);
+                }
+                if let Some(browsers) = app.try_state::<crate::browser::Browsers>() {
+                    browsers.reload_config();
+                }
+            } else if method == "remote.host_connection_changed"
+                && let Some(controlled) = parsed_line
+                    .as_ref()
+                    .and_then(|v| v.get("params"))
+                    .and_then(|p| p.get("controlled"))
+                    .and_then(Value::as_bool)
+                && let Some(bridge) = app.try_state::<DaemonBridge>()
+            {
+                bridge.set_remote_controlled(controlled);
             }
         }
         let _ = app.emit("operon:rpc", line.to_string());
@@ -309,6 +366,7 @@ fn route_daemon_line(
 pub struct DaemonBridge {
     process: AsyncMutex<Option<Arc<DaemonProcess>>>,
     app_handle: OnceLock<AppHandle>,
+    remote_controlled: AtomicBool,
 }
 
 impl DaemonBridge {
@@ -316,6 +374,41 @@ impl DaemonBridge {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Updates whether a remote Mobile peer is actively controlling this Desktop host.
+    pub fn set_remote_controlled(&self, controlled: bool) {
+        self.remote_controlled.store(controlled, Ordering::SeqCst);
+    }
+
+    /// Returns `true` while a remote Mobile peer is actively controlling this Desktop host.
+    #[must_use]
+    pub fn is_remote_controlled(&self) -> bool {
+        self.remote_controlled.load(Ordering::SeqCst)
+    }
+
+    /// Forwards a host-shell notification (`terminal.output`, `terminal.exit`,
+    /// `browser.agent_open_tab`, etc.) to `operon` daemon strictly when a remote peer is active.
+    pub fn emit_host_event(&self, method: &str, params: Value) {
+        if !self.is_remote_controlled() {
+            return;
+        }
+        let Ok(guard) = self.process.try_lock() else {
+            return;
+        };
+        let Some(proc_arc) = guard.as_ref() else {
+            return;
+        };
+        let notif = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "host.event",
+            "params": {
+                "method": method,
+                "params": params,
+            },
+        })
+        .to_string();
+        let _ = write_stdin_line(&proc_arc.stdin, &notif);
     }
 
     /// Registers the Tauri [`AppHandle`] so unsolicited notifications forward to WebViews.

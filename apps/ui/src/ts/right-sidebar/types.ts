@@ -66,6 +66,7 @@ export type RightSidebarLayoutMode = "hidden" | "docked" | "overlay";
  */
 export interface RightSidebarDisplayModel {
   hostKind: HostKind;
+  effectiveHostKind: HostKind;
   mode: SessionMode;
   sessionId: string | null;
   media: SummaryMediaItem[];

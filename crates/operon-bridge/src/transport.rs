@@ -31,6 +31,12 @@ pub type SinkFuture<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send
 pub trait RpcSink: Send + Sync {
     /// Writes a single compact JSON-RPC 2.0 frame to the host transport.
     fn send_frame<'a>(&'a self, json: &'a str) -> SinkFuture<'a>;
+
+    /// Sends a coalesced latest-frame-wins preview update keyed by `key`.
+    /// Defaults to [`RpcSink::send_frame`] for transports without coalescing.
+    fn send_latest_frame<'a>(&'a self, _key: &'a str, json: &'a str) -> SinkFuture<'a> {
+        self.send_frame(json)
+    }
 }
 
 /// Serializes `value` as compact JSON and sends it via `sink`.
@@ -217,6 +223,22 @@ impl BroadcastSink {
         };
         for (key, sink) in targets {
             if sink.send_frame(json).await.is_err() {
+                self.remotes.write().await.remove(&key);
+            }
+        }
+    }
+
+    /// Sends a coalesced latest-frame-wins preview notification strictly to remote sinks.
+    pub async fn send_latest_to_remotes_only(&self, frame_key: &str, json: &str) {
+        let targets: Vec<(String, Arc<dyn RpcSink>)> = {
+            let guard = self.remotes.read().await;
+            guard
+                .iter()
+                .map(|(k, v)| (k.clone(), Arc::clone(v)))
+                .collect()
+        };
+        for (key, sink) in targets {
+            if sink.send_latest_frame(frame_key, json).await.is_err() {
                 self.remotes.write().await.remove(&key);
             }
         }

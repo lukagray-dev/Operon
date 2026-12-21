@@ -330,6 +330,64 @@ impl BridgeState {
         )
     }
 
+    /// Sends a host-shell reverse-RPC call (`host.rpc`) strictly to the local primary transport
+    /// (Tauri Desktop, VS Code extension host, or Chrome MV3 worker) and awaits its correlated reply.
+    pub async fn forward_to_host_shell(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: std::time::Duration,
+    ) -> Result<Value, RpcError> {
+        let Some(primary) = self.broadcast_sink.primary() else {
+            return Err(RpcError::new(
+                crate::protocol::ERR_INTERNAL,
+                format!("Host shell is unavailable for '{method}'"),
+            ));
+        };
+        let rev_id = format!("rev_{}", ulid::Ulid::new());
+        let rev_key = crate::protocol::rpc_id_key(&serde_json::Value::String(rev_id.clone()))
+            .unwrap_or_else(|| format!("s:{rev_id}"));
+        let (tx, rx) = oneshot::channel();
+        self.pending_reverse_calls
+            .lock()
+            .await
+            .insert(rev_key.clone(), tx);
+
+        let frame = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": rev_id,
+            "method": "host.rpc",
+            "params": {
+                "method": method,
+                "params": params,
+            },
+        })
+        .to_string();
+
+        if let Err(err) = primary.send_frame(&frame).await {
+            self.pending_reverse_calls.lock().await.remove(&rev_key);
+            return Err(RpcError::new(
+                crate::protocol::ERR_INTERNAL,
+                format!("Failed sending host.rpc '{method}': {err}"),
+            ));
+        }
+
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err(RpcError::new(
+                crate::protocol::ERR_INTERNAL,
+                format!("Host shell closed before replying to '{method}'"),
+            )),
+            Err(_) => {
+                self.pending_reverse_calls.lock().await.remove(&rev_key);
+                Err(RpcError::new(
+                    crate::protocol::ERR_INTERNAL,
+                    format!("Timed out waiting for host shell '{method}'"),
+                ))
+            }
+        }
+    }
+
     /// Starts the 150ms debounced filesystem watcher over `paths` and returns the
     /// watcher handle alongside the receiver consumed by `host::event_pump`.
     pub fn start_watcher(
@@ -454,6 +512,23 @@ impl RpcRouter {
         }
 
         // Notifications without `id` never produce a JSON-RPC response frame.
+        // `host.event` notifications emitted by the parent host shell (e.g. `terminal.output`,
+        // `terminal.exit`, `browser.agent_open_tab`) fan out strictly to attached remote peers
+        // without echoing back into the host's own primary sink.
+        if env.id.is_none()
+            && env.method.as_deref() == Some("host.event")
+            && let Some(ev_method) = env.params.get("method").and_then(Value::as_str)
+        {
+            let ev_params = env.params.get("params").cloned().unwrap_or(Value::Null);
+            let notif = serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": ev_method,
+                "params": ev_params,
+            })
+            .to_string();
+            self.state.broadcast_sink.send_to_remotes_only(&notif).await;
+            return None;
+        }
         let id = env.id?;
 
         let method = match env.method {
@@ -648,7 +723,16 @@ mod tests {
             "viewer.agent_diff",
             "viewer.media",
         ] {
-            assert!(!crate::remote::host::is_allowed_remote_method(method));
+            assert!(crate::remote::host::is_allowed_remote_method(method));
+        }
+        for blocked in [
+            "window.close",
+            "window.exit",
+            "updater.restart",
+            "shell.open_settings",
+            "shell.pick_directory",
+        ] {
+            assert!(!crate::remote::host::is_allowed_remote_method(blocked));
         }
     }
 

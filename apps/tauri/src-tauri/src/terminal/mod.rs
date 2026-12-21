@@ -226,4 +226,7 @@ impl Terminals {
 fn emit(window: &Window, method: &str, params: Value) {
     let frame = json!({"jsonrpc": "2.0", "method": method, "params": params});
     let _ = window.emit_to(window.label(), "operon:rpc", frame.to_string());
+    if let Some(bridge) = window.try_state::<crate::daemon::DaemonBridge>() {
+        bridge.emit_host_event(method, params);
+    }
 }

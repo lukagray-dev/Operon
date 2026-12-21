@@ -589,7 +589,7 @@ export function renderRightSidebarSecondTopbar(
     });
 
     const canCommit =
-      model.hostKind === "desktop" &&
+      model.effectiveHostKind === "desktop" &&
       revModel.scope === "uncommitted" &&
       revModel.liveCommitBranch &&
       revModel.allScopeFilesCount &&
@@ -600,7 +600,7 @@ export function renderRightSidebarSecondTopbar(
         ? "Commit in progress"
         : "Commit requires uncommitted changes on a branch at the repository root";
     }
-    if (model.hostKind === "desktop") {
+    if (model.effectiveHostKind === "desktop") {
       const refresh = document.createElement("button");
       refresh.type = "button";
       refresh.className = "right-sidebar-topbar-btn";

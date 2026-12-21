@@ -126,6 +126,9 @@ fn tab_id(params: &Value) -> Result<&str> {
 fn notify(app: &tauri::AppHandle, owner: &str, method: &str, params: Value) {
     let frame = json!({"jsonrpc": "2.0", "method": method, "params": params}).to_string();
     let _ = app.emit_to(EventTarget::webview(owner), "operon:rpc", frame);
+    if let Some(bridge) = app.try_state::<crate::daemon::DaemonBridge>() {
+        bridge.emit_host_event(method, params);
+    }
 }
 
 impl Browsers {
@@ -514,6 +517,81 @@ impl Browsers {
                 tab.picker_generation.fetch_add(1, Ordering::Relaxed);
                 platform::cancel_picker(&view).await;
                 Ok(Value::Null)
+            }
+            "browser.remote_subscribe" => {
+                let enabled = params
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                notify(
+                    window.app_handle(),
+                    window.label(),
+                    "browser.remote_subscribe",
+                    json!({ "tabId": id, "enabled": enabled }),
+                );
+                Ok(json!({ "ok": true }))
+            }
+            "browser.remote_input" => {
+                let kind = params
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                match kind {
+                    "click" => {
+                        let xr = params
+                            .get("x_ratio")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(-1.0)
+                            .clamp(0.0, 1.0);
+                        let yr = params
+                            .get("y_ratio")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(-1.0)
+                            .clamp(0.0, 1.0);
+                        let js = format!(
+                            "(() => {{ \
+                                const x = Math.round({xr} * window.innerWidth); \
+                                const y = Math.round({yr} * window.innerHeight); \
+                                const el = document.elementFromPoint(x, y); \
+                                if (!el) return false; \
+                                if (typeof el.focus === 'function') el.focus(); \
+                                el.dispatchEvent(new MouseEvent('click', {{ bubbles: true, cancelable: true, clientX: x, clientY: y }})); \
+                                return true; \
+                            }})()"
+                        );
+                        platform::eval(&view, &js).await?;
+                        Ok(json!({ "ok": true }))
+                    }
+                    "scroll" => {
+                        let delta_y = params
+                            .get("delta_y")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0)
+                            .clamp(-4000.0, 4000.0);
+                        let js = format!(
+                            "(() => {{ window.scrollBy({{ top: {delta_y}, left: 0, behavior: 'auto' }}); return true; }})()"
+                        );
+                        platform::eval(&view, &js).await?;
+                        Ok(json!({ "ok": true }))
+                    }
+                    "key" => {
+                        let key = params.get("key").and_then(Value::as_str).unwrap_or("");
+                        if matches!(key, "Enter" | "Escape" | "ArrowDown" | "ArrowUp" | "Tab" | "Backspace") {
+                            let encoded = serde_json::to_string(key).unwrap_or_else(|_| "\"\"".into());
+                            let js = format!(
+                                "(() => {{ \
+                                    const target = document.activeElement || document.body; \
+                                    target.dispatchEvent(new KeyboardEvent('keydown', {{ key: {encoded}, bubbles: true, cancelable: true }})); \
+                                    target.dispatchEvent(new KeyboardEvent('keyup', {{ key: {encoded}, bubbles: true }})); \
+                                    return true; \
+                                }})()"
+                            );
+                            platform::eval(&view, &js).await?;
+                        }
+                        Ok(json!({ "ok": true }))
+                    }
+                    other => Err(format!("Unsupported browser.remote_input kind: '{other}'")),
+                }
             }
             _ => Err("Unknown browser action.".to_owned()),
         }

@@ -465,6 +465,59 @@ export function activate(context: vscode.ExtensionContext): void {
   terminalRingRef = attachTerminalCapture(context, vscode.window);
   void syncVsCodeAllowedDirectories(daemon);
 
+  // Execute daemon-initiated `host.rpc` requests forwarded from connected Mobile peers.
+  daemon.onReverseRequest(async (method, params) => {
+    try {
+      if (method === "shell.open_file" || method === "shell.open_diff") {
+        await fileViewer.open(method, params);
+        return { result: { ok: true } };
+      }
+      if (method === "shell.open_browser") {
+        const href = params.url;
+        if (typeof href !== "string") throw new Error("Expected a URL");
+        const url = new URL(href);
+        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+          throw new Error("Expected an HTTP or HTTPS URL without credentials");
+        }
+        await vscode.commands.executeCommand("simpleBrowser.show", url.href);
+        return { result: { ok: true } };
+      }
+      if (method === "shell.open_external") {
+        const url = validateHttpsExternalUrl(typeof params.url === "string" ? params.url : "");
+        await vscode.env.openExternal(vscode.Uri.parse(url));
+        return { result: { ok: true } };
+      }
+      if (method === "shell.open_in") {
+        const target = typeof params.target === "string" ? params.target : "";
+        const targetPath = typeof params.path === "string" ? params.path : "";
+        await handleShellOpenIn(target, targetPath);
+        return { result: { ok: true } };
+      }
+      if (method === "shell.notify") {
+        const title = typeof params.title === "string" ? params.title.trim() : "";
+        const body = typeof params.body === "string" ? params.body.trim() : "";
+        const message = title && body ? `${title}: ${body}` : title || body;
+        if (message) void vscode.window.showInformationMessage(message);
+        return { result: { ok: true } };
+      }
+      if (method === "terminal.read_recent") {
+        const maxLines =
+          typeof params.max_lines === "number"
+            ? Math.max(1, Math.min(200, Math.floor(params.max_lines)))
+            : 200;
+        const snap = terminalRingRef
+          ? terminalRingRef.readRecent(maxLines, 16_000)
+          : { text: "", lineCount: 0, shellIntegrationActive: false };
+        return { result: snap };
+      }
+      return { error: { code: -32601, message: `Unsupported VS Code host.rpc method: ${method}` } };
+    } catch (err) {
+      return {
+        error: { code: -32603, message: err instanceof Error ? err.message : String(err) },
+      };
+    }
+  });
+
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       void syncVsCodeAllowedDirectories(daemon);

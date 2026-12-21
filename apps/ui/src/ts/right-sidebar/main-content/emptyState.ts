@@ -165,7 +165,7 @@ export function buildSessionSections(
     button.onclick = () => {
       leaveFloatingSummary(button);
       if (action.id === "browser") {
-        if (model.hostKind === "desktop") openBrowser();
+        if (model.effectiveHostKind === "desktop") openBrowser();
         else openAppLink("https://www.google.com/");
       } else {
         rightSidebarState.openTab({
@@ -254,7 +254,7 @@ export function buildSessionSections(
   }
 
   // Mobile shows todos inline only (no Summary Panel section).
-  if (!isResearch && model.hostKind !== "mobile" && todos.length > 0) {
+  if (!isResearch && model.effectiveHostKind !== "mobile" && todos.length > 0) {
     const completed = todos.filter((t) => t.status === "completed").length;
     const filteredTodos = todos.filter((todo) =>
       [todo.content, todo.status, todo.id].some((v) => v.toLowerCase().includes(query)),
@@ -344,7 +344,7 @@ export function buildSessionSections(
   }
   if (isResearch) appendChats();
 
-  if (!isResearch && model.hostKind !== "vscode") {
+  if (!isResearch && model.effectiveHostKind !== "vscode") {
     section("Modified Files", model.totalModifiedCount, model.modifiedFiles, (file) => {
       const row = itemButton(file.fileName, "icon-right-sidebar-open-file");
       row.className = "right-sidebar-modified-row";
@@ -419,7 +419,8 @@ export function renderRightSidebarEmptyState(
     inputEl.id = "right-sidebar-search-input";
     inputEl.className = "right-sidebar-search-input";
     inputEl.type = "text";
-    inputEl.placeholder = model.hostKind === "desktop" ? "Search or enter a URL" : "Search session";
+    inputEl.placeholder =
+      model.effectiveHostKind === "desktop" ? "Search or enter a URL" : "Search session";
     inputEl.setAttribute("aria-label", inputEl.placeholder);
     inputEl.autocomplete = "off";
     inputEl.spellcheck = false;
@@ -433,7 +434,7 @@ export function renderRightSidebarEmptyState(
         event.preventDefault();
         event.stopPropagation();
         rightSidebarState.setSearchQuery("");
-      } else if (model.hostKind === "desktop" && event.key === "Enter" && inputEl) {
+      } else if (model.effectiveHostKind === "desktop" && event.key === "Enter" && inputEl) {
         event.preventDefault();
         openBrowser(inputEl.value);
       }

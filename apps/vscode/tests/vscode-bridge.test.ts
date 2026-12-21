@@ -96,3 +96,53 @@ test("DaemonClient completes live JSON-RPC 2.0 roundtrip against operon binary",
     client.dispose();
   }
 });
+
+test("DaemonClient dispatches host.rpc reverse requests back to daemon stdin", () => {
+  const client = new DaemonClient("operon");
+  const written: string[] = [];
+  let captured: { method: string; params: Record<string, unknown> } | null = null;
+  client.onReverseRequest(async (method, params) => {
+    captured = { method, params };
+    return { result: { ok: true } };
+  });
+
+  // Exercise the internal line handler with a synthetic child stdin writer.
+  const anyClient = client as unknown as {
+    child: { killed: boolean; stdin: { write: (s: string) => void } };
+    handleStdoutLine: (line: string) => void;
+  };
+  anyClient.child = {
+    killed: false,
+    stdin: {
+      write: (chunk: string) => written.push(chunk),
+    },
+  };
+
+  anyClient.handleStdoutLine(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: "rev_test_1",
+      method: "host.rpc",
+      params: { method: "shell.open_browser", params: { url: "https://example.com" } },
+    }),
+  );
+
+  return new Promise<void>((resolvePromise) => {
+    setImmediate(() => {
+      assert.deepEqual(captured, {
+        method: "shell.open_browser",
+        params: { url: "https://example.com" },
+      });
+      assert.equal(written.length, 1);
+      const reply = JSON.parse(written[0]) as {
+        jsonrpc: string;
+        id: string;
+        result?: { ok?: boolean };
+      };
+      assert.equal(reply.jsonrpc, "2.0");
+      assert.equal(reply.id, "rev_test_1");
+      assert.equal(reply.result?.ok, true);
+      resolvePromise();
+    });
+  });
+});

@@ -6,7 +6,7 @@
  */
 
 import { isSummaryPanelEligible } from "../summary-panel/state.js";
-import type { AppStateSnapshot } from "../../shared/state.js";
+import { getEffectiveHostKind, type AppStateSnapshot } from "../../shared/state.js";
 import type { SessionBundle, SessionMode, SessionSummary } from "../../shared/types.js";
 import type { FloatingMenuCoords, TopbarDisplayModel } from "./types.js";
 
@@ -37,9 +37,12 @@ export function buildTopbarDisplayModel(
 
   const hasActiveSession = activeSession !== null;
   const host = snapshot.hostKind;
+  const effectiveHost = getEffectiveHostKind(snapshot);
   const isMobile = host === "mobile";
   const isDesktop = host === "desktop";
   const isVsCode = host === "vscode";
+  const isEffectiveMobile = effectiveHost === "mobile";
+  const isEffectiveVsCode = effectiveHost === "vscode";
   const isResearchMode = snapshot.activeMode === "research";
   const canShowSummary = isSummaryPanelEligible(snapshot, sessions);
 
@@ -69,12 +72,15 @@ export function buildTopbarDisplayModel(
     overflowRightSidebarInMore: isMobile && hasActiveSession,
     overflowSettingsInMore: isMobile && hasActiveSession,
 
-    canCopyWorkingDir: !isMobile && Boolean(activeSession?.workspace_dir),
-    canOpenIn: !isResearchMode && !isMobile && !isVsCode,
+    canCopyWorkingDir: !isEffectiveMobile && Boolean(activeSession?.workspace_dir),
+    canOpenIn: !isResearchMode && !isEffectiveMobile && !isEffectiveVsCode,
     canOpenWorkspaceTargets:
-      !isResearchMode && !isMobile && !isVsCode && Boolean(activeSession?.workspace_dir),
+      !isResearchMode &&
+      !isEffectiveMobile &&
+      !isEffectiveVsCode &&
+      Boolean(activeSession?.workspace_dir),
     canMoveToProject:
-      !isMobile &&
+      !isEffectiveMobile &&
       activeSession !== null &&
       activeSession.mode === "work" &&
       activeSession.connector_id === null,

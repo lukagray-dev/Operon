@@ -136,7 +136,7 @@ export function renderRightSidebar(): void {
 
   const enteringTab = visibleTabId !== model.activeTabId;
   visibleTabId = model.activeTabId;
-  if (enteringTab && model.hostKind === "desktop") {
+  if (enteringTab && model.effectiveHostKind === "desktop") {
     if (model.activeTab?.kind === "review") reviewState.refresh();
     if (model.activeTab?.kind === "explorer") invalidateEditor();
   }

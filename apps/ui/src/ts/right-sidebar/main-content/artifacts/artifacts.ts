@@ -73,7 +73,7 @@ export function renderArtifactsView(container: HTMLElement, tab: RightSidebarTab
       openInExplorerBtn.type = "button";
       openInExplorerBtn.className = "artifacts-empty-action";
       openInExplorerBtn.textContent =
-        appState.getHostKind() === "vscode" ? "Open in Editor" : "Inspect in Explorer";
+        appState.getEffectiveHostKind() === "vscode" ? "Open in Editor" : "Inspect in Explorer";
       openInExplorerBtn.addEventListener("click", () => {
         void openArtifactSource(docModel.filePath, docModel.title);
       });

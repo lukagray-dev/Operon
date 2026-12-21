@@ -276,7 +276,7 @@ export function renderExplorerEditor(parent: HTMLElement, filePath: string | und
     }
     editor.textContent = "Loading file...";
     try {
-      const desktop = appState.getHostKind() === "desktop";
+      const desktop = appState.getEffectiveHostKind() === "desktop";
       const file =
         desktop && session_id
           ? await readFile(request ?? { session_id, path: openedPath, ranges: [] })

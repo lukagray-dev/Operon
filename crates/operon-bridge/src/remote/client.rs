@@ -7,14 +7,16 @@
 //!   Firebase SSE on `/answer.json`, closing the SSE immediately and deleting signaling
 //!   nodes once the `"operon-rpc"` DataChannel opens.
 //! - Implements **full AnyDesk-style thin-controller routing**: when connected, ALL
-//!   application RPCs (`session.*` for both Work & Research, `workspace.*`, `settings.*`,
-//!   `provider.*`, `mcp.*`, `cron.*`, `side_chat.*`, `approval.respond`, `ask.respond`,
+//!   application RPCs (`session.*` for both Work & Research, `workspace.*`, `viewer.*`,
+//!   `browser.*`, `terminal.*`, `settings.*`, `provider.*`, `mcp.*`, `cron.*`,
+//!   `side_chat.*`, `approval.respond`, `ask.respond`, `shell.{open_external,open_browser,open_in,open_file,open_diff}`,
 //!   `remote.ui_sync`, `remote.request_ui_snapshot`, `remote.host_info`) execute on the
 //!   remote host while `remote.{devices,connect,disconnect,status}`, `auth.*`, `sync.*`,
-//!   `system.ping`, and `system.info` stay strictly local on Mobile.
+//!   `voice.*`, `system.ping`, `system.info`, and local-only `shell.*` calls stay on Mobile.
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use operon_rs::config::ConfigStore;
@@ -37,14 +39,32 @@ use super::signaling::FirebaseSignalingClient;
 use super::webrtc::{IceGatherOptions, PeerEvent, WebRtcPeer, create_offer_session};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
-const RPC_TIMEOUT: Duration = Duration::from_secs(25);
+const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+const LONG_RPC_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn rpc_timeout_for(raw_json: &str) -> Duration {
+    let method = serde_json::from_str::<Value>(raw_json)
+        .ok()
+        .and_then(|v| v.get("method").and_then(Value::as_str).map(str::to_string));
+    match method.as_deref() {
+        Some(
+            "viewer.git_commit"
+            | "mcp.install_npm"
+            | "mcp.import_archive"
+            | "mcp.signin"
+            | "provider.discover",
+        ) => LONG_RPC_TIMEOUT,
+        _ => DEFAULT_RPC_TIMEOUT,
+    }
+}
 
 type PendingRpcMap = Arc<AsyncMutex<HashMap<String, oneshot::Sender<Result<String, RpcError>>>>>;
 
 /// Manages Mobile's active `str0m` P2P WebRTC DataChannel and transparent full-host RPC proxying.
 pub struct RemoteClientManager {
-    active_target: RwLock<Option<RemoteDeviceInfo>>,
-    active_peer: RwLock<Option<WebRtcPeer>>,
+    active_target: Arc<RwLock<Option<RemoteDeviceInfo>>>,
+    active_peer: Arc<RwLock<Option<WebRtcPeer>>>,
+    active_conn_id: Arc<AtomicU64>,
     pending_rpcs: PendingRpcMap,
     connect_lock: AsyncMutex<()>,
 }
@@ -67,8 +87,9 @@ impl RemoteClientManager {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            active_target: RwLock::new(None),
-            active_peer: RwLock::new(None),
+            active_target: Arc::new(RwLock::new(None)),
+            active_peer: Arc::new(RwLock::new(None)),
+            active_conn_id: Arc::new(AtomicU64::new(0)),
             pending_rpcs: Arc::new(AsyncMutex::new(HashMap::new())),
             connect_lock: AsyncMutex::new(()),
         }
@@ -243,16 +264,16 @@ impl RemoteClientManager {
             }
         }
 
+        let conn_id = self.active_conn_id.fetch_add(1, Ordering::SeqCst) + 1;
         *self.active_target.write().await = Some(matched.clone());
         *self.active_peer.write().await = Some(peer.clone());
 
         // Spawn reader pumping replies & unsolicited host notifications onto Mobile's `RpcSink`.
         let pending_rpcs = Arc::clone(&self.pending_rpcs);
+        let active_target_state = Arc::clone(&self.active_target);
+        let active_peer_state = Arc::clone(&self.active_peer);
+        let active_conn_id_state = Arc::clone(&self.active_conn_id);
         let active_target_ref = Arc::new(matched.device_id.clone());
-        let peer_id_for_cleanup = matched.peer_key.clone();
-        // Keep weak refs via raw channel / task teardown using `Arc<Self>` isn't available here;
-        // `status()` also checks `!peer.is_closed()`, and we emit `remote.disconnected` immediately.
-        let _ = peer_id_for_cleanup;
         tokio::spawn(async move {
             let mut close_reason = "disconnected".to_string();
             while let Some(ev) = ev_rx.recv().await {
@@ -297,26 +318,32 @@ impl RemoteClientManager {
                 }
             }
 
-            let mut pending = pending_rpcs.lock().await;
-            for (_, tx) in pending.drain() {
-                let _ = tx.send(Err(RpcError::new(
-                    ERR_REMOTE_OFFLINE,
-                    format!("remote connection lost: {close_reason}"),
-                )));
-            }
-            drop(pending);
+            // Only tear down shared state if this reader still owns the active connection ID.
+            if active_conn_id_state.load(Ordering::SeqCst) == conn_id {
+                *active_target_state.write().await = None;
+                *active_peer_state.write().await = None;
 
-            if let Some(sink) = local_sink.as_ref() {
-                let notif = json!({
-                    "jsonrpc": "2.0",
-                    "method": "remote.disconnected",
-                    "params": {
-                        "device_id": active_target_ref.as_str(),
-                        "reason": close_reason,
-                    }
-                })
-                .to_string();
-                let _ = sink.send_frame(&notif).await;
+                let mut pending = pending_rpcs.lock().await;
+                for (_, tx) in pending.drain() {
+                    let _ = tx.send(Err(RpcError::new(
+                        ERR_REMOTE_OFFLINE,
+                        format!("remote connection lost: {close_reason}"),
+                    )));
+                }
+                drop(pending);
+
+                if let Some(sink) = local_sink.as_ref() {
+                    let notif = json!({
+                        "jsonrpc": "2.0",
+                        "method": "remote.disconnected",
+                        "params": {
+                            "device_id": active_target_ref.as_str(),
+                            "reason": close_reason,
+                        }
+                    })
+                    .to_string();
+                    let _ = sink.send_frame(&notif).await;
+                }
             }
         });
 
@@ -325,6 +352,7 @@ impl RemoteClientManager {
 
     /// Disconnects cleanly (`Bye`), fails pending RPCs, and clears local target state.
     pub async fn disconnect(&self) -> RemoteStatusResult {
+        self.active_conn_id.fetch_add(1, Ordering::SeqCst);
         *self.active_target.write().await = None;
         if let Some(peer) = self.active_peer.write().await.take() {
             peer.close();
@@ -347,10 +375,12 @@ impl RemoteClientManager {
 
     /// Returns `true` when `method` should proxy over the active P2P DataChannel to the host.
     ///
-    /// Full AnyDesk-style control: when connected, **both Work and Research**, Settings,
-    /// Providers, MCP, Cron, Side Chat, Approvals, and UI sync run on the connected host.
-    /// Only connection/auth/local-sync/system-health calls stay local on Mobile.
-    pub async fn should_proxy_to_remote(&self, method: &str, _params: &Value) -> bool {
+    /// Full AnyDesk-style control: when connected, **both Work and Research**, file viewing
+    /// (`viewer.*`), Desktop built-in browser (`browser.*`), terminal (`terminal.*`), remote
+    /// host links/apps (`shell.{open_external,open_browser,open_in,open_file,open_diff}`),
+    /// Settings, Providers, MCP, Cron, Side Chat, Approvals, and UI sync run on the host.
+    /// Connection/auth/local-sync/system-health and explicit `local_only: true` links stay local.
+    pub async fn should_proxy_to_remote(&self, method: &str, params: &Value) -> bool {
         let alive = self
             .active_peer
             .read()
@@ -373,9 +403,21 @@ impl RemoteClientManager {
                 | "remote.live_event"
                 | "system.ping"
                 | "system.info"
+                | "shell.open_settings"
+                | "shell.pick_directory"
+                | "shell.save_file"
+                | "shell.share_file"
+                | "shell.notify"
+                | "shell.fetch_avatar"
         ) || method.starts_with("auth.")
             || method.starts_with("sync.")
             || method.starts_with("voice.")
+        {
+            return false;
+        }
+
+        if method == "shell.open_external"
+            && params.get("local_only").and_then(Value::as_bool) == Some(true)
         {
             return false;
         }
@@ -387,8 +429,16 @@ impl RemoteClientManager {
                 | "remote.ui_sync"
                 | "remote.request_ui_snapshot"
                 | "remote.host_info"
+                | "shell.open_external"
+                | "shell.open_browser"
+                | "shell.open_in"
+                | "shell.open_file"
+                | "shell.open_diff"
         ) || method.starts_with("session.")
             || method.starts_with("workspace.")
+            || method.starts_with("viewer.")
+            || method.starts_with("browser.")
+            || method.starts_with("terminal.")
             || method.starts_with("settings.")
             || method.starts_with("provider.")
             || method.starts_with("mcp.")
@@ -414,6 +464,23 @@ impl RemoteClientManager {
             .map_err(|e| RpcError::new(ERR_REMOTE_OFFLINE, e))
     }
 
+    /// Sends a coalesced latest-frame-wins live event (e.g. `browser_frame` preview).
+    pub async fn send_latest_live_event(&self, key: &str, event_json: &str) -> Result<(), RpcError> {
+        let peer = self
+            .active_peer
+            .read()
+            .await
+            .clone()
+            .filter(|p| !p.is_closed())
+            .ok_or_else(|| RpcError::new(ERR_REMOTE_OFFLINE, "no remote host connected"))?;
+        let encoded = serde_json::to_string(&P2pFrame::LiveEvent {
+            payload: event_json.to_string(),
+        })
+        .map_err(|e| RpcError::new(-32603, format!("serialize live_event failed: {e}")))?;
+        peer.send_latest_frame(key, encoded)
+            .map_err(|e| RpcError::new(ERR_REMOTE_OFFLINE, e))
+    }
+
     /// Forwards a raw JSON-RPC 2.0 request over the active `str0m` DataChannel and awaits reply.
     pub async fn forward_rpc(&self, raw_json: &str) -> Result<String, RpcError> {
         let peer = self
@@ -431,6 +498,7 @@ impl RemoteClientManager {
             .as_ref()
             .map_or_else(|| "host".to_string(), |d| d.name.clone());
 
+        let timeout = rpc_timeout_for(raw_json);
         let request_id = format!("rem_{}", Ulid::new());
         let (reply_tx, reply_rx) = oneshot::channel();
         self.pending_rpcs
@@ -450,7 +518,7 @@ impl RemoteClientManager {
             return Err(RpcError::new(ERR_REMOTE_OFFLINE, err));
         }
 
-        match tokio::time::timeout(RPC_TIMEOUT, reply_rx).await {
+        match tokio::time::timeout(timeout, reply_rx).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => Err(RpcError::new(
                 ERR_REMOTE_OFFLINE,

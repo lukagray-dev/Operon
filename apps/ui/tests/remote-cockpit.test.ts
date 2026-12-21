@@ -7,15 +7,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { shouldShowEmptyState } from "../src/ts/main-content/empty-state/state.js";
+import { buildRightSidebarDisplayModel } from "../src/ts/right-sidebar/state.js";
 import {
   buildRemoteCockpitDisplayModel,
   isMobileRemoteDisconnected,
   isRemoteBorderActive,
 } from "../src/ts/remote/state.js";
+import { openHostLink } from "../src/ts/shared/links.js";
 import { resolveMobileBackAction } from "../src/ts/shared/mobileNav.js";
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
-import { RpcClient } from "../src/ts/shared/rpc.js";
-import { appState } from "../src/ts/shared/state.js";
+import { RpcClient, resetRpcForTests } from "../src/ts/shared/rpc.js";
+import { appState, getEffectiveHostKind } from "../src/ts/shared/state.js";
 import type {
   AuthStatusResult,
   RemoteConnectResult,
@@ -182,4 +184,74 @@ test("connected Mobile adopts remote host kind for Right Sidebar and Summary act
 
   appState.setRemoteStatus({ connected: false, deviceId: null, device: null });
   assert.equal(appState.getEffectiveHostKind(), "mobile");
+  assert.equal(getEffectiveHostKind(appState.getSnapshot()), "mobile");
+});
+
+test("openHostLink routes to remote host when connected and honors localOnly for Settings/About", async () => {
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const fakeClient = new RpcClient({
+    label: "Test",
+    async sendRaw(payload: string): Promise<string> {
+      const req = JSON.parse(payload) as {
+        id: number;
+        method: string;
+        params: Record<string, unknown>;
+      };
+      calls.push({ method: req.method, params: req.params });
+      return JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { ok: true } });
+    },
+  });
+  resetRpcForTests(fakeClient);
+  try {
+    appState.resetForTests();
+    appState.initHostDefaults("mobile");
+    appState.setBrowserPreferences({ open_links_in: "builtin" });
+    appState.setRemoteStatus({
+      connected: true,
+      deviceId: "dev_vs_1",
+      device: {
+        device_id: "dev_vs_1",
+        peer_key: "dev_vs_1_vscode",
+        name: "VSCode Box",
+        host: "vscode",
+        online: true,
+      },
+    });
+
+    // Built-in link on Mobile connected to VS Code routes to remote `shell.open_browser`.
+    await openHostLink("https://example.com");
+    assert.deepEqual(calls[0], {
+      method: "shell.open_browser",
+      params: { url: "https://example.com/" },
+    });
+
+    // Explicit `localOnly: true` (Settings/About) stays on Mobile via `local_only: true`.
+    await openHostLink("https://docs.operon.dev", { localOnly: true });
+    assert.deepEqual(calls[1], {
+      method: "shell.open_external",
+      params: { url: "https://docs.operon.dev/", local_only: true },
+    });
+
+    // Connected to Desktop unlocks Right Sidebar effectiveHostKind = desktop.
+    appState.setRemoteStatus({
+      connected: true,
+      deviceId: "dev_desk_1",
+      device: {
+        device_id: "dev_desk_1",
+        peer_key: "dev_desk_1_desktop",
+        name: "PC",
+        host: "desktop",
+        online: true,
+      },
+    });
+    appState.setActiveMode("work");
+    const rsModel = buildRightSidebarDisplayModel(appState.getSnapshot(), [], 400);
+    assert.equal(rsModel.effectiveHostKind, "desktop");
+    assert.ok(rsModel.quickActions.some((a) => a.id === "browser"));
+    assert.ok(rsModel.quickActions.some((a) => a.id === "files"));
+    assert.ok(rsModel.quickActions.some((a) => a.id === "review"));
+    assert.ok(rsModel.quickActions.some((a) => a.id === "terminal"));
+  } finally {
+    resetRpcForTests(null);
+  }
 });

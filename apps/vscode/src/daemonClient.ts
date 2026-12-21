@@ -59,6 +59,11 @@ export function resolveDaemonBinary(extensionRoot: string, explicitPath?: string
   return binName;
 }
 
+export type ReverseRpcHandler = (
+  method: string,
+  params: Record<string, unknown>,
+) => Promise<{ result: unknown } | { error: { code: number; message: string } }>;
+
 /** Manages a single `operon --stdio` child process with ID-correlated multiplexing. */
 export class DaemonClient {
   private readonly binaryPath: string;
@@ -66,9 +71,15 @@ export class DaemonClient {
   private stdoutBuffer = "";
   private readonly pending = new Map<string, PendingRequest>();
   private readonly notificationListeners = new Set<(rawNotification: string) => void>();
+  private reverseRpcHandler: ReverseRpcHandler | null = null;
 
   constructor(binaryPath: string) {
     this.binaryPath = binaryPath;
+  }
+
+  /** Registers the handler executing daemon-initiated `host.rpc` reverse requests. */
+  onReverseRequest(handler: ReverseRpcHandler | null): void {
+    this.reverseRpcHandler = handler;
   }
 
   /** Subscribes to unsolicited JSON-RPC 2.0 notifications emitted by `operon`. */
@@ -80,9 +91,17 @@ export class DaemonClient {
   }
 
   private handleStdoutLine(line: string): void {
-    let parsed: { id?: unknown } | null = null;
+    let parsed: {
+      id?: unknown;
+      method?: unknown;
+      params?: { method?: unknown; params?: unknown };
+    } | null = null;
     try {
-      parsed = JSON.parse(line) as { id?: unknown };
+      parsed = JSON.parse(line) as {
+        id?: unknown;
+        method?: unknown;
+        params?: { method?: unknown; params?: unknown };
+      };
     } catch {
       return;
     }
@@ -95,6 +114,37 @@ export class DaemonClient {
         clearTimeout(entry.timer);
         entry.resolve(line);
       }
+      return;
+    }
+
+    // Handle daemon-initiated `host.rpc` reverse requests (e.g. remote Mobile shell actions).
+    if (key && parsed?.method === "host.rpc") {
+      const reqId = parsed.id;
+      const targetMethod = typeof parsed.params?.method === "string" ? parsed.params.method : "";
+      const targetParams =
+        parsed.params?.params && typeof parsed.params.params === "object"
+          ? (parsed.params.params as Record<string, unknown>)
+          : {};
+      const writeReply = (payload: Record<string, unknown>) => {
+        if (this.child && !this.child.killed) {
+          this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: reqId, ...payload })}\n`);
+        }
+      };
+      if (!this.reverseRpcHandler || !targetMethod) {
+        writeReply({
+          error: { code: -32601, message: `Unsupported host.rpc method: ${targetMethod}` },
+        });
+        return;
+      }
+      void this.reverseRpcHandler(targetMethod, targetParams)
+        .then((outcome) => {
+          writeReply(outcome);
+        })
+        .catch((err) => {
+          writeReply({
+            error: { code: -32603, message: err instanceof Error ? err.message : String(err) },
+          });
+        });
       return;
     }
 

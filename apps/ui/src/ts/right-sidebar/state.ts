@@ -6,7 +6,7 @@
  * and quick-action descriptors can be unit-tested in Node.
  */
 
-import { appState, type AppStateSnapshot } from "../shared/state.js";
+import { appState, getEffectiveHostKind, type AppStateSnapshot } from "../shared/state.js";
 import { getSessionActions } from "./sessionActions.js";
 import type { HostKind } from "../shared/types.js";
 import { resolveDevToolFileIcon } from "../main-content/messages/asistant/work-group/tool-file-meta.js";
@@ -53,9 +53,7 @@ function fileKey(path: string): string {
 }
 
 function effectiveHostFor(snapshot: AppStateSnapshot): HostKind {
-  return snapshot.hostKind === "mobile" && snapshot.remoteStatus.connected
-    ? (snapshot.remoteStatus.device?.host ?? "desktop")
-    : snapshot.hostKind;
+  return getEffectiveHostKind(snapshot);
 }
 
 /** A host may receive a stale tab request during startup. Guard both the
@@ -372,6 +370,50 @@ class RightSidebarStateManager {
     this.notify();
   }
 
+  /** Replaces open tabs with a mirrored snapshot from a connected remote peer. */
+  public syncMirroredTabs(
+    mirrored: ReadonlyArray<{
+      id: string;
+      kind: string;
+      title: string;
+      file_path?: string | null;
+    }>,
+    activeTabId: string | null,
+  ): void {
+    const host = appState.getEffectiveHostKind();
+    const nextTabs: RightSidebarTab[] = [];
+    for (const item of mirrored) {
+      const kind = item.kind as RightSidebarTabKind;
+      if (!allowsTab(host, kind)) continue;
+      nextTabs.push({
+        id: item.id,
+        kind,
+        title: item.title || defaultMetaForTabKind(kind).title,
+        iconClass: defaultMetaForTabKind(kind).iconClass,
+        filePath: item.file_path ?? undefined,
+        closable: true,
+      });
+    }
+    const nextActive =
+      activeTabId && nextTabs.some((t) => t.id === activeTabId)
+        ? activeTabId
+        : (nextTabs[0]?.id ?? null);
+    const same =
+      this.activeTabId === nextActive &&
+      this.tabs.length === nextTabs.length &&
+      this.tabs.every(
+        (t, i) =>
+          t.id === nextTabs[i].id &&
+          t.kind === nextTabs[i].kind &&
+          t.title === nextTabs[i].title &&
+          (t.filePath ?? null) === (nextTabs[i].filePath ?? null),
+      );
+    if (same) return;
+    this.tabs = nextTabs;
+    this.activeTabId = nextActive;
+    this.notify();
+  }
+
   /** Clicking `+` in the Tabbar keeps existing tabs intact and shows the Empty State. */
   public showEmptyState(): void {
     if (this.activeTabId === null) {
@@ -472,11 +514,12 @@ export function buildRightSidebarDisplayModel(
     viewportWidthPx,
   });
 
+  const effectiveHost = effectiveHostFor(snapshot);
   const tabs = rightSidebarState
     .getTabs()
     .filter(
       (tab) =>
-        allowsTab(effectiveHostFor(snapshot), tab.kind) &&
+        allowsTab(effectiveHost, tab.kind) &&
         (snapshot.activeMode !== "research" ||
           !["explorer", "review", "terminal"].includes(tab.kind)),
     );
@@ -487,7 +530,7 @@ export function buildRightSidebarDisplayModel(
   const query = searchQuery.trim().toLowerCase();
 
   const allModifiedFiles: RightSidebarModifiedFileItem[] =
-    snapshot.hostKind === "vscode" || snapshot.activeMode === "research"
+    effectiveHost === "vscode" || snapshot.activeMode === "research"
       ? []
       : extracted.modifiedFiles.map((file) => {
           const split = splitFileAndDirectory(file.path);
@@ -529,6 +572,7 @@ export function buildRightSidebarDisplayModel(
   }));
   return {
     hostKind: snapshot.hostKind,
+    effectiveHostKind: effectiveHost,
     isOpen: layoutMode !== "hidden",
     layoutMode,
     tabs,

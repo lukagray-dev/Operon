@@ -84,9 +84,9 @@ export function getSystemInfoIpc(): Promise<SystemInfoResult> {
   return getRpc().call<SystemInfoResult>("system.info", {});
 }
 
-/** Opens an external HTTPS link via the host shell (`shell.open_external`). */
+/** Opens an external HTTPS link from Settings/About locally on this device (`localOnly: true`). */
 export function openExternalUrlIpc(url: string): Promise<{ ok: boolean }> {
-  return openHostLink(url);
+  return openHostLink(url, { localOnly: true });
 }
 
 /**

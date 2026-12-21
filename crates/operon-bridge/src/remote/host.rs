@@ -17,6 +17,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use operon_rs::config::schema::HostKind;
@@ -43,6 +44,10 @@ const OFFER_POLL_IDLE_INTERVAL: Duration = Duration::from_secs(5);
 const IDLE_BACKOFF_AFTER: Duration = Duration::from_secs(120);
 const OFFER_MAX_AGE_MS: u64 = 30_000;
 const REMOTE_HOST_SINK_PREFIX: &str = "remote_p2p:";
+const HOST_SHELL_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+static NEXT_HOST_CONN_ID: AtomicU64 = AtomicU64::new(1);
+
+type ActivePeerMap = Arc<RwLock<HashMap<String, (u64, WebRtcPeer)>>>;
 
 /// Wire envelope carried over the P2P DataChannel distinguishing correlated RPC replies
 /// from unsolicited push notifications (`session.event`, `remote.ui_snapshot`, etc.).
@@ -78,7 +83,8 @@ impl RemoteHostHandle {
     }
 }
 
-/// Returns `true` when `method` is permitted over P2P Remote Control (full control except `viewer.*`).
+/// Returns `true` when `method` is permitted over direct encrypted P2P Remote Control.
+/// Privileged native window/updater/settings-tab/picker RPCs remain blocked.
 #[must_use]
 pub fn is_allowed_remote_method(method: &str) -> bool {
     matches!(
@@ -102,15 +108,36 @@ pub fn is_allowed_remote_method(method: &str) -> bool {
             | "remote.live_event"
             | "remote.request_ui_snapshot"
             | "remote.host_info"
+            | "shell.open_external"
+            | "shell.open_browser"
+            | "shell.open_in"
+            | "shell.open_file"
+            | "shell.open_diff"
     ) || method.starts_with("session.")
         || method.starts_with("workspace.")
+        || method.starts_with("viewer.")
+        || method.starts_with("browser.")
+        || method.starts_with("terminal.")
         || method.starts_with("settings.")
         || method.starts_with("cron.")
         || method.starts_with("side_chat.")
 }
 
+fn is_host_shell_method(method: &str) -> bool {
+    method.starts_with("browser.")
+        || method.starts_with("terminal.")
+        || matches!(
+            method,
+            "shell.open_external"
+                | "shell.open_browser"
+                | "shell.open_in"
+                | "shell.open_file"
+                | "shell.open_diff"
+        )
+}
+
 /// Secondary [`RpcSink`] forwarding local notifications (`session.event`, `storage.changed`,
-/// host-origin `remote.ui_sync`) over an active P2P WebRTC DataChannel.
+/// `terminal.output`, host-origin `remote.ui_sync`) over an active P2P WebRTC DataChannel.
 struct RemoteHostSink {
     peer: WebRtcPeer,
 }
@@ -123,6 +150,17 @@ impl RpcSink for RemoteHostSink {
             let encoded = serde_json::to_string(&frame)
                 .map_err(|e| format!("failed to serialize P2P notification: {e}"))?;
             self.peer.send_text(encoded)
+        })
+    }
+
+    fn send_latest_frame<'a>(&'a self, key: &'a str, json: &'a str) -> SinkFuture<'a> {
+        let key = key.to_string();
+        let payload = json.to_string();
+        Box::pin(async move {
+            let frame = P2pFrame::Notification { payload };
+            let encoded = serde_json::to_string(&frame)
+                .map_err(|e| format!("failed to serialize P2P preview notification: {e}"))?;
+            self.peer.send_latest_frame(key, encoded)
         })
     }
 }
@@ -141,8 +179,7 @@ pub fn spawn_remote_host_loop(router: RpcRouter, host_kind: HostKind) -> RemoteH
 
 async fn run_host_supervisor(router: RpcRouter, host_kind: HostKind, shutdown: Arc<Notify>) {
     let state = router.state();
-    let active_peers: Arc<RwLock<HashMap<String, WebRtcPeer>>> =
-        Arc::new(RwLock::new(HashMap::new()));
+    let active_peers: ActivePeerMap = Arc::new(RwLock::new(HashMap::new()));
     let mut last_seen_offer_id: Option<String> = None;
     let mut offer_etag: Option<String> = None;
     let mut was_online = false;
@@ -296,13 +333,10 @@ async fn run_host_supervisor(router: RpcRouter, host_kind: HostKind, shutdown: A
     }
 }
 
-async fn close_all_peers(
-    state: &crate::BridgeState,
-    active_peers: &Arc<RwLock<HashMap<String, WebRtcPeer>>>,
-) {
-    let drained: Vec<(String, WebRtcPeer)> = active_peers.write().await.drain().collect();
+async fn close_all_peers(state: &crate::BridgeState, active_peers: &ActivePeerMap) {
+    let drained: Vec<(String, (u64, WebRtcPeer))> = active_peers.write().await.drain().collect();
     let had_peers = !drained.is_empty();
-    for (from_peer, peer) in drained {
+    for (from_peer, (_, peer)) in drained {
         peer.close();
         state
             .broadcast_sink
@@ -340,7 +374,7 @@ fn spawn_offer_handler(
     signaling: FirebaseSignalingClient,
     fb_session: operon_rs::sync::oauth::FirebaseSession,
     offer: SdpSignalPayload,
-    active_peers: Arc<RwLock<HashMap<String, WebRtcPeer>>>,
+    active_peers: ActivePeerMap,
 ) {
     tokio::spawn(async move {
         let Ok((peer, answer_sdp, mut ev_rx, _peer_task)) =
@@ -370,8 +404,14 @@ fn spawn_offer_handler(
         let sink_key = format!("{REMOTE_HOST_SINK_PREFIX}{from_peer}");
         let state = router.state();
 
-        // Replace any stale peer from the same Mobile device before registering the new one.
-        if let Some(prev) = active_peers.write().await.insert(from_peer.clone(), peer.clone()) {
+        // Replace any stale peer from the same Mobile device using a unique connection ID so
+        // the old peer's teardown task can never evict the newly registered peer.
+        let conn_id = NEXT_HOST_CONN_ID.fetch_add(1, Ordering::SeqCst);
+        if let Some((_, prev)) = active_peers
+            .write()
+            .await
+            .insert(from_peer.clone(), (conn_id, peer.clone()))
+        {
             prev.close();
         }
 
@@ -405,6 +445,11 @@ fn spawn_offer_handler(
                             overview_open: false,
                             right_sidebar_open: false,
                             right_sidebar_tab: None,
+                            right_sidebar_tabs: None,
+                            right_sidebar_active_tab_id: None,
+                            review_scope: None,
+                            review_selected_file: None,
+                            remote_browser_url: None,
                             auto_approve: false,
                             selected_model_by_mode: None,
                             origin: "host".to_string(),
@@ -458,16 +503,19 @@ fn spawn_offer_handler(
             }
         }
 
-        if registered {
-            state.broadcast_sink.remove_remote_sink(&sink_key).await;
-        }
         let mut guard = active_peers.write().await;
-        // Only remove if this exact peer is still the active entry (not already replaced).
-        if guard.get(&from_peer).is_some_and(WebRtcPeer::is_closed) {
+        let is_current_owner = guard
+            .get(&from_peer)
+            .is_some_and(|(active_id, _)| *active_id == conn_id);
+        if is_current_owner {
             guard.remove(&from_peer);
         }
         let still_controlled = !guard.is_empty();
         drop(guard);
+
+        if registered && is_current_owner {
+            state.broadcast_sink.remove_remote_sink(&sink_key).await;
+        }
         if !still_controlled {
             emit_host_connection_state(state, false, None).await;
         }
@@ -501,6 +549,7 @@ pub async fn build_host_info(state: &crate::BridgeState) -> Result<RemoteHostInf
         os: std::env::consts::OS.to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         workspace_dir: Some(app_cfg.workspace.default_dir).filter(|s| !s.is_empty()),
+        allow_terminal_and_apps: app_cfg.sync.remote_allow_terminal_and_apps,
     })
 }
 
@@ -522,6 +571,24 @@ async fn execute_remote_rpc(router: &RpcRouter, raw_payload: &str) -> Option<Str
             );
         }
 
+        // Enforce Settings -> General -> "Allow remote terminal & external app launch".
+        if matches!(method, "terminal.spawn" | "shell.open_in") {
+            let app_cfg = router.state().config.load_app().await.unwrap_or_default();
+            if !app_cfg.sync.remote_allow_terminal_and_apps {
+                let id = parsed.get("id")?.clone();
+                return Some(
+                    RpcResponse::err(
+                        id,
+                        RpcError::new(
+                            ERR_PERMISSION_DENIED,
+                            "Remote terminal and external app launch are disabled on this host.",
+                        ),
+                    )
+                    .to_json_string(),
+                );
+            }
+        }
+
         // Client-origin `remote.ui_sync` updates host UI directly via primary sink (no echo back).
         if method == "remote.ui_sync"
             && let Some(params) = parsed.get("params")
@@ -539,6 +606,20 @@ async fn execute_remote_rpc(router: &RpcRouter, raw_payload: &str) -> Option<Str
             }
             let id = parsed.get("id")?;
             return Some(RpcResponse::ok(id.clone(), json!({ "ok": true })).to_json_string());
+        }
+
+        // Forward host-shell methods (`browser.*`, `terminal.*`, `shell.*`) to parent Tauri / VS Code / Chrome.
+        if is_host_shell_method(method) {
+            let id = parsed.get("id")?.clone();
+            let params = parsed.get("params").cloned().unwrap_or(Value::Null);
+            let outcome = router
+                .state()
+                .forward_to_host_shell(method, params, HOST_SHELL_RPC_TIMEOUT)
+                .await;
+            return Some(match outcome {
+                Ok(result) => RpcResponse::ok(id, result).to_json_string(),
+                Err(err) => RpcResponse::err(id, err).to_json_string(),
+            });
         }
     }
 

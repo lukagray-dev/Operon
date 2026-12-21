@@ -7,6 +7,12 @@ import { appState } from "../../../shared/state.js";
 import { rightSidebarState } from "../../state.js";
 import { resolveBrowserAddress } from "./address.js";
 import { browserCall, type BrowserPage } from "./ipc.js";
+import {
+  initRemoteBrowserHostPublisher,
+  isRemoteDesktopBrowser,
+  renderRemoteBrowserPreview,
+  suspendRemoteBrowserPreview,
+} from "./remotePreview.js";
 
 interface Tab {
   page: BrowserPage | null;
@@ -79,6 +85,7 @@ async function poll(): Promise<void> {
 
 /** Coalesce layout updates and serialize them so stale bounds can't reshow a hidden page. */
 function scheduleLayout(): void {
+  if (isRemoteDesktopBrowser()) return;
   if (layoutFrame) return;
   layoutFrame = requestAnimationFrame(() => {
     layoutFrame = 0;
@@ -220,6 +227,10 @@ function init(): void {
   getRpc().onNotification("browser.downloads", () => {
     document.dispatchEvent(new Event("operon-browser-downloads"));
   });
+  initRemoteBrowserHostPublisher((tabId) => ({
+    url: browserTab(tabId).page?.url ?? "",
+    title: browserTab(tabId).page?.title ?? "",
+  }));
 }
 
 /** Registers Desktop browser notification listeners at startup so agent-opened tabs open the right sidebar even before a manual Browser tab exists. */
@@ -240,6 +251,11 @@ export function renderBrowser(container: HTMLElement, id: string): void {
   const entering = current !== id;
   if (entering && current) suspendBrowser();
   current = id;
+  if (isRemoteDesktopBrowser()) {
+    renderRemoteBrowserPreview(container, id, browserTab(id).page?.url);
+    publish();
+    return;
+  }
   if (!viewport || viewport.parentElement !== container) {
     resize?.disconnect();
     viewport = document.createElement("div");
@@ -261,6 +277,10 @@ export function suspendBrowser(): void {
   if (!current) return;
   const id = current;
   current = null;
+  if (isRemoteDesktopBrowser()) {
+    suspendRemoteBrowserPreview();
+    return;
+  }
   document.dispatchEvent(new Event("operon-browser-suspend"));
   if (tabs.get(id)?.inspect) void browserAction(id, "cancel_inspect");
   scheduleLayout();

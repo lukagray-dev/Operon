@@ -126,21 +126,42 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                     "params": ev,
                 })
                 .to_string();
-                let _ = state.broadcast_sink.send_to_remotes_only(&notif).await;
-            } else if state
-                .remote_client
-                .send_live_event(&encoded)
-                .await
-                .is_err()
-                && let Some(primary) = state.broadcast_sink.primary()
-            {
-                let notif = json!({
-                    "jsonrpc": "2.0",
-                    "method": "remote.live_event",
-                    "params": ev,
-                })
-                .to_string();
-                let _ = primary.send_frame(&notif).await;
+                if ev.kind == "browser_frame" {
+                    let frame_key = format!(
+                        "browser_frame:{}",
+                        ev.target.as_deref().unwrap_or("default")
+                    );
+                    state
+                        .broadcast_sink
+                        .send_latest_to_remotes_only(&frame_key, &notif)
+                        .await;
+                } else {
+                    state.broadcast_sink.send_to_remotes_only(&notif).await;
+                }
+            } else {
+                let send_res = if ev.kind == "browser_frame" {
+                    let frame_key = format!(
+                        "browser_frame:{}",
+                        ev.target.as_deref().unwrap_or("default")
+                    );
+                    state
+                        .remote_client
+                        .send_latest_live_event(&frame_key, &encoded)
+                        .await
+                } else {
+                    state.remote_client.send_live_event(&encoded).await
+                };
+                if send_res.is_err()
+                    && let Some(primary) = state.broadcast_sink.primary()
+                {
+                    let notif = json!({
+                        "jsonrpc": "2.0",
+                        "method": "remote.live_event",
+                        "params": ev,
+                    })
+                    .to_string();
+                    let _ = primary.send_frame(&notif).await;
+                }
             }
             Ok(json!({ "ok": true }))
         }

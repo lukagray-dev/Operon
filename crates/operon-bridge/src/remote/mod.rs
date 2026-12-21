@@ -241,15 +241,30 @@ mod tests {
     }
 
     #[test]
-    fn allowlist_permits_full_control_but_blocks_viewer() {
+    fn allowlist_permits_viewer_browser_terminal_and_shell_but_blocks_privileged_host_calls() {
         assert!(is_allowed_remote_method("session.send"));
         assert!(is_allowed_remote_method("settings.save_app"));
         assert!(is_allowed_remote_method("cron.list"));
         assert!(is_allowed_remote_method("mcp.list"));
         assert!(is_allowed_remote_method("remote.ui_sync"));
         assert!(is_allowed_remote_method("remote.host_info"));
-        assert!(!is_allowed_remote_method("viewer.read_file"));
-        assert!(!is_allowed_remote_method("viewer.save_file"));
+        assert!(is_allowed_remote_method("viewer.list_directory"));
+        assert!(is_allowed_remote_method("viewer.read_file"));
+        assert!(is_allowed_remote_method("viewer.save_file"));
+        assert!(is_allowed_remote_method("viewer.git_changes"));
+        assert!(is_allowed_remote_method("viewer.agent_changes"));
+        assert!(is_allowed_remote_method("browser.navigate"));
+        assert!(is_allowed_remote_method("browser.remote_subscribe"));
+        assert!(is_allowed_remote_method("browser.remote_input"));
+        assert!(is_allowed_remote_method("terminal.spawn"));
+        assert!(is_allowed_remote_method("shell.open_external"));
+        assert!(is_allowed_remote_method("shell.open_browser"));
+        assert!(is_allowed_remote_method("shell.open_in"));
+        assert!(!is_allowed_remote_method("window.close"));
+        assert!(!is_allowed_remote_method("window.exit"));
+        assert!(!is_allowed_remote_method("updater.restart"));
+        assert!(!is_allowed_remote_method("shell.open_settings"));
+        assert!(!is_allowed_remote_method("shell.pick_directory"));
     }
 
     #[tokio::test]
@@ -308,6 +323,11 @@ mod tests {
                 overview_open: true,
                 right_sidebar_open: false,
                 right_sidebar_tab: None,
+                right_sidebar_tabs: None,
+                right_sidebar_active_tab_id: None,
+                review_scope: None,
+                review_selected_file: None,
+                remote_browser_url: None,
                 auto_approve: true,
                 selected_model_by_mode: None,
                 origin: "host".into(),
@@ -318,11 +338,27 @@ mod tests {
         let host_events: Arc<AsyncMutex<Vec<Value>>> = Arc::new(AsyncMutex::new(Vec::new()));
         let hv = Arc::clone(&host_events);
         let host_router = RpcRouter::new(Arc::clone(&host_state));
+        let host_router_for_sink = host_router.clone();
         host_router.set_sink(Arc::new(CallbackSink::new(move |frame: &str| {
-            if let Ok(v) = serde_json::from_str::<Value>(frame)
-                && let Ok(mut g) = hv.try_lock()
-            {
-                g.push(v);
+            if let Ok(v) = serde_json::from_str::<Value>(frame) {
+                if let Ok(mut g) = hv.try_lock() {
+                    g.push(v.clone());
+                }
+                // Simulate parent host shell replying to `host.rpc` reverse requests.
+                if v["method"] == "host.rpc"
+                    && let Some(id) = v.get("id").cloned()
+                {
+                    let reply = json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "ok": true, "echoed_method": v["params"]["method"] }
+                    })
+                    .to_string();
+                    let r = host_router_for_sink.clone();
+                    tokio::spawn(async move {
+                        let _ = r.handle_local_json_str(&reply).await;
+                    });
+                }
             }
             Ok(())
         })));
@@ -412,7 +448,152 @@ mod tests {
         }
         assert!(saw_snapshot, "expected initial remote.ui_snapshot");
 
-        // Verify full control: BOTH Research and Work sessions create on the host!
+        // Verify full control: Research & Work sessions + viewer.* + host.rpc + host.event!
+        let ws_dir = host_dir.0.join("project");
+        fs::create_dir_all(&ws_dir).unwrap();
+        fs::write(ws_dir.join("hello.txt"), "remote content").unwrap();
+        fs::write(host_dir.0.join("outside.txt"), "secret").unwrap();
+
+        let wrk_create: Value = serde_json::from_str(
+            &client_router
+                .handle_json_str(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 31,
+                        "method": "session.create",
+                        "params": { "mode": "work", "host": "desktop", "workspace_dir": ws_dir }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let wrk_id = wrk_create["result"]["session"]["id"].as_str().unwrap();
+
+        // viewer.list_directory & viewer.read_file succeed over P2P, while traversal stays blocked!
+        let list_res: Value = serde_json::from_str(
+            &client_router
+                .handle_json_str(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 32,
+                        "method": "viewer.list_directory",
+                        "params": { "session_id": wrk_id, "path": "" }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(list_res["result"]["entries"][0]["path"], "hello.txt");
+
+        let read_res: Value = serde_json::from_str(
+            &client_router
+                .handle_json_str(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 33,
+                        "method": "viewer.read_file",
+                        "params": { "session_id": wrk_id, "path": "hello.txt" }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(read_res["result"]["text"], "remote content");
+
+        let denied_res: Value = serde_json::from_str(
+            &client_router
+                .handle_json_str(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 34,
+                        "method": "viewer.read_file",
+                        "params": { "session_id": wrk_id, "path": "../outside.txt" }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(denied_res["error"]["code"], -32001);
+
+        // host.rpc roundtrip for shell.open_external / browser.navigate!
+        let ext_res: Value = serde_json::from_str(
+            &client_router
+                .handle_json_str(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 35,
+                        "method": "shell.open_external",
+                        "params": { "url": "https://example.com" }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ext_res["result"]["ok"], true);
+        assert_eq!(ext_res["result"]["echoed_method"], "shell.open_external");
+
+        // Enforce remote_allow_terminal_and_apps = false.
+        let mut app = host_state.config.load_app().await.unwrap();
+        app.sync.remote_allow_terminal_and_apps = false;
+        host_state.config.save_app(app).await.unwrap();
+        let blocked_term: Value = serde_json::from_str(
+            &client_router
+                .handle_json_str(
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": 36,
+                        "method": "terminal.spawn",
+                        "params": { "terminal_id": "t1", "cols": 80, "rows": 24 }
+                    })
+                    .to_string(),
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(blocked_term["error"]["code"], -32001);
+
+        // host.event fans out terminal.output strictly to Mobile without echoing to host primary sink!
+        let host_count_before = host_events.lock().await.len();
+        let _ = host_router
+            .handle_local_json_str(
+                &json!({
+                    "jsonrpc": "2.0",
+                    "method": "host.event",
+                    "params": {
+                        "method": "terminal.output",
+                        "params": { "terminal_id": "t1", "data_base64": "aGk=" }
+                    }
+                })
+                .to_string(),
+            )
+            .await;
+        let mut saw_term_output = false;
+        for _ in 0..40 {
+            if client_events
+                .lock()
+                .await
+                .iter()
+                .any(|ev| ev["method"] == "terminal.output" && ev["params"]["data_base64"] == "aGk=")
+            {
+                saw_term_output = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+        assert!(saw_term_output, "expected host.event terminal.output on Mobile");
+        assert_eq!(host_events.lock().await.len(), host_count_before, "host.event must not echo to primary");
+
         let res_create: Value = serde_json::from_str(
             &client_router
                 .handle_json_str(

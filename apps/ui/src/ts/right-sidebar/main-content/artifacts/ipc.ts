@@ -5,7 +5,7 @@ import { appState } from "../../../shared/state.js";
 import { rightSidebarState } from "../../state.js";
 
 export async function openArtifactSource(path: string, title: string): Promise<void> {
-  if (appState.getHostKind() !== "vscode") {
+  if (appState.getEffectiveHostKind() !== "vscode") {
     rightSidebarState.openTab({ kind: "explorer", title, filePath: path });
     return;
   }

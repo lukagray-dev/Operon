@@ -24,6 +24,12 @@ import {
   applyRemoteInputPopover,
   registerRemoteInputEmitter,
 } from "../main-content/input/input.js";
+import { browserTab } from "../right-sidebar/main-content/browser/browser.js";
+import {
+  applyRemoteBrowserFrame,
+  type RemoteBrowserFramePayload,
+} from "../right-sidebar/main-content/browser/remotePreview.js";
+import { reviewState } from "../right-sidebar/main-content/review/state.js";
 import { mapTargetToTabKind, rightSidebarState } from "../right-sidebar/state.js";
 import { formatRpcErrorMessage } from "../shared/authError.js";
 import { getRpc } from "../shared/rpc.js";
@@ -61,10 +67,26 @@ let isLoadingDevices = false;
 let connectingPeerKey: string | null = null;
 let cockpitError = "";
 let pollTimer: number | undefined;
-let suppressUiSync = false;
+let applyingDepth = 0;
 let uiSyncTimer: number | undefined;
 let uiSyncSeq = 0;
+let lastAppliedSeq = 0;
 let lastEmittedUiKey = "";
+let userInitiatedDisconnect = false;
+let lastConnectedPeerKey: string | null = null;
+let reconnectAttempt = 0;
+let reconnectTimer: number | undefined;
+let scrollMirrorTimer: number | undefined;
+let suppressScrollEmitUntil = 0;
+
+const MAX_RECONNECT_ATTEMPTS = 3;
+
+function clearReconnectTimer(): void {
+  if (reconnectTimer !== undefined) {
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = undefined;
+  }
+}
 
 function hostLabel(host: HostKind): string {
   if (host === "vscode") return "VS Code";
@@ -80,6 +102,11 @@ function hostIconClass(host: HostKind): string {
 }
 
 function snapshotToUiState(snap: AppStateSnapshot, origin: "host" | "client"): RemoteUiState {
+  const tabs = rightSidebarState.getTabs();
+  const activeTabId = rightSidebarState.getActiveTabId();
+  const activeTab = activeTabId ? tabs.find((t) => t.id === activeTabId) : null;
+  const activeBrowserUrl =
+    activeTab?.kind === "browser" ? (browserTab(activeTab.id).page?.url ?? null) : null;
   return {
     active_mode: snap.activeMode,
     active_session_id: snap.activeSessionId,
@@ -90,6 +117,17 @@ function snapshotToUiState(snap: AppStateSnapshot, origin: "host" | "client"): R
     overview_open: snap.overviewOpen,
     right_sidebar_open: snap.rightSidebarOpen,
     right_sidebar_tab: snap.rightSidebarTab,
+    right_sidebar_tabs: tabs.map((t) => ({
+      id: t.id,
+      kind: t.kind,
+      title: t.title,
+      file_path: t.filePath ?? null,
+      url: t.kind === "browser" ? (browserTab(t.id).page?.url ?? null) : null,
+    })),
+    right_sidebar_active_tab_id: activeTabId,
+    review_scope: reviewState.getScope(),
+    review_selected_file: null,
+    remote_browser_url: activeBrowserUrl,
     auto_approve: snap.autoApprove,
     selected_model_by_mode: {
       research: { ...snap.selectedModelByMode.research },
@@ -101,6 +139,7 @@ function snapshotToUiState(snap: AppStateSnapshot, origin: "host" | "client"): R
 }
 
 function uiStateKey(snap: AppStateSnapshot): string {
+  const tabs = rightSidebarState.getTabs().map((t) => [t.id, t.kind, t.title, t.filePath ?? null]);
   return JSON.stringify([
     snap.activeMode,
     snap.activeSessionId,
@@ -111,6 +150,9 @@ function uiStateKey(snap: AppStateSnapshot): string {
     snap.overviewOpen,
     snap.rightSidebarOpen,
     snap.rightSidebarTab,
+    tabs,
+    rightSidebarState.getActiveTabId(),
+    reviewState.getScope(),
     snap.autoApprove,
     snap.selectedModelByMode.research,
     snap.selectedModelByMode.work,
@@ -118,7 +160,15 @@ function uiStateKey(snap: AppStateSnapshot): string {
 }
 
 function applyIncomingUiState(uiState: RemoteUiState): void {
-  suppressUiSync = true;
+  // Reject stale out-of-order snapshots while still allowing fresh `seq === 0` fallbacks.
+  if (typeof uiState.seq === "number" && uiState.seq > 0 && uiState.seq < lastAppliedSeq) {
+    return;
+  }
+  if (typeof uiState.seq === "number" && uiState.seq > lastAppliedSeq) {
+    lastAppliedSeq = uiState.seq;
+  }
+
+  applyingDepth++;
   try {
     if (uiState.active_mode === "work" || uiState.active_mode === "research") {
       appState.setActiveMode(uiState.active_mode);
@@ -159,8 +209,35 @@ function applyIncomingUiState(uiState: RemoteUiState): void {
         }
       }
     }
+    if (Array.isArray(uiState.right_sidebar_tabs)) {
+      rightSidebarState.syncMirroredTabs(
+        uiState.right_sidebar_tabs,
+        uiState.right_sidebar_active_tab_id ?? null,
+      );
+      for (const tab of uiState.right_sidebar_tabs) {
+        if (tab.kind === "browser" && tab.url) {
+          const bTab = browserTab(tab.id);
+          if (!bTab.page || bTab.page.url !== tab.url) {
+            bTab.page = {
+              url: tab.url,
+              title: tab.title || tab.url,
+              back: bTab.page?.back ?? false,
+              forward: bTab.page?.forward ?? false,
+              loading: false,
+            };
+          }
+        }
+      }
+    }
+    if (uiState.review_scope === "agent_edits" || uiState.review_scope === "uncommitted") {
+      reviewState.setScope(uiState.review_scope);
+    }
     if (typeof uiState.right_sidebar_open === "boolean") {
-      if (uiState.right_sidebar_open && uiState.right_sidebar_tab) {
+      if (
+        !Array.isArray(uiState.right_sidebar_tabs) &&
+        uiState.right_sidebar_open &&
+        uiState.right_sidebar_tab
+      ) {
         const tabKey = uiState.right_sidebar_tab as RightSidebarTabId;
         appState.setRightSidebarTab(tabKey);
         try {
@@ -173,9 +250,7 @@ function applyIncomingUiState(uiState: RemoteUiState): void {
     }
     lastEmittedUiKey = uiStateKey(appState.getSnapshot());
   } finally {
-    window.setTimeout(() => {
-      suppressUiSync = false;
-    }, 80);
+    applyingDepth = Math.max(0, applyingDepth - 1);
   }
 }
 
@@ -197,13 +272,47 @@ function applyIncomingLiveEvent(ev: RemoteLiveEvent): void {
     case "sidebar_search": {
       const searchInput = document.getElementById("sidebar-search-input") as HTMLInputElement | null;
       if (searchInput && searchInput.value !== (ev.text ?? "")) {
-        suppressUiSync = true;
+        applyingDepth++;
         try {
           searchInput.value = ev.text ?? "";
           searchInput.dispatchEvent(new Event("input", { bubbles: true }));
         } finally {
-          suppressUiSync = false;
+          applyingDepth = Math.max(0, applyingDepth - 1);
         }
+      }
+      break;
+    }
+    case "scroll": {
+      if (ev.target === "messages" && ev.value && typeof ev.value === "object") {
+        const ratio = (ev.value as { ratio_y?: unknown }).ratio_y;
+        const area = document.getElementById("main-messages-area");
+        if (area && typeof ratio === "number" && Number.isFinite(ratio)) {
+          const maxScroll = Math.max(0, area.scrollHeight - area.clientHeight);
+          suppressScrollEmitUntil = Date.now() + 180;
+          area.scrollTop = Math.round(Math.max(0, Math.min(1, ratio)) * maxScroll);
+        }
+      }
+      break;
+    }
+    case "browser_frame": {
+      if (ev.value && typeof ev.value === "object") {
+        applyRemoteBrowserFrame(
+          ev.target,
+          ev.value as RemoteBrowserFramePayload,
+          (tabId, url, title) => {
+            const tab = browserTab(tabId);
+            if (!tab.page) {
+              tab.page = { url, title, back: false, forward: false, loading: false };
+            } else {
+              tab.page.url = url || tab.page.url;
+              tab.page.title = title || tab.page.title;
+            }
+            if (title.trim()) {
+              rightSidebarState.updateTabTitle(tabId, title.trim().slice(0, 120));
+            }
+            document.dispatchEvent(new Event("operon-browser-change"));
+          },
+        );
       }
       break;
     }
@@ -272,10 +381,15 @@ async function handleConnectDevice(device: RemoteDeviceInfo): Promise<void> {
   if (connectingPeerKey) return;
 
   connectingPeerKey = targetKey;
+  userInitiatedDisconnect = false;
+  clearReconnectTimer();
+  reconnectAttempt = 0;
+  lastAppliedSeq = 0;
   cockpitError = "";
   renderRemoteUi();
   try {
     const res = await connectRemoteDeviceIpc(targetKey);
+    lastConnectedPeerKey = res.device?.peer_key ?? targetKey;
     appState.setRemoteStatus({
       connected: res.connected,
       deviceId: res.device_id,
@@ -302,6 +416,11 @@ async function handleConnectDevice(device: RemoteDeviceInfo): Promise<void> {
 }
 
 async function handleDisconnect(): Promise<void> {
+  userInitiatedDisconnect = true;
+  clearReconnectTimer();
+  reconnectAttempt = 0;
+  lastConnectedPeerKey = null;
+  lastAppliedSeq = 0;
   cockpitError = "";
   try {
     await disconnectRemoteDeviceIpc();
@@ -610,8 +729,9 @@ function renderRemoteUi(): void {
 }
 
 function scheduleUiSyncPush(host: HostKind, snap: AppStateSnapshot): void {
-  if (suppressUiSync) return;
+  if (applyingDepth > 0) return;
   if (host === "mobile" && !snap.remoteStatus.connected) return;
+  if (host !== "mobile" && !snap.remoteControlled) return;
   const nextKey = uiStateKey(snap);
   if (nextKey === lastEmittedUiKey) return;
   lastEmittedUiKey = nextKey;
@@ -643,7 +763,7 @@ export function initRemoteCockpit(host: HostKind): void {
   // Mirror closing input popovers on click-outside across Mobile <-> Host (only when one was open).
   document.addEventListener("click", () => {
     const snap = appState.getSnapshot();
-    if (suppressUiSync) return;
+    if (applyingDepth > 0) return;
     if (host === "mobile" && !snap.remoteStatus.connected) return;
     if (host !== "mobile" && !snap.remoteControlled) return;
     const hadPopover = Boolean(document.querySelector(".input-popover"));
@@ -662,7 +782,7 @@ export function initRemoteCockpit(host: HostKind): void {
   // Mirror sidebar search keystrokes live on both Mobile and Host.
   const searchEl = document.getElementById("sidebar-search-input") as HTMLInputElement | null;
   searchEl?.addEventListener("input", () => {
-    if (suppressUiSync) return;
+    if (applyingDepth > 0) return;
     const snap = appState.getSnapshot();
     if (host === "mobile" && !snap.remoteStatus.connected) return;
     if (host !== "mobile" && !snap.remoteControlled) return;
@@ -672,6 +792,39 @@ export function initRemoteCockpit(host: HostKind): void {
       origin: host === "mobile" ? "client" : "host",
     }).catch(() => {});
   });
+
+  // Mirror Right Sidebar tab openings/switches/closes live.
+  rightSidebarState.subscribe(() => {
+    scheduleUiSyncPush(host, appState.getSnapshot());
+  });
+  reviewState.subscribe(() => {
+    scheduleUiSyncPush(host, appState.getSnapshot());
+  });
+
+  // Throttled live scroll mirroring for the main conversation pane.
+  const messagesArea = document.getElementById("main-messages-area");
+  messagesArea?.addEventListener(
+    "scroll",
+    () => {
+      if (Date.now() < suppressScrollEmitUntil || applyingDepth > 0) return;
+      const snap = appState.getSnapshot();
+      if (host === "mobile" && !snap.remoteStatus.connected) return;
+      if (host !== "mobile" && !snap.remoteControlled) return;
+      if (scrollMirrorTimer !== undefined) return;
+      scrollMirrorTimer = window.setTimeout(() => {
+        scrollMirrorTimer = undefined;
+        const maxScroll = Math.max(0, messagesArea.scrollHeight - messagesArea.clientHeight);
+        const ratio = maxScroll > 0 ? messagesArea.scrollTop / maxScroll : 0;
+        void sendRemoteLiveEventIpc({
+          kind: "scroll",
+          target: "messages",
+          value: { ratio_y: Number(ratio.toFixed(4)) },
+          origin: host === "mobile" ? "client" : "host",
+        }).catch(() => {});
+      }, 120);
+    },
+    { passive: true },
+  );
 
   // Host side (Desktop / VS Code / Chrome): green border + bidirectional UI mirroring.
   if (host !== "mobile") {
@@ -739,12 +892,65 @@ export function initRemoteCockpit(host: HostKind): void {
 
   rpc.onNotification<RemoteDisconnectedNotification>("remote.disconnected", (payload) => {
     appState.setRemoteStatus({ connected: false, deviceId: null, device: null });
-    cockpitError = payload.reason
-      ? `Disconnected from host: ${payload.reason}`
-      : "Remote host went offline.";
-    appState.setRemotePageOpen(true);
-    void refreshSidebarContent();
-    void refreshDevices(true);
+    lastAppliedSeq = 0;
+
+    const finishDisconnect = () => {
+      cockpitError = payload.reason
+        ? `Disconnected from host: ${payload.reason}`
+        : "Remote host went offline.";
+      appState.setRemotePageOpen(true);
+      void refreshSidebarContent();
+      void refreshDevices(true);
+    };
+
+    // Auto-reconnect on unexpected network drop (Wi-Fi <-> 5G) with exponential backoff.
+    if (
+      !userInitiatedDisconnect &&
+      lastConnectedPeerKey &&
+      reconnectAttempt < MAX_RECONNECT_ATTEMPTS &&
+      appState.getAuthAccount()
+    ) {
+      const targetKey = lastConnectedPeerKey;
+      const attemptReconnect = () => {
+        if (userInitiatedDisconnect || !appState.getAuthAccount()) {
+          finishDisconnect();
+          return;
+        }
+        const delayMs = 1000 * 2 ** reconnectAttempt;
+        reconnectAttempt++;
+        cockpitError = `Connection interrupted — reconnecting (${reconnectAttempt}/${MAX_RECONNECT_ATTEMPTS})...`;
+        renderRemoteUi();
+        clearReconnectTimer();
+        reconnectTimer = window.setTimeout(() => {
+          void connectRemoteDeviceIpc(targetKey)
+            .then(async (res) => {
+              reconnectAttempt = 0;
+              cockpitError = "";
+              appState.setRemoteStatus({
+                connected: res.connected,
+                deviceId: res.device_id,
+                device: res.device ?? null,
+              });
+              appState.setRemotePageOpen(false);
+              await refreshSidebarContent();
+              const hostUi = await requestRemoteUiSnapshotIpc().catch(() => null);
+              if (hostUi) applyIncomingUiState(hostUi);
+              renderRemoteUi();
+            })
+            .catch(() => {
+              if (reconnectAttempt < MAX_RECONNECT_ATTEMPTS) {
+                attemptReconnect();
+              } else {
+                finishDisconnect();
+              }
+            });
+        }, delayMs);
+      };
+      attemptReconnect();
+      return;
+    }
+
+    finishDisconnect();
   });
 
   let prevPageOpen = appState.getRemotePageOpen();

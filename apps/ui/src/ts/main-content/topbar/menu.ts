@@ -293,7 +293,7 @@ function openSubmenu(
         },
       }),
     );
-    if (model.hostKind !== "mobile") {
+    if (model.canCopyWorkingDir || appState.getEffectiveHostKind() !== "mobile") {
       submenu.appendChild(
         createMenuButton({
           label: "Copy working directory",

@@ -194,6 +194,11 @@ const fn default_remote_enabled() -> bool {
     true
 }
 
+/// Default setting for whether connected Mobile may spawn remote terminals or launch external apps.
+const fn default_remote_allow_terminal_and_apps() -> bool {
+    true
+}
+
 /// Google Drive `appDataFolder` sync & Remote Control settings stored under `config.json -> sync`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSyncConfig {
@@ -210,6 +215,10 @@ pub struct AppSyncConfig {
     /// Whether Desktop / VS Code / Chrome exposes Remote Control over P2P WebRTC when signed in.
     #[serde(default = "default_remote_enabled")]
     pub remote_enabled: bool,
+    /// Whether connected Mobile devices may spawn remote terminals (`terminal.spawn`) and launch
+    /// external apps (`shell.open_in`) on this host.
+    #[serde(default = "default_remote_allow_terminal_and_apps")]
+    pub remote_allow_terminal_and_apps: bool,
     /// Optional Firebase Realtime Database URL override (defaults to compile-time `OPERON_FIREBASE_DATABASE_URL`).
     #[serde(default)]
     pub firebase_database_url: String,
@@ -223,6 +232,7 @@ impl Default for AppSyncConfig {
             google_client_id: String::new(),
             google_client_secret: String::new(),
             remote_enabled: true,
+            remote_allow_terminal_and_apps: true,
             firebase_database_url: String::new(),
         }
     }

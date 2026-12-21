@@ -621,6 +621,7 @@ export interface AppConfig {
     google_client_id?: string;
     google_client_secret?: string;
     remote_enabled?: boolean;
+    remote_allow_terminal_and_apps?: boolean;
     firebase_database_url?: string;
   };
   behavior: AppBehaviorConfig;
@@ -794,7 +795,16 @@ export interface RemoteDeviceInfo {
   last_seen_ms?: number | null;
 }
 
-/** Mirrored UI navigation, panel, model, and approval state exchanged for full AnyDesk control. */
+/** Lightweight descriptor for an open Right Sidebar tab mirrored over Remote Control. */
+export interface RemoteMirroredTab {
+  id: string;
+  kind: string;
+  title: string;
+  file_path?: string | null;
+  url?: string | null;
+}
+
+/** Mirrored UI navigation, panel, tabs, model, and approval state exchanged for full AnyDesk control. */
 export interface RemoteUiState {
   active_mode: SessionMode;
   active_session_id?: string | null;
@@ -805,6 +815,11 @@ export interface RemoteUiState {
   overview_open?: boolean;
   right_sidebar_open: boolean;
   right_sidebar_tab?: string | null;
+  right_sidebar_tabs?: RemoteMirroredTab[] | null;
+  right_sidebar_active_tab_id?: string | null;
+  review_scope?: "agent_edits" | "uncommitted" | null;
+  review_selected_file?: string | null;
+  remote_browser_url?: string | null;
   auto_approve?: boolean;
   selected_model_by_mode?: Record<SessionMode, unknown>;
   origin: "host" | "client";
@@ -813,7 +828,18 @@ export interface RemoteUiState {
 
 /** High-frequency fire-and-forget UI interaction streamed over the P2P DataChannel. */
 export interface RemoteLiveEvent {
-  kind: "draft_text" | "popover" | "sidebar_search" | "focus_composer" | "click" | "right_tab";
+  kind:
+    | "draft_text"
+    | "popover"
+    | "sidebar_search"
+    | "focus_composer"
+    | "click"
+    | "right_tab"
+    | "scroll"
+    | "explorer_open"
+    | "review_select"
+    | "browser_frame"
+    | "browser_input";
   text?: string | null;
   target?: string | null;
   value?: unknown;
@@ -829,6 +855,7 @@ export interface RemoteHostInfo {
   os: string;
   version: string;
   workspace_dir?: string | null;
+  allow_terminal_and_apps?: boolean;
 }
 
 /** Notification emitted on Mobile when the active P2P connection drops. */

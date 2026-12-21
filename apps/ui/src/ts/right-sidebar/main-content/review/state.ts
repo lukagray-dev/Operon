@@ -342,7 +342,7 @@ class ReviewStateManager {
 
   /** Generation checks protect both scope switches and session resets. */
   public refresh(force = false) {
-    if (appState.getHostKind() !== "desktop") return;
+    if (appState.getEffectiveHostKind() !== "desktop") return;
     const session = appState.getActiveSessionId();
     const agent = this.scope === "agent_edits";
     const key = JSON.stringify([session, agent, this.requested]);

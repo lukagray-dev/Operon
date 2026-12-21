@@ -1,5 +1,5 @@
 /** Keep the order, labels, and host capabilities identical in both session surfaces. */
-import type { AppStateSnapshot, RightSidebarTabId } from "../shared/state.js";
+import { getEffectiveHostKind, type AppStateSnapshot, type RightSidebarTabId } from "../shared/state.js";
 
 const workActions: ReadonlyArray<{ id: RightSidebarTabId; label: string; iconClass: string }> = [
   { id: "files", label: "Open File", iconClass: "icon-right-sidebar-open-file" },
@@ -10,10 +10,7 @@ const workActions: ReadonlyArray<{ id: RightSidebarTabId; label: string; iconCla
 ];
 
 export function getSessionActions(snapshot: AppStateSnapshot) {
-  const effectiveHost =
-    snapshot.hostKind === "mobile" && snapshot.remoteStatus.connected
-      ? (snapshot.remoteStatus.device?.host ?? "desktop")
-      : snapshot.hostKind;
+  const effectiveHost = getEffectiveHostKind(snapshot);
   return workActions.flatMap((action) => {
     if (action.id === "side-chat") {
       return [{ ...action, label: snapshot.activeMode === "research" ? "Side Chat" : action.label }];
