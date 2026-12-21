@@ -24,6 +24,9 @@ jobs:
       - run: npm ci --prefix apps/vscode
       - run: npm --prefix apps/vscode run build
       - run: cargo test --locked --workspace
+        env:
+          # The remote-control integration test uses a local Firebase mock.
+          OPERON_FIREBASE_API_KEY: operon-ci-mock
   android:
     runs-on: ubuntu-latest
     steps:

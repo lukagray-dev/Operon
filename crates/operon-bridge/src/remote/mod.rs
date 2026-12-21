@@ -394,6 +394,10 @@ mod tests {
                     .unwrap(),
             )
             .unwrap();
+            assert!(
+                resp.get("error").is_none(),
+                "remote.devices failed against mock Firebase: {resp}"
+            );
             if let Some(arr) = resp["result"]["devices"].as_array()
                 && arr.len() == 2
             {
@@ -416,7 +420,7 @@ mod tests {
         }
         let target_pk = desktop_peer_key.expect("expected both Desktop and Chrome registered");
 
-        // Verify remote E2E runs end-to-end against mock RTDB (using compiled .env API key).
+        // Connect through the mock RTDB and verify that the WebRTC channel opens.
         let conn_resp: Value = serde_json::from_str(
             &client_router
                 .handle_json_str(

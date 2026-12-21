@@ -14,6 +14,10 @@ on:
         required: false
       OPERON_GOOGLE_CLIENT_SECRET:
         required: false
+      OPERON_FIREBASE_API_KEY:
+        required: false
+      OPERON_FIREBASE_DATABASE_URL:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: false
       ANDROID_KEYSTORE_PASSWORD:
@@ -104,6 +108,8 @@ jobs:
         env:
           OPERON_GOOGLE_CLIENT_ID: ${{ secrets.OPERON_GOOGLE_CLIENT_ID }}
           OPERON_GOOGLE_CLIENT_SECRET: ${{ secrets.OPERON_GOOGLE_CLIENT_SECRET }}
+          OPERON_FIREBASE_API_KEY: ${{ secrets.OPERON_FIREBASE_API_KEY }}
+          OPERON_FIREBASE_DATABASE_URL: ${{ secrets.OPERON_FIREBASE_DATABASE_URL }}
         run: |
           $version = $env:RELEASE_TAG.Substring(1)
           (Get-Content Cargo.toml -Raw) -replace '(?m)^version = "[^"]+"', ('version = "' + $version + '"') | Set-Content Cargo.toml
@@ -186,6 +192,8 @@ jobs:
         env:
           OPERON_GOOGLE_CLIENT_ID: ${{ secrets.OPERON_GOOGLE_CLIENT_ID }}
           OPERON_GOOGLE_CLIENT_SECRET: ${{ secrets.OPERON_GOOGLE_CLIENT_SECRET }}
+          OPERON_FIREBASE_API_KEY: ${{ secrets.OPERON_FIREBASE_API_KEY }}
+          OPERON_FIREBASE_DATABASE_URL: ${{ secrets.OPERON_FIREBASE_DATABASE_URL }}
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
