@@ -141,7 +141,15 @@ impl Default for IceGatherOptions<'_> {
 /// and returns `(peer_handle, offer_sdp, event_rx, task_handle)`.
 pub async fn create_offer_session(
     opts: IceGatherOptions<'_>,
-) -> Result<(WebRtcPeer, String, mpsc::UnboundedReceiver<PeerEvent>, JoinHandle<()>), String> {
+) -> Result<
+    (
+        WebRtcPeer,
+        String,
+        mpsc::UnboundedReceiver<PeerEvent>,
+        JoinHandle<()>,
+    ),
+    String,
+> {
     let socket = UdpSocket::bind(opts.bind_addr)
         .await
         .map_err(|e| format!("failed to bind WebRTC UDP socket: {e}"))?;
@@ -151,10 +159,7 @@ pub async fn create_offer_session(
     }
 
     let mut rtc = Rtc::new(Instant::now());
-    let local_cand_addr = gathered
-        .candidates
-        .first()
-        .map(str0m::Candidate::local);
+    let local_cand_addr = gathered.candidates.first().map(str0m::Candidate::local);
     for cand in gathered.candidates {
         rtc.add_local_candidate(cand);
     }
@@ -202,7 +207,15 @@ pub async fn create_offer_session(
 pub async fn accept_offer_session(
     offer_sdp: &str,
     opts: IceGatherOptions<'_>,
-) -> Result<(WebRtcPeer, String, mpsc::UnboundedReceiver<PeerEvent>, JoinHandle<()>), String> {
+) -> Result<
+    (
+        WebRtcPeer,
+        String,
+        mpsc::UnboundedReceiver<PeerEvent>,
+        JoinHandle<()>,
+    ),
+    String,
+> {
     let offer = SdpOffer::from_sdp_string(offer_sdp)
         .map_err(|e| format!("invalid remote WebRTC offer SDP: {e}"))?;
 
@@ -215,10 +228,7 @@ pub async fn accept_offer_session(
     }
 
     let mut rtc = Rtc::new(Instant::now());
-    let local_cand_addr = gathered
-        .candidates
-        .first()
-        .map(str0m::Candidate::local);
+    let local_cand_addr = gathered.candidates.first().map(str0m::Candidate::local);
     for cand in gathered.candidates {
         rtc.add_local_candidate(cand);
     }
@@ -273,7 +283,13 @@ struct Reassembler {
 }
 
 impl Reassembler {
-    fn push(&mut self, id: String, seq: u16, total: u16, data: String) -> Result<Option<String>, String> {
+    fn push(
+        &mut self,
+        id: String,
+        seq: u16,
+        total: u16,
+        data: String,
+    ) -> Result<Option<String>, String> {
         self.evict_stale();
         if total == 0 || seq >= total {
             return Err("invalid DataChannel chunk header".to_string());
@@ -285,13 +301,16 @@ impl Reassembler {
             return Ok(Some(data));
         }
 
-        let entry = self.inflight.entry(id.clone()).or_insert_with(|| PartialMessage {
-            total,
-            chunks: vec![None; total as usize],
-            received: 0,
-            total_bytes: 0,
-            started_at: Instant::now(),
-        });
+        let entry = self
+            .inflight
+            .entry(id.clone())
+            .or_insert_with(|| PartialMessage {
+                total,
+                chunks: vec![None; total as usize],
+                received: 0,
+                total_bytes: 0,
+                started_at: Instant::now(),
+            });
         if entry.total != total {
             self.inflight.remove(&id);
             return Err("inconsistent DataChannel chunk total".to_string());
@@ -451,7 +470,9 @@ async fn run_peer_loop(
                     break;
                 }
                 Ok(Output::Transmit(transmit)) => {
-                    let _ = socket.send_to(&transmit.contents, transmit.destination).await;
+                    let _ = socket
+                        .send_to(&transmit.contents, transmit.destination)
+                        .await;
                 }
                 Ok(Output::Event(ev)) => match ev {
                     Event::ChannelOpen(cid, label) => {
@@ -482,7 +503,8 @@ async fn run_peer_loop(
                                     }
                                 },
                                 DcPacket::Ping { ts } => {
-                                    if let Ok(pong) = serde_json::to_string(&DcPacket::Pong { ts }) {
+                                    if let Ok(pong) = serde_json::to_string(&DcPacket::Pong { ts })
+                                    {
                                         outbound_queue.push_back(pong);
                                     }
                                 }
@@ -657,8 +679,13 @@ mod tests {
         let (offerer, offer_sdp, mut offer_rx, offer_task) =
             create_offer_session(opts.clone()).await.expect("offerer");
         let (answerer, answer_sdp, mut answer_rx, answer_task) =
-            accept_offer_session(&offer_sdp, opts).await.expect("answerer");
-        offerer.accept_answer(answer_sdp).await.expect("accept answer");
+            accept_offer_session(&offer_sdp, opts)
+                .await
+                .expect("answerer");
+        offerer
+            .accept_answer(answer_sdp)
+            .await
+            .expect("accept answer");
 
         // Wait until both sides fire `PeerEvent::Open`.
         async fn wait_open(rx: &mut mpsc::UnboundedReceiver<PeerEvent>) {
@@ -678,7 +705,9 @@ mod tests {
         tokio::join!(wait_open(&mut offer_rx), wait_open(&mut answer_rx));
 
         // 1. Small RPC message.
-        offerer.send_text(r#"{"jsonrpc":"2.0","id":1,"method":"system.ping"}"#).unwrap();
+        offerer
+            .send_text(r#"{"jsonrpc":"2.0","id":1,"method":"system.ping"}"#)
+            .unwrap();
         let got_small = tokio::time::timeout(Duration::from_secs(5), answer_rx.recv())
             .await
             .unwrap()

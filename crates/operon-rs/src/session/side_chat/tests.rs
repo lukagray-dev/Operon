@@ -160,7 +160,9 @@ async fn answers_and_cancels_with_private_history_and_no_parent_writes() {
     .await
     .unwrap();
     assert!(result.unwrap().cancelled);
-    let side_file = store.session_dir_for_bundle(&bundle).join("side_thread-a.json");
+    let side_file = store
+        .session_dir_for_bundle(&bundle)
+        .join("side_thread-a.json");
     assert!(side_file.is_file());
     assert!(!store.paths().root().join("side-chats").exists());
     assert_eq!(super::list(&store).await.unwrap().len(), 1);
@@ -208,8 +210,8 @@ async fn stores_side_chats_beside_parent_or_mode_dir_with_side_prefix() {
         .await
         .unwrap();
 
-    let save_chat = |thread_id: &str, session_id: Option<&str>, mode: SessionMode, ts: i64| {
-        SavedChat {
+    let save_chat =
+        |thread_id: &str, session_id: Option<&str>, mode: SessionMode, ts: i64| SavedChat {
             summary: SideChatSummary {
                 thread_id: thread_id.into(),
                 session_id: session_id.map(str::to_owned),
@@ -219,37 +221,91 @@ async fn stores_side_chats_beside_parent_or_mode_dir_with_side_prefix() {
             },
             parent_context: Some("internal".into()),
             turns: vec![],
-        }
-    };
+        };
 
-    archive::save(&store, &save_chat("work-thread", Some(&work_parent.id), SessionMode::Work, 1))
-        .await
-        .unwrap();
-    archive::save(&store, &save_chat("side_prefixed", Some(&work_parent.id), SessionMode::Work, 2))
-        .await
-        .unwrap();
-    archive::save(&store, &save_chat("res-thread", Some(&res_parent.id), SessionMode::Research, 3))
-        .await
-        .unwrap();
-    archive::save(&store, &save_chat("standalone-work", None, SessionMode::Work, 4))
-        .await
-        .unwrap();
-    archive::save(&store, &save_chat("standalone-res", None, SessionMode::Research, 5))
-        .await
-        .unwrap();
+    archive::save(
+        &store,
+        &save_chat("work-thread", Some(&work_parent.id), SessionMode::Work, 1),
+    )
+    .await
+    .unwrap();
+    archive::save(
+        &store,
+        &save_chat("side_prefixed", Some(&work_parent.id), SessionMode::Work, 2),
+    )
+    .await
+    .unwrap();
+    archive::save(
+        &store,
+        &save_chat("res-thread", Some(&res_parent.id), SessionMode::Research, 3),
+    )
+    .await
+    .unwrap();
+    archive::save(
+        &store,
+        &save_chat("standalone-work", None, SessionMode::Work, 4),
+    )
+    .await
+    .unwrap();
+    archive::save(
+        &store,
+        &save_chat("standalone-res", None, SessionMode::Research, 5),
+    )
+    .await
+    .unwrap();
 
-    assert!(paths.work_sessions_dir().join(&work_parent.id).join("side_work-thread.json").is_file());
-    assert!(paths.work_sessions_dir().join(&work_parent.id).join("side_prefixed.json").is_file());
-    assert!(!paths.work_sessions_dir().join(&work_parent.id).join("side_side_prefixed.json").exists());
-    assert!(paths.research_sessions_dir().join(&res_parent.id).join("side_res-thread.json").is_file());
-    assert!(paths.work_sessions_dir().join("side_standalone-work.json").is_file());
-    assert!(paths.research_sessions_dir().join("side_standalone-res.json").is_file());
+    assert!(
+        paths
+            .work_sessions_dir()
+            .join(&work_parent.id)
+            .join("side_work-thread.json")
+            .is_file()
+    );
+    assert!(
+        paths
+            .work_sessions_dir()
+            .join(&work_parent.id)
+            .join("side_prefixed.json")
+            .is_file()
+    );
+    assert!(
+        !paths
+            .work_sessions_dir()
+            .join(&work_parent.id)
+            .join("side_side_prefixed.json")
+            .exists()
+    );
+    assert!(
+        paths
+            .research_sessions_dir()
+            .join(&res_parent.id)
+            .join("side_res-thread.json")
+            .is_file()
+    );
+    assert!(
+        paths
+            .work_sessions_dir()
+            .join("side_standalone-work.json")
+            .is_file()
+    );
+    assert!(
+        paths
+            .research_sessions_dir()
+            .join("side_standalone-res.json")
+            .is_file()
+    );
     assert!(!paths.root().join("side-chats").exists());
 
     // A stray copy under the wrong parent directory must be ignored by list and get.
-    let stray_path = paths.work_sessions_dir().join(&work_parent.id).join("side_res-thread.json");
+    let stray_path = paths
+        .work_sessions_dir()
+        .join(&work_parent.id)
+        .join("side_res-thread.json");
     std::fs::copy(
-        paths.research_sessions_dir().join(&res_parent.id).join("side_res-thread.json"),
+        paths
+            .research_sessions_dir()
+            .join(&res_parent.id)
+            .join("side_res-thread.json"),
         &stray_path,
     )
     .unwrap();
@@ -258,7 +314,13 @@ async fn stores_side_chats_beside_parent_or_mode_dir_with_side_prefix() {
     let ids: Vec<&str> = listed.iter().map(|c| c.thread_id.as_str()).collect();
     assert_eq!(
         ids,
-        vec!["standalone-res", "standalone-work", "res-thread", "side_prefixed", "work-thread"]
+        vec![
+            "standalone-res",
+            "standalone-work",
+            "res-thread",
+            "side_prefixed",
+            "work-thread"
+        ]
     );
     let fetched = super::get(&store, "res-thread").await.unwrap();
     assert!(fetched.parent_context.is_none());
@@ -266,7 +328,10 @@ async fn stores_side_chats_beside_parent_or_mode_dir_with_side_prefix() {
 
     // Deleting a parent session removes its side chat cleanly.
     store.delete_session(&res_parent.id).await.unwrap();
-    assert!(matches!(super::get(&store, "res-thread").await, Err(OperonError::NotFound(_))));
+    assert!(matches!(
+        super::get(&store, "res-thread").await,
+        Err(OperonError::NotFound(_))
+    ));
     assert_eq!(super::list(&store).await.unwrap().len(), 4);
 
     // Mismatched mode or missing parent must fail before writing anything to disk.
@@ -312,6 +377,11 @@ async fn stores_side_chats_beside_parent_or_mode_dir_with_side_prefix() {
         )
         .await;
     assert!(missing.is_err());
-    assert!(!paths.work_sessions_dir().join("wrk_01NONEXISTENT0000000000000").exists());
+    assert!(
+        !paths
+            .work_sessions_dir()
+            .join("wrk_01NONEXISTENT0000000000000")
+            .exists()
+    );
     assert!(!paths.root().join("side-chats").exists());
 }

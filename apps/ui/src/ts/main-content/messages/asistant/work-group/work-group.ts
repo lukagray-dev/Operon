@@ -773,14 +773,7 @@ export function syncWorkGroupElement(
 
   data.items.forEach((item, idx) => {
     const existingRow = existingRows[idx];
-    const next = syncTimelineSlot(
-      existingRow,
-      item,
-      idx,
-      totalCount,
-      onToggleItem,
-      data.is_active,
-    );
+    const next = syncTimelineSlot(existingRow, item, idx, totalCount, onToggleItem, data.is_active);
     if (!existingRow) timeline!.append(next);
     else if (next !== existingRow) existingRow.replaceWith(next);
   });

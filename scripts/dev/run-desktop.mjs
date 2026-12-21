@@ -6,16 +6,16 @@
  * race against `tauri::generate_context!()`).
  *
  * Usage:
- *   node scripts/run-desktop.mjs [--release]
+ *   node scripts/dev/run-desktop.mjs [--release]
  */
 
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadRepoEnv } from "./lib/env.mjs";
+import { loadRepoEnv } from "../lib/env.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(__dirname, "..", "..");
 loadRepoEnv(repoRoot);
 const tauriDir = resolve(repoRoot, "apps", "tauri");
 const isRelease = process.argv.includes("--release");
@@ -23,7 +23,7 @@ const isRelease = process.argv.includes("--release");
 // 1. Synchronously prepare `apps/ui/dist/` and the `operon` daemon binary first.
 execFileSync(
   process.execPath,
-  [resolve(__dirname, "tauri-prepare.mjs")],
+  [resolve(__dirname, "..", "build", "tauri-prepare.mjs")],
   {
     cwd: repoRoot,
     env: {

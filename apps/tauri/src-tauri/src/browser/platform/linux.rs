@@ -253,9 +253,14 @@ pub(in crate::browser) async fn clear_all_cookies_and_site_data(view: &Webview) 
             | WebsiteDataTypes::SESSION_STORAGE
             | WebsiteDataTypes::INDEXEDDB_DATABASES
             | WebsiteDataTypes::WEBSQL_DATABASES;
-        manager.clear(types, glib::TimeSpan::from_seconds(0), gio::Cancellable::NONE, move |res| {
-            let _ = send.send(res.map_err(|error| error.to_string()));
-        });
+        manager.clear(
+            types,
+            glib::TimeSpan::from_seconds(0),
+            gio::Cancellable::NONE,
+            move |res| {
+                let _ = send.send(res.map_err(|error| error.to_string()));
+            },
+        );
     })
     .map_err(|e| e.to_string())?;
     receive(response).await

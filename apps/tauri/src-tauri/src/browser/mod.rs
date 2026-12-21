@@ -273,7 +273,9 @@ impl Browsers {
                                     json!({"tabId": id, "url": next}),
                                 ),
                                 BrowserPopupPolicy::External => {
-                                    let _ = platform::open_external(Path::new(next.as_str()).as_os_str());
+                                    let _ = platform::open_external(
+                                        Path::new(next.as_str()).as_os_str(),
+                                    );
                                 }
                             }
                         }
@@ -532,10 +534,7 @@ impl Browsers {
                 Ok(json!({ "ok": true }))
             }
             "browser.remote_input" => {
-                let kind = params
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let kind = params.get("kind").and_then(Value::as_str).unwrap_or("");
                 match kind {
                     "click" => {
                         let xr = params
@@ -576,8 +575,12 @@ impl Browsers {
                     }
                     "key" => {
                         let key = params.get("key").and_then(Value::as_str).unwrap_or("");
-                        if matches!(key, "Enter" | "Escape" | "ArrowDown" | "ArrowUp" | "Tab" | "Backspace") {
-                            let encoded = serde_json::to_string(key).unwrap_or_else(|_| "\"\"".into());
+                        if matches!(
+                            key,
+                            "Enter" | "Escape" | "ArrowDown" | "ArrowUp" | "Tab" | "Backspace"
+                        ) {
+                            let encoded =
+                                serde_json::to_string(key).unwrap_or_else(|_| "\"\"".into());
                             let js = format!(
                                 "(() => {{ \
                                     const target = document.activeElement || document.body; \
@@ -610,7 +613,10 @@ impl Browsers {
         if !open_views.is_empty() {
             for view in open_views {
                 platform::clear_all_cookies_and_site_data(&view).await?;
-                if view.url().is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                if view
+                    .url()
+                    .is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+                {
                     let _ = view.reload();
                 }
             }
@@ -655,7 +661,11 @@ impl Browsers {
             builder.incognito(true)
         };
         let view = window
-            .add_child(builder, PhysicalPosition::new(-2, -2), PhysicalSize::new(1, 1))
+            .add_child(
+                builder,
+                PhysicalPosition::new(-2, -2),
+                PhysicalSize::new(1, 1),
+            )
             .map_err(|e| e.to_string())?;
         let _ = view.hide();
         let result = platform::clear_all_cookies_and_site_data(&view).await;

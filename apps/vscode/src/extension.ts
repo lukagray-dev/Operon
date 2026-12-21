@@ -41,7 +41,7 @@ function buildHtmlForWebview(
   if (!existsSync(indexPath)) {
     return `<!DOCTYPE html><html><body style="background:#000;color:#fff;font-family:sans-serif;padding:16px;">
       <h3>Operon UI bundle missing</h3>
-      <p>Run <code>node scripts/build-all.mjs</code> from the repository root first.</p>
+      <p>Run <code>node scripts/build/build-all.mjs</code> from the repository root first.</p>
     </body></html>`;
   }
 

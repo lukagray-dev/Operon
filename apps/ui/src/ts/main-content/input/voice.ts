@@ -16,11 +16,7 @@
  */
 
 import { getRpc } from "../../shared/rpc.js";
-import type {
-  HostKind,
-  VoiceEventNotification,
-  VoiceStartResult,
-} from "../../shared/types.js";
+import type { HostKind, VoiceEventNotification, VoiceStartResult } from "../../shared/types.js";
 
 export interface VoiceInputCallbacks {
   getBaseText: () => string;
@@ -92,9 +88,7 @@ function supportsNativeVoiceFallback(host: HostKind): boolean {
  * Computes 4 normalized (`0.18..1.0`) frequency bar levels from an `AnalyserNode`
  * byte frequency buffer (`Uint8Array`).
  */
-export function computeVoiceFrequencyBars(
-  bins: Uint8Array,
-): [number, number, number, number] {
+export function computeVoiceFrequencyBars(bins: Uint8Array): [number, number, number, number] {
   if (bins.length === 0) {
     return [0.2, 0.2, 0.2, 0.2];
   }
@@ -133,10 +127,7 @@ export class WebViewVoiceController {
     return this.active;
   }
 
-  public async toggle(
-    callbacks: VoiceInputCallbacks,
-    host: HostKind = "desktop",
-  ): Promise<void> {
+  public async toggle(callbacks: VoiceInputCallbacks, host: HostKind = "desktop"): Promise<void> {
     if (this.active) {
       this.stop(callbacks);
       return;
@@ -144,10 +135,7 @@ export class WebViewVoiceController {
     await this.start(callbacks, host);
   }
 
-  public async start(
-    callbacks: VoiceInputCallbacks,
-    host: HostKind = "desktop",
-  ): Promise<void> {
+  public async start(callbacks: VoiceInputCallbacks, host: HostKind = "desktop"): Promise<void> {
     if (this.active) {
       return;
     }
@@ -211,9 +199,7 @@ export class WebViewVoiceController {
         }
       } catch (err) {
         if (!RecognitionCtor && !canTryNative) {
-          callbacks.onError(
-            err instanceof Error ? err.message : "Microphone permission denied.",
-          );
+          callbacks.onError(err instanceof Error ? err.message : "Microphone permission denied.");
           this.stop(callbacks);
           return;
         }
@@ -428,13 +414,13 @@ export class WebViewVoiceController {
       rec.start();
     } catch (err) {
       this.stop(callbacks);
-      callbacks.onError(
-        err instanceof Error ? err.message : "Failed to start voice recognition.",
-      );
+      callbacks.onError(err instanceof Error ? err.message : "Failed to start voice recognition.");
     }
   }
 
-  public stop(callbacks?: Pick<VoiceInputCallbacks, "onListeningChange" | "onFrequencyFrame">): void {
+  public stop(
+    callbacks?: Pick<VoiceInputCallbacks, "onListeningChange" | "onFrequencyFrame">,
+  ): void {
     const wasActive = this.active;
     this.active = false;
 
@@ -449,7 +435,9 @@ export class WebViewVoiceController {
     if (this.nativeActive) {
       this.nativeActive = false;
       try {
-        void getRpc().call("voice.stop", {}).catch(() => {});
+        void getRpc()
+          .call("voice.stop", {})
+          .catch(() => {});
       } catch {
         // Ignore when RpcClient is uninitialized (e.g., isolated unit test teardown).
       }

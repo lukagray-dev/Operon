@@ -142,14 +142,11 @@ export function setupTitlebarUpdater(): () => void {
       // Safe fallback on non-desktop or mock previews.
     });
 
-  const unlistenRpc = getRpc().onNotification<UpdateStatusPayload>(
-    "updater.status",
-    (payload) => {
-      if (!disposed) {
-        syncTitlebarUpdateButton(button, payload);
-      }
-    },
-  );
+  const unlistenRpc = getRpc().onNotification<UpdateStatusPayload>("updater.status", (payload) => {
+    if (!disposed) {
+      syncTitlebarUpdateButton(button, payload);
+    }
+  });
 
   if (appState.getBehaviorPreferences().autoUpdateChecks) {
     startupTimer = setTimeout(triggerBackgroundCheck, STARTUP_CHECK_DELAY_MS);

@@ -404,7 +404,9 @@ impl ToolDispatcher {
                         )
                         .await
                     }
-                    None => run_command::executor::execute(ctx.paths, ctx.workspace_dir, &args).await,
+                    None => {
+                        run_command::executor::execute(ctx.paths, ctx.workspace_dir, &args).await
+                    }
                 };
                 outcome_with_flag(started, res.content, res.is_error)
             }

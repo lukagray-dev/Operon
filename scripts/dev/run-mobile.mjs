@@ -3,7 +3,7 @@
  * USB-debugging phone. If one is connected, installs and launches the APK on it.
  *
  * Usage:
- *   node scripts/run-mobile.mjs [--release]
+ *   node scripts/dev/run-mobile.mjs [--release]
  */
 
 import { execFileSync } from "node:child_process";
@@ -18,11 +18,11 @@ import {
   resolveBuildTool,
   resolveNdkHome,
   selectTargetDevice,
-} from "./lib/android-adb.mjs";
-import { loadRepoEnv } from "./lib/env.mjs";
+} from "../lib/android-adb.mjs";
+import { loadRepoEnv } from "../lib/env.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(__dirname, "..", "..");
 loadRepoEnv(repoRoot);
 const tauriDir = resolve(repoRoot, "apps", "tauri");
 const androidGenDir = resolve(tauriDir, "src-tauri", "gen", "android");

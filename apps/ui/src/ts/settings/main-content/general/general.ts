@@ -604,9 +604,10 @@ export function renderGeneralPanel(
     );
   });
 
-  const initialThresholdPct = Math.round(
-    Math.max(50, Math.min(95, (app.behavior.compaction_threshold_ratio ?? 0.95) * 100)) / 5,
-  ) * 5;
+  const initialThresholdPct =
+    Math.round(
+      Math.max(50, Math.min(95, (app.behavior.compaction_threshold_ratio ?? 0.95) * 100)) / 5,
+    ) * 5;
   appendChatDiv();
   chatCard.appendChild(
     createSettingsRow({

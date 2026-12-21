@@ -264,9 +264,7 @@ export function extractSummaryItemsFromMessages(items: readonly UiConversationIt
           if (taskId) {
             const existing = backgroundTaskMap.get(taskId);
             const cmdLine =
-              existing?.command ||
-              /^Command:\s*(.+)$/m.exec(resultText)?.[1]?.trim() ||
-              taskId;
+              existing?.command || /^Command:\s*(.+)$/m.exec(resultText)?.[1]?.trim() || taskId;
             if (action === "kill" && !resultText.startsWith("=== ERROR:")) {
               backgroundTaskMap.set(taskId, {
                 taskId,
@@ -275,14 +273,15 @@ export function extractSummaryItemsFromMessages(items: readonly UiConversationIt
               });
             } else if (action === "status" && !resultText.startsWith("=== ERROR:")) {
               const statusMatch = /^Status:\s*([^\r\n|]+)/m.exec(resultText)?.[1]?.trim() ?? "";
-              const nextStatus: "running" | "completed" | "failed" =
-                statusMatch.startsWith("running")
-                  ? "running"
-                  : statusMatch.startsWith("exited (code 0)") || statusMatch.startsWith("killed")
-                    ? "completed"
-                    : statusMatch.startsWith("exited (") || statusMatch.startsWith("failed")
-                      ? "failed"
-                      : existing?.status ?? "running";
+              const nextStatus: "running" | "completed" | "failed" = statusMatch.startsWith(
+                "running",
+              )
+                ? "running"
+                : statusMatch.startsWith("exited (code 0)") || statusMatch.startsWith("killed")
+                  ? "completed"
+                  : statusMatch.startsWith("exited (") || statusMatch.startsWith("failed")
+                    ? "failed"
+                    : (existing?.status ?? "running");
               backgroundTaskMap.set(taskId, {
                 taskId,
                 command: cmdLine,

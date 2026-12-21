@@ -54,7 +54,10 @@ fn greps_with_context_include_filter_gitignore_only_and_relative_paths() {
     let res = execute(&env.1, Some(&env.2.to_string_lossy()), &args);
     assert!(!res.is_error);
     assert!(res.content.contains("=== main.rs (1 match) ==="));
-    assert!(res.content.contains("=== target/debug/kept.rs (1 match) ==="));
+    assert!(
+        res.content
+            .contains("=== target/debug/kept.rs (1 match) ===")
+    );
     assert!(!res.content.contains("ignored.rs"));
     assert!(res.content.contains("L2: fn main() {"));
     assert!(res.content.contains("L3:     println!(\"Hello\");"));

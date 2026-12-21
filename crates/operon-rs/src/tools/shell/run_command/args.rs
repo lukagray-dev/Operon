@@ -211,13 +211,17 @@ pub fn parse_args(input: &Value) -> std::result::Result<RunCommandArgs, (String,
         Some(Value::Number(n)) => {
             let Some(val) = n.as_u64() else {
                 return Err((
-                    format!("Field 'wait_ms' must be an integer between {MIN_WAIT_MS} and {MAX_WAIT_MS}."),
+                    format!(
+                        "Field 'wait_ms' must be an integer between {MIN_WAIT_MS} and {MAX_WAIT_MS}."
+                    ),
                     EXAMPLE.to_string(),
                 ));
             };
             if !(MIN_WAIT_MS..=MAX_WAIT_MS).contains(&val) {
                 return Err((
-                    format!("Field 'wait_ms' out of range: got {val}, expected {MIN_WAIT_MS}..={MAX_WAIT_MS}."),
+                    format!(
+                        "Field 'wait_ms' out of range: got {val}, expected {MIN_WAIT_MS}..={MAX_WAIT_MS}."
+                    ),
                     EXAMPLE.to_string(),
                 ));
             }
@@ -225,7 +229,9 @@ pub fn parse_args(input: &Value) -> std::result::Result<RunCommandArgs, (String,
         }
         Some(_) => {
             return Err((
-                format!("Field 'wait_ms' must be an integer between {MIN_WAIT_MS} and {MAX_WAIT_MS}."),
+                format!(
+                    "Field 'wait_ms' must be an integer between {MIN_WAIT_MS} and {MAX_WAIT_MS}."
+                ),
                 EXAMPLE.to_string(),
             ));
         }

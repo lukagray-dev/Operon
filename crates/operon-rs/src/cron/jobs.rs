@@ -55,7 +55,9 @@ pub fn next_run(schedule: &str, timezone: &str, after: DateTime<Utc>) -> Result<
         .map_err(|e| OperonError::Validation(format!("Invalid schedule: {e}")))?;
     // Croner advances an exclusive lower bound by one second. Floor the
     // subsecond portion so a poll at 59.9s can still see the next minute.
-    let second = after.with_nanosecond(0).expect("zero is a valid nanosecond");
+    let second = after
+        .with_nanosecond(0)
+        .expect("zero is a valid nanosecond");
     cron.find_next_occurrence(&second.with_timezone(&tz), false)
         .map(|time| time.with_timezone(&Utc))
         .map_err(|e| OperonError::Validation(format!("No future occurrence: {e}")))

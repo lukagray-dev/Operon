@@ -134,11 +134,15 @@ async function handleShareSessionJson(sessionId: string): Promise<void> {
     message: filename,
     icon: "share",
     options: [
-      ...(navigator.userAgent.includes("Windows") ? [{
-        value: "native_share",
-        label: "Share with Windows",
-        iconClass: "icon-dialog-share",
-      }] : []),
+      ...(navigator.userAgent.includes("Windows")
+        ? [
+            {
+              value: "native_share",
+              label: "Share with Windows",
+              iconClass: "icon-dialog-share",
+            },
+          ]
+        : []),
       {
         value: "save_json",
         label: "Save JSON file",
@@ -192,7 +196,9 @@ async function handleShareSessionJson(sessionId: string): Promise<void> {
     case "copy_json":
     case "copy_link":
       try {
-        await writeClipboardText(choice === "copy_json" ? jsonContent : buildSessionDeeplink(sessionId));
+        await writeClipboardText(
+          choice === "copy_json" ? jsonContent : buildSessionDeeplink(sessionId),
+        );
         showShareCopiedFeedback();
       } catch {
         await showActionDialog({ title: "Could not copy to clipboard", options: [] });

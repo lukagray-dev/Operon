@@ -180,8 +180,8 @@ impl Default for GoogleOAuthEndpoints {
             userinfo_url: "https://openidconnect.googleapis.com/v1/userinfo".to_string(),
             revoke_url: "https://oauth2.googleapis.com/revoke".to_string(),
             tokeninfo_url: "https://oauth2.googleapis.com/tokeninfo".to_string(),
-            firebase_signin_url:
-                "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp".to_string(),
+            firebase_signin_url: "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp"
+                .to_string(),
             firebase_token_url: "https://securetoken.googleapis.com/v1/token".to_string(),
         }
     }

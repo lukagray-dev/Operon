@@ -11,7 +11,8 @@ use super::args::{ManageTaskAction, parse_args};
 use super::executor::execute;
 
 fn temp_paths(label: &str) -> (std::path::PathBuf, OperonPaths) {
-    let root = std::env::temp_dir().join(format!("operon-manage-task-{label}-{}", ulid::Ulid::new()));
+    let root =
+        std::env::temp_dir().join(format!("operon-manage-task-{label}-{}", ulid::Ulid::new()));
     let paths = OperonPaths::from_root(&root);
     let _ = std::fs::create_dir_all(paths.workspace_dir());
     (root, paths)
@@ -61,7 +62,11 @@ async fn backgrounds_slow_command_checks_status_and_kills_cleanly() {
     )
     .await;
     assert!(!run_res.is_error, "{}", run_res.content);
-    assert!(run_res.content.contains("still running in background"), "{}", run_res.content);
+    assert!(
+        run_res.content.contains("still running in background"),
+        "{}",
+        run_res.content
+    );
 
     let marker = "task_id: ";
     let idx = run_res.content.find(marker).expect("task_id marker") + marker.len();
@@ -85,7 +90,11 @@ async fn backgrounds_slow_command_checks_status_and_kills_cleanly() {
     )
     .await;
     assert!(!status_res.is_error);
-    assert!(status_res.content.contains("started-marker"), "{}", status_res.content);
+    assert!(
+        status_res.content.contains("started-marker"),
+        "{}",
+        status_res.content
+    );
 
     let kill_res = execute(
         Some(&tasks),

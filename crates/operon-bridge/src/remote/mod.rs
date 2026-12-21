@@ -128,7 +128,9 @@ mod tests {
                     let method = parts.next().unwrap_or("GET");
                     let target = parts.next().unwrap_or("/");
                     let path = target.split('?').next().unwrap_or("/");
-                    let is_sse = head.to_ascii_lowercase().contains("accept: text/event-stream");
+                    let is_sse = head
+                        .to_ascii_lowercase()
+                        .contains("accept: text/event-stream");
 
                     if path == "/token" {
                         let body = json!({
@@ -365,10 +367,8 @@ mod tests {
 
         // Start Desktop + Chrome sharing the EXACT same ~/.operon/device.local.json!
         let desktop_handle = spawn_remote_host_loop(host_router.clone(), HostKind::Desktop);
-        let chrome_handle = spawn_remote_host_loop(
-            RpcRouter::new(Arc::clone(&host_state)),
-            HostKind::Chrome,
-        );
+        let chrome_handle =
+            spawn_remote_host_loop(RpcRouter::new(Arc::clone(&host_state)), HostKind::Chrome);
 
         let client_events: Arc<AsyncMutex<Vec<Value>>> = Arc::new(AsyncMutex::new(Vec::new()));
         let cv = Arc::clone(&client_events);
@@ -432,7 +432,10 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(conn_resp["result"]["connected"], true, "connect resp: {conn_resp}");
+        assert_eq!(
+            conn_resp["result"]["connected"], true,
+            "connect resp: {conn_resp}"
+        );
 
         // Verify Mobile received initial `remote.ui_snapshot` matching Desktop's state!
         let mut saw_snapshot = false;
@@ -580,19 +583,23 @@ mod tests {
             .await;
         let mut saw_term_output = false;
         for _ in 0..40 {
-            if client_events
-                .lock()
-                .await
-                .iter()
-                .any(|ev| ev["method"] == "terminal.output" && ev["params"]["data_base64"] == "aGk=")
-            {
+            if client_events.lock().await.iter().any(|ev| {
+                ev["method"] == "terminal.output" && ev["params"]["data_base64"] == "aGk="
+            }) {
                 saw_term_output = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
-        assert!(saw_term_output, "expected host.event terminal.output on Mobile");
-        assert_eq!(host_events.lock().await.len(), host_count_before, "host.event must not echo to primary");
+        assert!(
+            saw_term_output,
+            "expected host.event terminal.output on Mobile"
+        );
+        assert_eq!(
+            host_events.lock().await.len(),
+            host_count_before,
+            "host.event must not echo to primary"
+        );
 
         let res_create: Value = serde_json::from_str(
             &client_router
@@ -639,7 +646,10 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
-        assert!(saw_host_sync, "expected remote.ui_sync on host primary sink");
+        assert!(
+            saw_host_sync,
+            "expected remote.ui_sync on host primary sink"
+        );
 
         // Disconnect cleanly.
         let disc: Value = serde_json::from_str(

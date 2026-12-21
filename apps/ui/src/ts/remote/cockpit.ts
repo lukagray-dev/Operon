@@ -179,10 +179,7 @@ function applyIncomingUiState(uiState: RemoteUiState): void {
       appState.setSettingsOpen(false);
     }
     if (uiState.active_session_id !== undefined) {
-      appState.selectSession(
-        uiState.active_session_id ?? null,
-        uiState.workspace_dir ?? null,
-      );
+      appState.selectSession(uiState.active_session_id ?? null, uiState.workspace_dir ?? null);
     }
     if (uiState.active_branch_name !== undefined) {
       appState.setActiveBranchName(uiState.active_branch_name ?? null);
@@ -196,7 +193,8 @@ function applyIncomingUiState(uiState: RemoteUiState): void {
     }
     if (uiState.selected_model_by_mode) {
       for (const mode of ["research", "work"] as SessionMode[]) {
-        const raw = uiState.selected_model_by_mode[mode] as Partial<SelectedModelConfig> | undefined;
+        const raw = uiState.selected_model_by_mode[mode] as
+          Partial<SelectedModelConfig> | undefined;
         if (raw && typeof raw.provider === "string" && typeof raw.model === "string") {
           appState.setSelectedModel(mode, {
             provider: raw.provider,
@@ -270,7 +268,9 @@ function applyIncomingLiveEvent(ev: RemoteLiveEvent): void {
       break;
     }
     case "sidebar_search": {
-      const searchInput = document.getElementById("sidebar-search-input") as HTMLInputElement | null;
+      const searchInput = document.getElementById(
+        "sidebar-search-input",
+      ) as HTMLInputElement | null;
       if (searchInput && searchInput.value !== (ev.text ?? "")) {
         applyingDepth++;
         try {
@@ -545,9 +545,7 @@ function renderRemotePage(page: HTMLElement): void {
   const heading = document.createElement("h2");
   heading.className = "remote-cockpit-title";
   heading.textContent =
-    model.viewKind === "connected"
-      ? "Connected via P2P WebRTC"
-      : "Connect to Your Operon Host";
+    model.viewKind === "connected" ? "Connected via P2P WebRTC" : "Connect to Your Operon Host";
   titleGroup.append(cloudIcon, heading);
   card.appendChild(titleGroup);
 

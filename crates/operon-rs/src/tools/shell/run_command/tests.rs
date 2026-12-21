@@ -91,7 +91,11 @@ async fn kills_timed_out_command_promptly_and_bounds_large_output() {
     let noisy_cmd = "i=1; while [ $i -le 4000 ]; do echo \"line_$i:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"; i=$((i+1)); done";
     let noisy_args = parse_args(&json!({ "command": noisy_cmd, "timeout_secs": 20 })).unwrap();
     let noisy_res = execute(&env.1, Some(&env.2.to_string_lossy()), &noisy_args).await;
-    assert!(!noisy_res.is_error, "unexpected error: {}", noisy_res.content);
+    assert!(
+        !noisy_res.is_error,
+        "unexpected error: {}",
+        noisy_res.content
+    );
     assert!(noisy_res.content.contains("line_1:"));
     assert!(noisy_res.content.contains("line_4000:"));
     assert!(noisy_res.content.contains("omitted"));

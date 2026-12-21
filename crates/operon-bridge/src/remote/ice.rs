@@ -271,7 +271,8 @@ pub async fn gather_candidates(
                             if matched.contains(tx_id) {
                                 continue;
                             }
-                            if let Some(srflx_addr) = decode_stun_binding_response(&buf[..n], *tx_id)
+                            if let Some(srflx_addr) =
+                                decode_stun_binding_response(&buf[..n], *tx_id)
                             {
                                 matched.insert(*tx_id);
                                 if seen.insert(srflx_addr)
@@ -423,7 +424,8 @@ mod tests {
 
         let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let stun_str = stun_addr.to_string();
-        let gathered = gather_candidates(&sock, &[&stun_str], false, Duration::from_millis(500)).await;
+        let gathered =
+            gather_candidates(&sock, &[&stun_str], false, Duration::from_millis(500)).await;
         assert!(gathered.candidates.len() >= 2);
         assert!(
             gathered

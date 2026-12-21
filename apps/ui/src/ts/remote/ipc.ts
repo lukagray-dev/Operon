@@ -61,6 +61,8 @@ export async function sendRemoteLiveEventIpc(event: RemoteLiveEvent): Promise<vo
 }
 
 /** Initiates Google OAuth PKCE sign-in directly from the Remote Control page. */
-export function signInRemoteGoogleIpc(overrides?: GoogleSignInOverrides): Promise<AuthStatusResult> {
+export function signInRemoteGoogleIpc(
+  overrides?: GoogleSignInOverrides,
+): Promise<AuthStatusResult> {
   return getRpc().call<AuthStatusResult>("auth.signin", buildGoogleSignInParams(overrides));
 }

@@ -311,12 +311,7 @@ pub fn apply_sequential_edits_with_options(
         let line_refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         let pat_refs: Vec<&str> = pattern.iter().map(String::as_str).collect();
 
-        match find_sequence_matches_with_options(
-            &line_refs,
-            &pat_refs,
-            0,
-            allow_case_insensitive,
-        ) {
+        match find_sequence_matches_with_options(&line_refs, &pat_refs, 0, allow_case_insensitive) {
             Some((pass, hits)) if hits.len() == 1 => {
                 let start_idx = hits[0];
                 let start_line = start_idx + 1;

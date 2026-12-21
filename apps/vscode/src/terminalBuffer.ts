@@ -68,7 +68,10 @@ export class TerminalOutputRing {
     }
   }
 
-  public readRecent(maxLines: number = this.maxLines, maxChars: number = this.maxChars): TerminalRecentSnapshot {
+  public readRecent(
+    maxLines: number = this.maxLines,
+    maxChars: number = this.maxChars,
+  ): TerminalRecentSnapshot {
     const combined = this.partialLine.length > 0 ? [...this.lines, this.partialLine] : this.lines;
     let end = combined.length;
     while (end > 0 && combined[end - 1]!.trim().length === 0) {

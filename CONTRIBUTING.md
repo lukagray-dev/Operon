@@ -67,15 +67,15 @@ Run these from the repository root:
 
 ```bash
 # Build all targets
-node scripts/build-all.mjs
+node scripts/build/build-all.mjs
 
 # Run individual surfaces
-node scripts/run-desktop.mjs
-node scripts/run-mobile.mjs
-node scripts/run-chrome.mjs
+node scripts/dev/run-desktop.mjs
+node scripts/dev/run-mobile.mjs
+node scripts/dev/run-chrome.mjs
 
 # Register Chrome Native Messaging host (dev.operon.host)
-node scripts/register-chrome-host.mjs
+node scripts/tools/register-chrome-host.mjs
 ```
 
 ### Verification & Test Suite
@@ -94,7 +94,7 @@ cd apps/ui && npm run typecheck && npm test && npm run build
 cd apps/vscode && npm run typecheck && npm test && npm run build
 
 # Full build & E2E RPC/script smoke tests (from repo root)
-CARGO_NET_OFFLINE=true node scripts/build-all.mjs
+CARGO_NET_OFFLINE=true node scripts/build/build-all.mjs
 node --test tests/e2e-rpc.mjs tests/scripts.test.mjs
 ```
 

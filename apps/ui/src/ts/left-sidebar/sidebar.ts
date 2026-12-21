@@ -179,7 +179,10 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
   if (scheduleBtn) {
     // Schedule is a Work-only feature and must stay hidden in Research mode.
     scheduleBtn.hidden = snapshot.hostKind !== "desktop" || snapshot.activeMode === "research";
-    scheduleBtn.classList.toggle("active", snapshot.settingsOpen && snapshot.activeSettingsTab === "schedule");
+    scheduleBtn.classList.toggle(
+      "active",
+      snapshot.settingsOpen && snapshot.activeSettingsTab === "schedule",
+    );
   }
 
   document
@@ -262,7 +265,10 @@ function setupModeDropdown(): void {
       const activeId = appState.getActiveSessionId();
       if (activeId) {
         const belongsToResearch = activeId.startsWith("res_");
-        if ((targetMode === "work" && belongsToResearch) || (targetMode === "research" && !belongsToResearch)) {
+        if (
+          (targetMode === "work" && belongsToResearch) ||
+          (targetMode === "research" && !belongsToResearch)
+        ) {
           appState.selectSession(null, null);
         }
       }

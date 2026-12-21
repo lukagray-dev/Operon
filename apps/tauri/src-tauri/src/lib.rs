@@ -9,14 +9,14 @@
 
 #[cfg(not(mobile))]
 mod browser;
-#[cfg(target_os = "windows")]
-mod share_windows;
 #[cfg(not(mobile))]
 mod daemon;
 #[cfg(not(mobile))]
 mod desktop_behavior;
 #[cfg(target_os = "android")]
 mod mobile_auth;
+#[cfg(target_os = "windows")]
+mod share_windows;
 #[cfg(not(mobile))]
 mod terminal;
 #[cfg(not(mobile))]
@@ -65,9 +65,7 @@ async fn rpc_call(router: State<'_, RpcRouter>, payload: String) -> Result<Strin
     if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&payload)
         && parsed.get("method").and_then(serde_json::Value::as_str) == Some("shell.open_external")
     {
-        let params = parsed
-            .get("params")
-            .unwrap_or(&serde_json::Value::Null);
+        let params = parsed.get("params").unwrap_or(&serde_json::Value::Null);
         let should_proxy = router
             .state()
             .remote_client
@@ -135,25 +133,37 @@ pub(crate) async fn dispatch_remote_host_rpc(
             .get("main")
             .or_else(|| windows.values().next())
             .cloned()
-            .ok_or_else(|| (-32000, "No active Operon Desktop window is open.".to_string()))
+            .ok_or_else(|| {
+                (
+                    -32000,
+                    "No active Operon Desktop window is open.".to_string(),
+                )
+            })
     };
 
     if method.starts_with("browser.") {
         let window = pick_window()?;
-        let browsers = app
-            .try_state::<browser::Browsers>()
-            .ok_or_else(|| (-32000, "Built-in Desktop browser is unavailable.".to_string()))?;
+        let browsers = app.try_state::<browser::Browsers>().ok_or_else(|| {
+            (
+                -32000,
+                "Built-in Desktop browser is unavailable.".to_string(),
+            )
+        })?;
         let is_nav = method == "browser.navigate";
-        let tab_id_opt = params.get("tabId").and_then(Value::as_str).map(str::to_string);
-        let url_opt = params.get("url").and_then(Value::as_str).map(str::to_string);
+        let tab_id_opt = params
+            .get("tabId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let url_opt = params
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let result = browsers
             .dispatch(&window, method, params)
             .await
             .map_err(|err| (-32602, err))?;
         // Mirror remotely-opened/navigated browser tabs inside Desktop's real UI right away.
-        if is_nav
-            && let (Some(tab_id), Some(url)) = (tab_id_opt, url_opt)
-        {
+        if is_nav && let (Some(tab_id), Some(url)) = (tab_id_opt, url_opt) {
             let notif = json!({
                 "jsonrpc": "2.0",
                 "method": "browser.agent_open_tab",
@@ -196,7 +206,10 @@ pub(crate) async fn dispatch_remote_host_rpc(
             Ok(json!({ "ok": true }))
         }
         "shell.notify" => {
-            let title = params.get("title").and_then(Value::as_str).unwrap_or("Operon");
+            let title = params
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("Operon");
             let body = params.get("body").and_then(Value::as_str).unwrap_or("");
             show_native_notification(title, body);
             Ok(json!({ "ok": true }))
@@ -998,7 +1011,13 @@ async fn rpc_call(
                 .to_string();
 
             #[cfg(target_os = "windows")]
-            let shared = share_windows::share(window.clone(), sanitize_export_filename(&filename), title, content).await;
+            let shared = share_windows::share(
+                window.clone(),
+                sanitize_export_filename(&filename),
+                title,
+                content,
+            )
+            .await;
             #[cfg(not(target_os = "windows"))]
             let shared: Result<bool, String> = {
                 let _ = (filename, title, content);
@@ -1054,9 +1073,7 @@ async fn rpc_call(
     let reply = bridge.call(&payload).await?;
 
     // Apply updated Desktop System & Window Behavior and Browser preferences immediately after `settings.save_app`.
-    if is_save_app
-        && let Ok(parsed_reply) = serde_json::from_str::<Value>(&reply)
-    {
+    if is_save_app && let Ok(parsed_reply) = serde_json::from_str::<Value>(&reply) {
         if let Some(behavior_val) = parsed_reply
             .get("result")
             .and_then(|r| r.get("app"))

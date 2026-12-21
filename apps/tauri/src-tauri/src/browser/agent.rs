@@ -187,7 +187,11 @@ impl Browsers {
 
         let mut infos = Vec::with_capacity(entries.len());
         for (sidebar_id, tab) in entries {
-            let agent_id = self.agent_tabs.lock().unwrap().register(&owner, &sidebar_id);
+            let agent_id = self
+                .agent_tabs
+                .lock()
+                .unwrap()
+                .register(&owner, &sidebar_id);
             let (title, url) = match window.get_webview(&tab.label) {
                 Some(view) => match platform::state(&view).await {
                     Ok(state) => (
@@ -254,7 +258,11 @@ impl Browsers {
         let (tab, view) = self
             .view(window, &sidebar_id)
             .map_err(|err| agent_err("unavailable", err))?;
-        let agent_id = self.agent_tabs.lock().unwrap().register(&owner, &sidebar_id);
+        let agent_id = self
+            .agent_tabs
+            .lock()
+            .unwrap()
+            .register(&owner, &sidebar_id);
         Ok((agent_id, sidebar_id, tab, view))
     }
 
@@ -268,10 +276,7 @@ impl Browsers {
 
     async fn agent_tabs(&self, window: &Window, args: &Value) -> Result<Value, AgentCallError> {
         let owner = window.label().to_owned();
-        let action = args
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("list");
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
 
         let mut note: Option<String> = None;
         let mut active_agent_id: Option<i64> = None;
@@ -292,7 +297,11 @@ impl Browsers {
                 self.open(window, &sidebar_id, parsed.clone())
                     .await
                     .map_err(|e| agent_err("host_error", e))?;
-                let agent_id = self.agent_tabs.lock().unwrap().register(&owner, &sidebar_id);
+                let agent_id = self
+                    .agent_tabs
+                    .lock()
+                    .unwrap()
+                    .register(&owner, &sidebar_id);
                 self.agent_tabs
                     .lock()
                     .unwrap()
@@ -313,11 +322,11 @@ impl Browsers {
                 note = Some("opened".to_string());
             }
             "switch" => {
-                let target_id = args
-                    .get("tab_id")
-                    .and_then(Value::as_i64)
-                    .ok_or_else(|| agent_err("host_error", "Missing tab_id for browser_tabs switch."))?;
-                let (_, sidebar_id, _, _) = self.resolve_target_tab(window, Some(target_id)).await?;
+                let target_id = args.get("tab_id").and_then(Value::as_i64).ok_or_else(|| {
+                    agent_err("host_error", "Missing tab_id for browser_tabs switch.")
+                })?;
+                let (_, sidebar_id, _, _) =
+                    self.resolve_target_tab(window, Some(target_id)).await?;
                 self.agent_tabs
                     .lock()
                     .unwrap()
@@ -335,10 +344,9 @@ impl Browsers {
                 note = Some("switched".to_string());
             }
             "close" => {
-                let target_id = args
-                    .get("tab_id")
-                    .and_then(Value::as_i64)
-                    .ok_or_else(|| agent_err("host_error", "Missing tab_id for browser_tabs close."))?;
+                let target_id = args.get("tab_id").and_then(Value::as_i64).ok_or_else(|| {
+                    agent_err("host_error", "Missing tab_id for browser_tabs close.")
+                })?;
                 let (_, sidebar_id, tab, _) =
                     self.resolve_target_tab(window, Some(target_id)).await?;
                 self.tabs
@@ -383,10 +391,7 @@ impl Browsers {
 
     async fn agent_navigate(&self, window: &Window, args: &Value) -> Result<Value, AgentCallError> {
         let tab_id_arg = args.get("tab_id").and_then(Value::as_i64);
-        let action = args
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("goto");
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("goto");
 
         if action == "goto" {
             let raw_url = args
@@ -395,47 +400,52 @@ impl Browsers {
                 .ok_or_else(|| agent_err("host_error", "Missing url for browser_navigate goto."))?;
             let parsed = uri(raw_url).map_err(|e| agent_err("invalid_url", e))?;
             let owner = window.label().to_owned();
-            let (agent_id, sidebar_id, tab, view) = match self.resolve_target_tab(window, tab_id_arg).await {
-                Ok(found) => found,
-                Err(_) if tab_id_arg.is_none() => {
-                    let sidebar_id = self
-                        .agent_tabs
-                        .lock()
-                        .unwrap()
-                        .allocate_sidebar_tab_id(self, &owner);
-                    self.open(window, &sidebar_id, parsed.clone())
-                        .await
-                        .map_err(|e| agent_err("host_error", e))?;
-                    let agent_id = self.agent_tabs.lock().unwrap().register(&owner, &sidebar_id);
-                    self.agent_tabs
-                        .lock()
-                        .unwrap()
-                        .active_by_window
-                        .insert(owner.clone(), sidebar_id.clone());
-                    if !self.browser_config().headless_browser {
-                        notify(
-                            window.app_handle(),
-                            &owner,
-                            "browser.agent_open_tab",
-                            json!({ "tabId": sidebar_id, "url": parsed.as_str() }),
-                        );
+            let (agent_id, sidebar_id, tab, view) =
+                match self.resolve_target_tab(window, tab_id_arg).await {
+                    Ok(found) => found,
+                    Err(_) if tab_id_arg.is_none() => {
+                        let sidebar_id = self
+                            .agent_tabs
+                            .lock()
+                            .unwrap()
+                            .allocate_sidebar_tab_id(self, &owner);
+                        self.open(window, &sidebar_id, parsed.clone())
+                            .await
+                            .map_err(|e| agent_err("host_error", e))?;
+                        let agent_id = self
+                            .agent_tabs
+                            .lock()
+                            .unwrap()
+                            .register(&owner, &sidebar_id);
+                        self.agent_tabs
+                            .lock()
+                            .unwrap()
+                            .active_by_window
+                            .insert(owner.clone(), sidebar_id.clone());
+                        if !self.browser_config().headless_browser {
+                            notify(
+                                window.app_handle(),
+                                &owner,
+                                "browser.agent_open_tab",
+                                json!({ "tabId": sidebar_id, "url": parsed.as_str() }),
+                            );
+                        }
+                        let (tab, view) = self
+                            .view(window, &sidebar_id)
+                            .map_err(|e| agent_err("host_error", e))?;
+                        wait_for_settled_page(&view, &tab).await;
+                        let state = platform::state(&view)
+                            .await
+                            .unwrap_or_else(|_| json!({ "url": parsed.as_str(), "title": "" }));
+                        return Ok(json!({
+                            "tab_id": agent_id,
+                            "title": state["title"].as_str().unwrap_or(""),
+                            "url": state["url"].as_str().unwrap_or(parsed.as_str()),
+                            "status": "loaded",
+                        }));
                     }
-                    let (tab, view) = self
-                        .view(window, &sidebar_id)
-                        .map_err(|e| agent_err("host_error", e))?;
-                    wait_for_settled_page(&view, &tab).await;
-                    let state = platform::state(&view)
-                        .await
-                        .unwrap_or_else(|_| json!({ "url": parsed.as_str(), "title": "" }));
-                    return Ok(json!({
-                        "tab_id": agent_id,
-                        "title": state["title"].as_str().unwrap_or(""),
-                        "url": state["url"].as_str().unwrap_or(parsed.as_str()),
-                        "status": "loaded",
-                    }));
-                }
-                Err(err) => return Err(err),
-            };
+                    Err(err) => return Err(err),
+                };
             self.open(window, &sidebar_id, parsed.clone())
                 .await
                 .map_err(|e| agent_err("host_error", e))?;

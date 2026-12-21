@@ -4,11 +4,7 @@
 
 import type { RemoteDeviceInfo } from "../shared/types.js";
 
-export type RemoteCockpitViewKind =
-  | "hidden"
-  | "signed_out"
-  | "device_picker"
-  | "connected";
+export type RemoteCockpitViewKind = "hidden" | "signed_out" | "device_picker" | "connected";
 
 export interface RemoteCockpitDisplayModel {
   viewKind: RemoteCockpitViewKind;

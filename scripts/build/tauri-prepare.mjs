@@ -7,12 +7,13 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { cpSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadRepoEnv } from "./lib/env.mjs";
+import { loadRepoEnv } from "../lib/env.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(__dirname, "..", "..");
 loadRepoEnv(repoRoot);
 const uiDir = resolve(repoRoot, "apps", "ui");
 const isWin = process.platform === "win32";
@@ -29,8 +30,11 @@ function run(cmd, args, cwd) {
   execFileSync(cmd, args, { cwd, stdio: "inherit" });
 }
 
-// 1. Always compile the shared static UI into `apps/ui/dist/`.
+// 1. Always compile the shared static UI into `apps/ui/dist/` and stage it into `apps/tauri/src/`.
 run(npmCmd, ["run", "build"], uiDir);
+const tauriSrc = resolve(repoRoot, "apps", "tauri", "src");
+rmSync(tauriSrc, { recursive: true, force: true });
+cpSync(resolve(uiDir, "dist"), tauriSrc, { recursive: true });
 
 // 2. For Desktop builds (unless `--ui-only` is passed during `cargo tauri dev` to
 //    avoid Cargo lock contention), also build the `operon` stdio daemon so it

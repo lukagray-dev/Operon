@@ -11,8 +11,10 @@ export function isRetiredMcpEndpoint(raw?: string | null): boolean {
   try {
     const url = new URL(raw);
     const host = url.hostname.replace(/\.+$/, "");
-    return (url.protocol === "http:" || url.protocol === "https:")
-      && (host === "server.smithery.ai" || host === "run.tools" || host.endsWith(".run.tools"));
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      (host === "server.smithery.ai" || host === "run.tools" || host.endsWith(".run.tools"))
+    );
   } catch {
     return false;
   }

@@ -893,7 +893,7 @@ function ensureNativePort() {
   port.onDisconnect.addListener(() => {
     if (nativePort !== port) return;
     const errMsg = chrome.runtime.lastError
-      ? `${chrome.runtime.lastError.message} (Run scripts/register-chrome-host.mjs with your extension ID)`
+      ? `${chrome.runtime.lastError.message} (Run scripts/tools/register-chrome-host.mjs with your extension ID)`
       : "Native messaging host disconnected";
     nativePort = null;
     rejectAllPending(errMsg);
@@ -1061,7 +1061,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
     sendResponse({
       ok: false,
-      error: `${err instanceof Error ? err.message : String(err)} (Run scripts/register-chrome-host.mjs with your extension ID)`,
+      error: `${err instanceof Error ? err.message : String(err)} (Run scripts/tools/register-chrome-host.mjs with your extension ID)`,
     });
     return false;
   }

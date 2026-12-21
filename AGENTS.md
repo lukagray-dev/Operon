@@ -31,7 +31,7 @@ Run the checks relevant to the change. Fix errors and warnings caused by the cha
 - **E2E (repository root, when changing RPC or scripts):** Run the build, then run the tests only if the build succeeds. `CARGO_NET_OFFLINE` applies to Cargo. The build script may still install npm dependencies.
 
   ```bash
-  CARGO_NET_OFFLINE=true node scripts/build-all.mjs &&
+  CARGO_NET_OFFLINE=true node scripts/build/build-all.mjs &&
     node --test tests/e2e-rpc.mjs tests/scripts.test.mjs
   ```
 
@@ -39,7 +39,7 @@ Run the checks relevant to the change. Fix errors and warnings caused by the cha
   $previousCargoOffline = $env:CARGO_NET_OFFLINE
   try {
       $env:CARGO_NET_OFFLINE = 'true'
-      node scripts/build-all.mjs
+      node scripts/build/build-all.mjs
       if ($LASTEXITCODE -eq 0) {
           node --test tests/e2e-rpc.mjs tests/scripts.test.mjs
       }

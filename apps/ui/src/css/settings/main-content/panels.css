@@ -59,7 +59,9 @@
   font: inherit;
   color: var(--text-primary);
   cursor: pointer;
-  transition: background-color 160ms ease, border-color 160ms ease;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
 }
 
 .settings-directory-row:hover,

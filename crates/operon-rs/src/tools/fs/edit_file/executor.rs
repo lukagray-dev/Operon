@@ -122,7 +122,8 @@ pub async fn execute(
 
     // Disable case-insensitive fuzzy passes (5 & 6) for code edits so identifier casing
     // mismatches fail loudly instead of silently modifying the wrong symbol.
-    let outcome = apply_sequential_edits_with_options(&args.path, &original_text, &args.edits, false);
+    let outcome =
+        apply_sequential_edits_with_options(&args.path, &original_text, &args.edits, false);
 
     // Strictly atomic per file: write to disk ONLY when every hunk succeeded.
     if outcome.failed_count > 0 {

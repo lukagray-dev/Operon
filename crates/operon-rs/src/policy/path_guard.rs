@@ -499,8 +499,10 @@ mod tests {
         assert!(ls_dir);
         assert_eq!(ls_targets, vec!["."]);
 
-        let (edit_single, es_dir) =
-            extract_fs_tool_targets("edit_file", &json!({ "path": "../secret.txt", "edits": [] }));
+        let (edit_single, es_dir) = extract_fs_tool_targets(
+            "edit_file",
+            &json!({ "path": "../secret.txt", "edits": [] }),
+        );
         assert!(!es_dir);
         assert_eq!(edit_single, vec!["../secret.txt"]);
 

@@ -1,7 +1,7 @@
 //! Executor for `glob_search` using `globset` + `ignore::WalkBuilder`.
 
-use globset::GlobBuilder;
 use crate::tools::fs::shared::build_repo_walker;
+use globset::GlobBuilder;
 
 use crate::config::paths::OperonPaths;
 use crate::policy::path_guard::resolve_fs_target_path;

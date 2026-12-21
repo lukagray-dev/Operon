@@ -125,9 +125,9 @@ impl ConfigStore {
         if next.workspace.default_dir.trim().is_empty() {
             next.workspace.default_dir = DEFAULT_WORKSPACE_DIR.to_string();
         }
-        next.browser
-            .validate_and_normalize()
-            .map_err(|msg| OperonError::Validation(format!("{msg} (config/config.json -> browser)")))?;
+        next.browser.validate_and_normalize().map_err(|msg| {
+            OperonError::Validation(format!("{msg} (config/config.json -> browser)"))
+        })?;
         if !next.behavior.compaction_threshold_ratio.is_finite()
             || !(0.1..=1.0).contains(&next.behavior.compaction_threshold_ratio)
         {
@@ -237,7 +237,9 @@ impl ConfigStore {
     /// so newly added servers initialize with `ask_all` and removed servers are cleaned up.
     pub async fn save_mcp(&self, next: McpConfig) -> Result<McpConfig> {
         validate_version("config/mcp.json", next.version, MCP_SCHEMA_VERSION)?;
-        self.update_mcp(false, move |_| Ok((next, ()))).await.map(|(config, ())| config)
+        self.update_mcp(false, move |_| Ok((next, ())))
+            .await
+            .map(|(config, ())| config)
     }
 
     /// Merge new connectors into current settings under the same lock used
@@ -252,7 +254,9 @@ impl ConfigStore {
             for (base, server) in servers {
                 let mut id = base.clone();
                 for suffix in 2.. {
-                    let Some(existing) = config.servers.get(&id) else { break };
+                    let Some(existing) = config.servers.get(&id) else {
+                        break;
+                    };
                     if existing == &server || (server.url.is_some() && existing.url == server.url) {
                         break;
                     }
@@ -262,7 +266,8 @@ impl ConfigStore {
                 ids.push(id);
             }
             Ok((config, ids))
-        }).await
+        })
+        .await
     }
 
     /// Save artwork observed in a successful handshake only if the tested
@@ -284,7 +289,9 @@ impl ConfigStore {
                 }
             }
             Ok((config, ()))
-        }).await.map(|(_, ())| ())
+        })
+        .await
+        .map(|(_, ())| ())
     }
 
     async fn update_mcp<T: Send + 'static>(
@@ -302,7 +309,11 @@ impl ConfigStore {
             use super::super::atomic::{atomic_write_json, read_json_sync};
 
             let (_mcp_guard, _permissions_guard) = (mcp_guard, permissions_guard);
-            let current = if append { read_json_sync(&mcp_path)? } else { McpConfig::default() };
+            let current = if append {
+                read_json_sync(&mcp_path)?
+            } else {
+                McpConfig::default()
+            };
             let (next, output) = edit(current)?;
             validate_version("config/mcp.json", next.version, MCP_SCHEMA_VERSION)?;
             let mut permission_update = None;
@@ -358,7 +369,10 @@ impl ConfigStore {
             let mut ids = std::collections::HashSet::new();
             for job in &mut next.jobs {
                 if !ids.insert(job.id.clone()) {
-                    return Err(OperonError::Validation(format!("Duplicate schedule ID: {}", job.id)));
+                    return Err(OperonError::Validation(format!(
+                        "Duplicate schedule ID: {}",
+                        job.id
+                    )));
                 }
                 let current_job = current.jobs.iter().find(|existing| existing.id == job.id);
                 job.last_run_at = current_job.and_then(|old| old.last_run_at.clone());

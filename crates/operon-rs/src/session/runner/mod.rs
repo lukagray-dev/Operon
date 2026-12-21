@@ -1421,7 +1421,8 @@ mod tests {
         let base_url = spawn_capturing_mock_sse_server(
             captured_prompts.clone(),
             vec![vec![
-                "data: {\"choices\":[{\"delta\":{\"content\":\"Aligned on requirements.\"}}]}\n\n".into(),
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Aligned on requirements.\"}}]}\n\n"
+                    .into(),
                 "data: [DONE]\n\n".into(),
             ]],
         )
@@ -1543,9 +1544,21 @@ mod tests {
         }
         handle.await.unwrap();
 
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::CompactionStarted { .. })));
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::CompactionOccurred { .. })));
-        assert!(events.iter().any(|e| matches!(e, SessionEvent::TokenUsageUpdated { .. })));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::CompactionStarted { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::CompactionOccurred { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, SessionEvent::TokenUsageUpdated { .. }))
+        );
         assert!(events.iter().any(|e| matches!(e, SessionEvent::Done)));
 
         let saved = env.store.load_bundle(&created.id).await.unwrap();

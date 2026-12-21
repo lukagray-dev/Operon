@@ -37,9 +37,9 @@ use super::citations::finalize_citations;
 use super::commands::poll_cancelled;
 use super::compaction::{CompactionRunContext, maybe_compact_before_turn_with_ledger};
 use super::http::{StreamOutcome, stream_chat_request_with_http};
+use super::prompt::GRILL_MODE_INSTRUCTIONS;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use super::prompt::build_turn_browser_context;
-use super::prompt::GRILL_MODE_INSTRUCTIONS;
 use super::tool_dispatch::{ToolBatchContext, ToolBatchOutcome, execute_tool_batch};
 use super::work_spans::WorkSpanTracker;
 use super::{TurnAttachment, TurnRequest};

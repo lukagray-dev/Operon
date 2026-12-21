@@ -23,7 +23,9 @@ export async function installCatalogPackage(
   return confirmed ? installMcpNpmIpc(listing.name, pkg) : undefined;
 }
 
-export async function importConnectorArchive(file: File): Promise<InstalledMcpConnector | undefined> {
+export async function importConnectorArchive(
+  file: File,
+): Promise<InstalledMcpConnector | undefined> {
   if (!file.size || file.size > MAX_ARCHIVE) {
     throw new Error("Choose an MCP archive of 32 MiB or less.");
   }

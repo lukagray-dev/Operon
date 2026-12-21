@@ -20,9 +20,22 @@ import {
   isMissingGoogleClientIdError,
 } from "../src/ts/shared/authError.js";
 import { SETTINGS_CATEGORIES } from "../src/ts/settings/left-sidebar/categories.js";
-import { browseMcpCatalogIpc, browseMcpMarketplaceIpc, importMcpArchiveIpc, installMcpNpmIpc, signInMcpIpc, testMcpConnectionIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
-import { catalogConnector, isImportableRemote } from "../src/ts/settings/main-content/connectors/browse.js";
-import { connectorLink, connectorTitle } from "../src/ts/settings/main-content/connectors/overview.js";
+import {
+  browseMcpCatalogIpc,
+  browseMcpMarketplaceIpc,
+  importMcpArchiveIpc,
+  installMcpNpmIpc,
+  signInMcpIpc,
+  testMcpConnectionIpc,
+} from "../src/ts/settings/main-content/connectors/ipc.js";
+import {
+  catalogConnector,
+  isImportableRemote,
+} from "../src/ts/settings/main-content/connectors/browse.js";
+import {
+  connectorLink,
+  connectorTitle,
+} from "../src/ts/settings/main-content/connectors/overview.js";
 import { isConnectorImage } from "../src/ts/settings/main-content/connectors/artwork.js";
 import { loadMcpIconIpc } from "../src/ts/settings/main-content/connectors/ipc.js";
 import { parseMarketplaceSource } from "../src/ts/settings/main-content/connectors/marketplace.js";
@@ -176,11 +189,18 @@ test("collectHighRiskPermissionWarnings detects Allow on sensitive built-in and 
 });
 
 test("marketplace sources preserve refs and deduplicate repository paths", () => {
-  assert.deepEqual(parseMarketplaceSource(" owner/repo ", " main ", "plugins/tools\r\n\nplugins/tools\n.agents/plugins"), {
-    source: "owner/repo",
-    ref: "main",
-    sparse_paths: ["plugins/tools", ".agents/plugins"],
-  });
+  assert.deepEqual(
+    parseMarketplaceSource(
+      " owner/repo ",
+      " main ",
+      "plugins/tools\r\n\nplugins/tools\n.agents/plugins",
+    ),
+    {
+      source: "owner/repo",
+      ref: "main",
+      sparse_paths: ["plugins/tools", ".agents/plugins"],
+    },
+  );
   assert.deepEqual(parseMarketplaceSource("D:\\My Catalog", "", ""), { source: "D:\\My Catalog" });
   assert.throws(() => parseMarketplaceSource(" ", "", ""), /source/);
   assert.throws(() => parseMarketplaceSource("owner/repo", "", "plugins/../outside"), /relative/);
@@ -259,11 +279,15 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
     assert.equal(marketplace.servers[1]?.setup, "No bundled MCP configuration");
     const external = marketplace.servers[2]!;
     const resolved = await browseMcpMarketplaceIpc(bundle.mcp.marketplaces[0]!, {
-      name: external.name, url: external.external_git!,
+      name: external.name,
+      url: external.external_git!,
     });
     assert.equal(resolved.servers[0]?.remotes[0]?.url, "https://external.example.com/mcp");
     assert.equal(marketplace.next_cursor, null);
-    await assert.rejects(() => browseMcpMarketplaceIpc({ source: "unsaved/repo" }), /Save this marketplace/);
+    await assert.rejects(
+      () => browseMcpMarketplaceIpc({ source: "unsaved/repo" }),
+      /Save this marketplace/,
+    );
     const firstPage = await browseMcpCatalogIpc("");
     assert.ok(firstPage.next_cursor);
     const secondPage = await browseMcpCatalogIpc("", firstPage.next_cursor);
@@ -281,7 +305,10 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
     const listing = searchPage.servers[0]!;
     const remote = listing.remotes[0]!;
     assert.equal(isImportableRemote(remote), true);
-    assert.equal(isImportableRemote({ ...remote, url: "https://example.com/{account}/mcp" }), false);
+    assert.equal(
+      isImportableRemote({ ...remote, url: "https://example.com/{account}/mcp" }),
+      false,
+    );
     for (const url of [
       "https://SERVER.SMITHERY.AI./@faithk7/gmail-mcp/mcp",
       "https://gmail.run.tools/mcp",
@@ -307,24 +334,42 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
     assert.equal(entry.config?.presentation?.icon, "https://documents.example.com/icon.svg");
     assert.ok(isConnectorImage((await loadMcpIconIpc(listing.icon!)) ?? ""));
     const existing = { ...entry.config!, enabled: true, presentation: undefined };
-    const refreshed = catalogConnector({ ...bundle.mcp, servers: { [entry.id]: existing } }, listing, remote);
+    const refreshed = catalogConnector(
+      { ...bundle.mcp, servers: { [entry.id]: existing } },
+      listing,
+      remote,
+    );
     assert.equal(refreshed.id, entry.id);
     assert.equal(refreshed.config?.enabled, true);
     assert.deepEqual(refreshed.config?.headers, existing.headers);
     assert.equal(refreshed.config?.presentation?.title, listing.title);
     const withMissingIcon = { ...entry.config!, presentation: { title: "Saved Title" } };
-    const withArtwork = catalogConnector({ ...bundle.mcp, servers: { [entry.id]: withMissingIcon } }, listing, remote);
+    const withArtwork = catalogConnector(
+      { ...bundle.mcp, servers: { [entry.id]: withMissingIcon } },
+      listing,
+      remote,
+    );
     assert.equal(withArtwork.config?.presentation?.title, "Saved Title");
     assert.equal(withArtwork.config?.presentation?.icon, listing.icon);
-    const authConfig = { ...bundle.mcp, servers: { ...bundle.mcp.servers, [entry.id]: entry.config! } };
+    const authConfig = {
+      ...bundle.mcp,
+      servers: { ...bundle.mcp.servers, [entry.id]: entry.config! },
+    };
     await saveMcpConfigIpc(authConfig);
     assert.equal((await testMcpConnectionIpc(entry.id)).requires_sign_in, true);
     assert.equal((await signInMcpIpc(entry.id)).ok, true);
     assert.equal((await testMcpConnectionIpc(entry.id)).ok, true);
-    assert.deepEqual(catalogConnector({
-      ...bundle.mcp,
-      servers: { ...bundle.mcp.servers, [entry.id]: entry.config! },
-    }, listing, remote), { id: entry.id });
+    assert.deepEqual(
+      catalogConnector(
+        {
+          ...bundle.mcp,
+          servers: { ...bundle.mcp.servers, [entry.id]: entry.config! },
+        },
+        listing,
+        remote,
+      ),
+      { id: entry.id },
+    );
     const testRes = await testMcpConnectionIpc("mcp_telegram");
     assert.equal(testRes.ok, true);
     assert.ok(testRes.tools.length > 0);
@@ -375,9 +420,16 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
 test("connector overviews use publisher titles and validate external links", () => {
   assert.equal(connectorTitle("registry.dns/calendar_tools"), "Calendar Tools");
   assert.equal(connectorTitle("mcp_telegram"), "Telegram");
-  assert.equal(connectorTitle("calendar_tools", { title: " Calendar by Example " }), "Calendar by Example");
+  assert.equal(
+    connectorTitle("calendar_tools", { title: " Calendar by Example " }),
+    "Calendar by Example",
+  );
   assert.equal(connectorLink("https://example.com/docs")?.hostname, "example.com");
-  for (const url of ["file:///config.json", "javascript:alert(1)", "https://user:secret@example.com"]) {
+  for (const url of [
+    "file:///config.json",
+    "javascript:alert(1)",
+    "https://user:secret@example.com",
+  ]) {
     assert.equal(connectorLink(url), null);
     assert.equal(isConnectorImage(url), false);
   }
@@ -398,7 +450,10 @@ test("Google OAuth error helpers and RPC sign-in formatting behave cleanly", asy
     "Google Sign-In is not configured in this build (OPERON_GOOGLE_CLIENT_ID is unset).",
   );
   assert.deepEqual(
-    buildGoogleSignInParams({ client_id: "  abc.apps.googleusercontent.com ", client_secret: "  " }),
+    buildGoogleSignInParams({
+      client_id: "  abc.apps.googleusercontent.com ",
+      client_secret: "  ",
+    }),
     { client_id: "abc.apps.googleusercontent.com" },
   );
 

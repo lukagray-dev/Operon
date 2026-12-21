@@ -7,7 +7,7 @@
  * Uses built-in Node `fetch` and `WebSocket` (zero extra npm dependencies).
  *
  * Usage:
- *   node scripts/run-chrome.mjs [--release] [--skip-cargo]
+ *   node scripts/dev/run-chrome.mjs [--release] [--skip-cargo]
  */
 
 import { execFileSync, spawn } from "node:child_process";
@@ -15,10 +15,10 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findChromeExecutable } from "./lib/chrome-id.mjs";
+import { findChromeExecutable } from "../lib/chrome-id.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(__dirname, "..", "..");
 const chromeExtDir = realpathSync.native(resolve(repoRoot, "apps", "chrome"));
 const devProfileDir = resolve(repoRoot, ".temp", "chrome-cdp-profile");
 const cdpPortFile = resolve(devProfileDir, ".cdp-port");
@@ -100,7 +100,7 @@ function sendCdpCommand(wsUrl, method, params) {
 }
 
 // 1. Build UI, Rust `operon` daemon, and stage `apps/chrome/{ui,bin}`.
-const buildArgs = [resolve(__dirname, "build-all.mjs")];
+const buildArgs = [resolve(__dirname, "..", "build", "build-all.mjs")];
 if (process.argv.includes("--release")) {
   buildArgs.push("--release");
 }
@@ -168,7 +168,7 @@ console.log(`[run-chrome] Loaded Operon extension ID: ${extensionId}`);
 // 4. Register Native Messaging host with the exact extension ID returned by Chrome.
 execFileSync(
   process.execPath,
-  [resolve(__dirname, "register-chrome-host.mjs"), extensionId],
+  [resolve(__dirname, "..", "tools", "register-chrome-host.mjs"), extensionId],
   { cwd: repoRoot, stdio: "inherit" },
 );
 

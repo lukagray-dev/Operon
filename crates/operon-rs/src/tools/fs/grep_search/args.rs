@@ -87,8 +87,7 @@ pub fn tool_input_schema() -> Value {
 
 /// Validates raw JSON arguments into [`GrepSearchArgs`].
 pub fn parse_args(input: &Value) -> std::result::Result<GrepSearchArgs, (String, String)> {
-    const EXAMPLE: &str =
-        r#"Example: {"pattern": "SessionRunner", "path": "crates/operon-rs/src", "include": "*.rs"}"#;
+    const EXAMPLE: &str = r#"Example: {"pattern": "SessionRunner", "path": "crates/operon-rs/src", "include": "*.rs"}"#;
 
     if !input.is_object() {
         return Err((

@@ -31,9 +31,7 @@ export function isMissingGoogleClientIdError(err: unknown): boolean {
 }
 
 /** Builds clean trimmed `auth.signin` JSON-RPC params without empty keys. */
-export function buildGoogleSignInParams(
-  overrides?: GoogleSignInOverrides,
-): Record<string, string> {
+export function buildGoogleSignInParams(overrides?: GoogleSignInOverrides): Record<string, string> {
   const params: Record<string, string> = {};
   const clientId = overrides?.client_id?.trim() ?? "";
   const clientSecret = overrides?.client_secret?.trim() ?? "";

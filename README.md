@@ -194,15 +194,15 @@ OPERON_FIREBASE_DATABASE_URL=...
 
 ```bash
 # Build all targets
-node scripts/build-all.mjs
+node scripts/build/build-all.mjs
 
 # Run individual surfaces
-node scripts/run-desktop.mjs
-node scripts/run-mobile.mjs
-node scripts/run-chrome.mjs
+node scripts/dev/run-desktop.mjs
+node scripts/dev/run-mobile.mjs
+node scripts/dev/run-chrome.mjs
 
 # Register Chrome Native Messaging host (dev.operon.host)
-node scripts/register-chrome-host.mjs
+node scripts/tools/register-chrome-host.mjs
 ```
 
 ### Verification & Test Suite

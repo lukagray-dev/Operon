@@ -218,9 +218,7 @@ impl BridgeState {
     /// Returns the active host shell identity.
     #[must_use]
     pub fn host_kind(&self) -> HostKind {
-        self.host_kind
-            .try_read()
-            .map_or(HostKind::Desktop, |g| *g)
+        self.host_kind.try_read().map_or(HostKind::Desktop, |g| *g)
     }
 
     /// Caches the latest [`RemoteUiState`] snapshot for instant initial Mobile mirroring.
@@ -551,12 +549,10 @@ impl RpcRouter {
                 .should_proxy_to_remote(&method, &env.params)
                 .await
         {
-            return Some(
-                match self.state.remote_client.forward_rpc(raw).await {
-                    Ok(reply) => reply,
-                    Err(err) => RpcResponse::err(id, err).to_json_string(),
-                },
-            );
+            return Some(match self.state.remote_client.forward_rpc(raw).await {
+                Ok(reply) => reply,
+                Err(err) => RpcResponse::err(id, err).to_json_string(),
+            });
         }
 
         let response = match handlers::dispatch_method(&self.state, &method, env.params).await {

@@ -103,7 +103,9 @@ pub fn parse_args(input: &Value) -> std::result::Result<ManageTaskArgs, (String,
             "kill" => ManageTaskAction::Kill,
             other => {
                 return Err((
-                    format!("Unsupported action '{other}'. Expected 'list', 'status', 'send_input', or 'kill'."),
+                    format!(
+                        "Unsupported action '{other}'. Expected 'list', 'status', 'send_input', or 'kill'."
+                    ),
                     EXAMPLE.to_string(),
                 ));
             }
@@ -136,7 +138,10 @@ pub fn parse_args(input: &Value) -> std::result::Result<ManageTaskArgs, (String,
 
     if action != ManageTaskAction::List && task_id.is_none() {
         return Err((
-            format!("Action '{}' requires a non-empty 'task_id'.", action.as_str()),
+            format!(
+                "Action '{}' requires a non-empty 'task_id'.",
+                action.as_str()
+            ),
             EXAMPLE.to_string(),
         ));
     }
@@ -155,7 +160,8 @@ pub fn parse_args(input: &Value) -> std::result::Result<ManageTaskArgs, (String,
     if action == ManageTaskAction::SendInput && stdin_input.is_none() {
         return Err((
             "Action 'send_input' requires a string 'input' field.".to_string(),
-            r#"Example: {"action": "send_input", "task_id": "task_01ab23cd", "input": "y\n"}"#.to_string(),
+            r#"Example: {"action": "send_input", "task_id": "task_01ab23cd", "input": "y\n"}"#
+                .to_string(),
         ));
     }
 

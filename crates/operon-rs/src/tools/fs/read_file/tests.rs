@@ -83,7 +83,11 @@ fn reads_single_file_with_typed_ranges_line_numbers_and_cap() {
     );
     assert!(!big_res.is_error);
     assert_eq!(big_res.file_outcomes[0].range.as_ref().unwrap().end, 1000);
-    assert!(big_res.content.contains("File is too big (1200 lines total)"));
+    assert!(
+        big_res
+            .content
+            .contains("File is too big (1200 lines total)")
+    );
     assert!(big_res.content.contains("L1000: row 1000"));
 
     // Binary rejected
@@ -113,6 +117,9 @@ fn rejects_invalid_ranges_and_suggests_similar_missing_files() {
     let res = execute(&env.1, Some(&env.2.to_string_lossy()), &args, &mut ledger);
 
     assert!(res.is_error);
-    assert!(res.content.contains("=== ERROR: Read Failed (read_file) ==="));
+    assert!(
+        res.content
+            .contains("=== ERROR: Read Failed (read_file) ===")
+    );
     assert!(res.content.contains("Did you mean: config.toml?"));
 }

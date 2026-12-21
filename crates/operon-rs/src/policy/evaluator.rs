@@ -210,7 +210,6 @@ pub fn evaluate_tool_call(
     };
 
     if let Some((targets, is_dir_tool)) = boundary_targets {
-
         for raw_target in targets {
             let resolved = match resolve_fs_target_path(paths, workspace_dir, &raw_target) {
                 Ok(p) => p,

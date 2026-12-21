@@ -7,7 +7,7 @@ import { readFileSync, mkdtempSync, mkdirSync, existsSync, realpathSync, rmSync 
 import { fileURLToPath } from "node:url";
 
 // Run on Windows after building the UI and operon-tauri + operon-bridge:
-// node tests/browser-desktop-smoke.mjs [path/to/operon-desktop.exe]
+// node tests/browser/browser-desktop-smoke.mjs [path/to/operon-desktop.exe]
 if (process.platform !== "win32") {
   console.log("SKIP: the native folder picker automation requires Windows.");
   process.exit(0);

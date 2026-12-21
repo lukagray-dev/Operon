@@ -305,7 +305,9 @@ impl TaskRegistry {
     /// Returns a [`Notify`] handle signaled when `task_id` terminates.
     #[must_use]
     pub fn notify_handle(&self, task_id: &str) -> Option<Arc<Notify>> {
-        self.tasks.get(task_id).map(|rec| Arc::clone(&rec.wait_done))
+        self.tasks
+            .get(task_id)
+            .map(|rec| Arc::clone(&rec.wait_done))
     }
 
     /// Lists all tracked tasks (running first, then most recently launched).
@@ -313,10 +315,7 @@ impl TaskRegistry {
     pub fn list(&self) -> Vec<TaskSummary> {
         let mut records: Vec<&TaskRecord> = self.tasks.values().collect();
         records.sort_by_key(|r| r.order_seq);
-        records
-            .into_iter()
-            .map(|r| r.snapshot().summary)
-            .collect()
+        records.into_iter().map(|r| r.snapshot().summary).collect()
     }
 
     /// Returns a live snapshot of `task_id`.
@@ -347,7 +346,9 @@ impl TaskRegistry {
             return Err(format!("Task '{task_id}' is no longer running."));
         }
         let Some(stdin) = rec.stdin.as_mut() else {
-            return Err(format!("Task '{task_id}' does not have an open stdin pipe."));
+            return Err(format!(
+                "Task '{task_id}' does not have an open stdin pipe."
+            ));
         };
         stdin
             .write_all(data.as_bytes())
@@ -433,7 +434,9 @@ fn spawn_live_reader<R: AsyncRead + Send + Unpin + 'static>(
             if n == 0 {
                 break;
             }
-            buf.lock().expect("task output buffer lock").push(&chunk[..n]);
+            buf.lock()
+                .expect("task output buffer lock")
+                .push(&chunk[..n]);
         }
     });
 }

@@ -83,8 +83,12 @@ test("DaemonClient completes live JSON-RPC 2.0 roundtrip against operon binary",
 
     // Verify concurrent ID-correlated requests resolve cleanly out-of-order / in parallel.
     const [pingRaw, infoRaw] = await Promise.all([
-      client.sendRaw(JSON.stringify({ jsonrpc: "2.0", id: 101, method: "system.ping", params: {} })),
-      client.sendRaw(JSON.stringify({ jsonrpc: "2.0", id: 102, method: "system.info", params: {} })),
+      client.sendRaw(
+        JSON.stringify({ jsonrpc: "2.0", id: 101, method: "system.ping", params: {} }),
+      ),
+      client.sendRaw(
+        JSON.stringify({ jsonrpc: "2.0", id: 102, method: "system.info", params: {} }),
+      ),
     ]);
     const ping = JSON.parse(pingRaw) as { id: number; result?: { ok?: boolean } };
     const info = JSON.parse(infoRaw) as { id: number; result?: { version?: string } };

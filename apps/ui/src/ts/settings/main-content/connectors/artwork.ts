@@ -8,8 +8,10 @@ let active = 0;
 
 /** Allow only the bounded image encodings understood by the daemon. */
 export function isConnectorImage(data: string): boolean {
-  return data.length <= 176_000
-    && /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/.test(data);
+  return (
+    data.length <= 176_000 &&
+    /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)
+  );
 }
 
 function fetchIcon(url: string): Promise<string | null> {

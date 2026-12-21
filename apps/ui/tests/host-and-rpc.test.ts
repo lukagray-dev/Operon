@@ -161,7 +161,10 @@ test("resolveMobileBackAction prioritizes dialogs, popovers, settings, panels, a
 
 test("detectHostWorkspaceDir and initHostDefaults bind VS Code open folder only on vscode host", () => {
   assert.equal(detectHostWorkspaceDir({ dataWorkspaceDir: "D:\\Operon" }), "D:\\Operon");
-  assert.equal(detectHostWorkspaceDir({ search: "?host=vscode&workspace_dir=D%3A%5CRepo" }), "D:\\Repo");
+  assert.equal(
+    detectHostWorkspaceDir({ search: "?host=vscode&workspace_dir=D%3A%5CRepo" }),
+    "D:\\Repo",
+  );
   assert.equal(detectHostWorkspaceDir({ dataWorkspaceDir: "   " }), null);
 
   appState.resetForTests();

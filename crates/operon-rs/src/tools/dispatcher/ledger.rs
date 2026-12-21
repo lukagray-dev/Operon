@@ -224,7 +224,12 @@ mod tests {
             path: "lib.rs".into(),
             operation: "read".into(),
             status: "ok".into(),
-            resolved_path: Some(fs::canonicalize(&target_a).unwrap().to_string_lossy().into_owned()),
+            resolved_path: Some(
+                fs::canonicalize(&target_a)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
             range: Some(FileRange {
                 start: 1,
                 end: 1,
@@ -238,7 +243,12 @@ mod tests {
             path: "failed.rs".into(),
             operation: "read".into(),
             status: "failed".into(),
-            resolved_path: Some(fs::canonicalize(&target_b).unwrap().to_string_lossy().into_owned()),
+            resolved_path: Some(
+                fs::canonicalize(&target_b)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
             range: None,
             before: None,
             after: None,

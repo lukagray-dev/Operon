@@ -79,7 +79,11 @@ function syncMenuDomWithState(
   setMenuItemChecked("menu-item-view-left-sidebar", snapshot.sidebarOpen);
   setMenuItemChecked("menu-item-view-right-sidebar", snapshot.rightSidebarOpen);
   for (const tab of ["review", "terminal", "files", "browser"] as const) {
-    setMenuItemChecked("menu-item-view-" + tab, snapshot.rightSidebarOpen && rightSidebarState.getActiveTab()?.kind === mapTargetToTabKind(tab));
+    setMenuItemChecked(
+      "menu-item-view-" + tab,
+      snapshot.rightSidebarOpen &&
+        rightSidebarState.getActiveTab()?.kind === mapTargetToTabKind(tab),
+    );
   }
 
   // Mode menu radio checkmarks (Work vs Research).

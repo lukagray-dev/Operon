@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "dev.operon.client",
   "build": {
-    "beforeDevCommand": "node ../../scripts/tauri-prepare.mjs --ui-only",
-    "beforeBuildCommand": "node ../../scripts/tauri-prepare.mjs",
-    "frontendDist": "../../ui/dist"
+    "beforeDevCommand": "node ../../scripts/build/tauri-prepare.mjs --ui-only",
+    "beforeBuildCommand": "node ../../scripts/build/tauri-prepare.mjs",
+    "frontendDist": "../src"
   },
   "app": {
     "withGlobalTauri": true,

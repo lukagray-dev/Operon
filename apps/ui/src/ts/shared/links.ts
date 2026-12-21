@@ -14,7 +14,10 @@ export async function openHostLink(
   const url = new URL(href);
   const localOnly = options.localOnly === true;
   if (url.protocol === "mailto:") {
-    return getRpc().call("shell.open_external", { url: url.href, ...(localOnly ? { local_only: true } : {}) });
+    return getRpc().call("shell.open_external", {
+      url: url.href,
+      ...(localOnly ? { local_only: true } : {}),
+    });
   }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
     throw new Error("Expected an HTTP or HTTPS link without credentials.");

@@ -11,7 +11,7 @@
  * upstream fetches fail.
  *
  * Usage:
- *   node scripts/update-model-catalog.mjs [--dry-run]
+ *   node scripts/tools/update-model-catalog.mjs [--dry-run]
  */
 
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(__dirname, "..", "..");
 
 export const DEFAULT_TARGET_FILE = resolve(
   repoRoot,

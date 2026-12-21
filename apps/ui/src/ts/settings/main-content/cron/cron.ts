@@ -347,7 +347,9 @@ export function renderCronPanel(hostEl: HTMLElement, desktop: boolean): () => vo
   });
   status.textContent = "Loading scheduled tasks?";
   void refresh();
-  const timer = window.setInterval(() => { void refresh(); }, 4000);
+  const timer = window.setInterval(() => {
+    void refresh();
+  }, 4000);
   // Settings owns the panel lifetime, including polling and editor cleanup.
   return () => {
     ++request;

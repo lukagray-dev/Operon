@@ -52,12 +52,10 @@ impl DaemonProcess {
                 )
             })?;
 
-        let stdin = Arc::new(Mutex::new(Some(
-            child
-                .stdin
-                .take()
-                .ok_or_else(|| "missing stdin pipe on operon daemon".to_string())?,
-        )));
+        let stdin =
+            Arc::new(Mutex::new(Some(child.stdin.take().ok_or_else(|| {
+                "missing stdin pipe on operon daemon".to_string()
+            })?)));
         let stdout = child
             .stdout
             .take()

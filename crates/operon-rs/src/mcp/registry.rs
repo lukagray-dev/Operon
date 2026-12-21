@@ -45,11 +45,15 @@ pub async fn test_connection(store: &ConfigStore, server_id: &str) -> Result<Vec
             [Some(IconTheme::Dark), None, Some(IconTheme::Light)]
                 .into_iter()
                 .find_map(|theme| {
-                    icons.iter().filter(|icon| icon.theme == theme)
+                    icons
+                        .iter()
+                        .filter(|icon| icon.theme == theme)
                         .find_map(|icon| super::icons::declared_icon(&icon.src))
                 })
         })
-        && let Err(error) = store.remember_mcp_icon(server_id.into(), config, icon).await
+        && let Err(error) = store
+            .remember_mcp_icon(server_id.into(), config, icon)
+            .await
     {
         tracing::debug!(%error, "Could not save artwork from the MCP handshake");
     }

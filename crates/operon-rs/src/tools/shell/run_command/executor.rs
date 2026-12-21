@@ -20,7 +20,9 @@ use crate::policy::path_guard::resolve_fs_target_path;
 
 use super::args::{DEFAULT_DAEMON_WAIT_MS, RunCommandArgs};
 use super::error::format_command_error;
-use super::output::{MAX_COMMAND_OUTPUT_CHARS, cap_command_output, format_command_result, merge_streams};
+use super::output::{
+    MAX_COMMAND_OUTPUT_CHARS, cap_command_output, format_command_result, merge_streams,
+};
 use crate::tools::shell::tasks::{SharedTaskRegistry, TaskStatus};
 
 /// Bytes kept per end (head & tail) of each stream before dropping middle bytes while draining.
@@ -96,20 +98,21 @@ pub async fn execute_with_tasks(
 
     let (task_id, notify) = {
         let mut reg = tasks.lock().await;
-        let id = match reg.register_spawned(args.command.clone(), cwd.clone(), args.is_daemon, child) {
-            Ok(id) => id,
-            Err(msg) => {
-                return RunCommandExecution {
-                    content: format_command_error(
-                        "Background Task Limit Reached",
-                        &msg,
-                        &format!("cwd='{}'", cwd.display()),
-                        "Stop an existing task with `manage_task(action=\"kill\")`.",
-                    ),
-                    is_error: true,
-                };
-            }
-        };
+        let id =
+            match reg.register_spawned(args.command.clone(), cwd.clone(), args.is_daemon, child) {
+                Ok(id) => id,
+                Err(msg) => {
+                    return RunCommandExecution {
+                        content: format_command_error(
+                            "Background Task Limit Reached",
+                            &msg,
+                            &format!("cwd='{}'", cwd.display()),
+                            "Stop an existing task with `manage_task(action=\"kill\")`.",
+                        ),
+                        is_error: true,
+                    };
+                }
+            };
         let notify = reg.notify_handle(&id);
         (id, notify)
     };
@@ -438,7 +441,8 @@ fn resolve_command_cwd(
     requested_cwd: Option<&str>,
 ) -> Result<PathBuf, String> {
     if let Some(req) = requested_cwd.map(str::trim).filter(|s| !s.is_empty()) {
-        let resolved = resolve_fs_target_path(paths, workspace_dir, req).map_err(|e| e.to_string())?;
+        let resolved =
+            resolve_fs_target_path(paths, workspace_dir, req).map_err(|e| e.to_string())?;
         if !resolved.is_dir() {
             return Err(format!(
                 "requested cwd '{}' does not exist or is not a directory",

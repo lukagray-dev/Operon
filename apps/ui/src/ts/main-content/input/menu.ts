@@ -456,14 +456,9 @@ function buildSlashPopover(
   const items: HTMLButtonElement[] = [];
 
   for (const cmd of commands) {
-    const row = createTriggerRow(
-      cmd.label,
-      cmd.description,
-      cmd.iconClass,
-      () => {
-        callbacks.onApplyTriggerCompletion(match, `${cmd.command} `);
-      },
-    );
+    const row = createTriggerRow(cmd.label, cmd.description, cmd.iconClass, () => {
+      callbacks.onApplyTriggerCompletion(match, `${cmd.command} `);
+    });
     items.push(row);
     menu.appendChild(row);
   }
@@ -471,9 +466,14 @@ function buildSlashPopover(
   const query = match.query.toLowerCase();
   for (const server of mcpServers) {
     if (!server.server_id.toLowerCase().includes(query)) continue;
-    const row = createTriggerRow(server.server_id, server.description ?? "", "icon-sidebar-connectors", () => {
-      callbacks.onApplyTriggerCompletion(match, `/mcp:${encodeURIComponent(server.server_id)} `);
-    });
+    const row = createTriggerRow(
+      server.server_id,
+      server.description ?? "",
+      "icon-sidebar-connectors",
+      () => {
+        callbacks.onApplyTriggerCompletion(match, `/mcp:${encodeURIComponent(server.server_id)} `);
+      },
+    );
     items.push(row);
     menu.appendChild(row);
   }
@@ -529,7 +529,9 @@ function renderMentionDrilldown(
   listWrap.className = "input-mention-list";
   menu.appendChild(listWrap);
 
-  const renderResults = (items: Array<{ label: string; sub?: string; insert: string; icon: string }>) => {
+  const renderResults = (
+    items: Array<{ label: string; sub?: string; insert: string; icon: string }>,
+  ) => {
     listWrap.textContent = "";
     activeTriggerItems = [];
     for (const entry of items) {
@@ -548,7 +550,8 @@ function renderMentionDrilldown(
     setActiveTriggerIndex(0);
   };
 
-  const kind = category.id === "directories" ? "directories" : category.id === "rules" ? "rules" : "files";
+  const kind =
+    category.id === "directories" ? "directories" : category.id === "rules" ? "rules" : "files";
   const icon =
     kind === "directories"
       ? "icon-input-folder"
@@ -601,8 +604,7 @@ function buildMentionPopover(
   const items: HTMLButtonElement[] = [];
 
   for (const cat of categories) {
-    const keepOpen =
-      cat.id === "files" || cat.id === "directories" || cat.id === "rules";
+    const keepOpen = cat.id === "files" || cat.id === "directories" || cat.id === "rules";
     const row = createTriggerRow(
       cat.label,
       cat.subtitle,

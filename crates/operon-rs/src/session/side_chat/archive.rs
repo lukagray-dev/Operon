@@ -190,7 +190,9 @@ async fn locate(store: &SessionStore, id: &str) -> Result<Option<(PathBuf, Saved
             {
                 return Ok(Some((path, chat)));
             }
-            Err(error) => tracing::warn!(%error, path = %path.display(), "Failed to read a saved Side Chat"),
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "Failed to read a saved Side Chat")
+            }
             _ => {}
         }
     }
@@ -211,7 +213,12 @@ pub async fn get(store: &SessionStore, id: &str) -> Result<SavedChat> {
 }
 
 pub(super) async fn save(store: &SessionStore, chat: &SavedChat) -> Result<()> {
-    write_json_locked(store.locks(), &file_for_summary(store, &chat.summary)?, chat).await
+    write_json_locked(
+        store.locks(),
+        &file_for_summary(store, &chat.summary)?,
+        chat,
+    )
+    .await
 }
 
 pub async fn list(store: &SessionStore) -> Result<Vec<SideChatSummary>> {
@@ -228,7 +235,9 @@ pub async fn list(store: &SessionStore) -> Result<Vec<SideChatSummary>> {
             {
                 chats.push(chat.summary);
             }
-            Err(error) => tracing::warn!(%error, path = %path.display(), "Failed to read a saved Side Chat"),
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "Failed to read a saved Side Chat")
+            }
             _ => {}
         }
     }

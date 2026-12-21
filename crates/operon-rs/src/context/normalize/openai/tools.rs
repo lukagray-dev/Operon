@@ -90,8 +90,8 @@ fn transform_strict_node(node: &Value) -> Option<Value> {
         })
         .unwrap_or_default();
 
-    let is_object = obj.get("type").and_then(Value::as_str) == Some("object")
-        || obj.contains_key("properties");
+    let is_object =
+        obj.get("type").and_then(Value::as_str) == Some("object") || obj.contains_key("properties");
 
     if is_object {
         let props = obj.get("properties")?.as_object()?;
@@ -237,8 +237,9 @@ mod tests {
         ];
 
         for (name, schema) in schemas {
-            let strict = to_openai_strict_schema(&schema)
-                .unwrap_or_else(|| panic!("{name} schema must be compatible with OpenAI strict mode"));
+            let strict = to_openai_strict_schema(&schema).unwrap_or_else(|| {
+                panic!("{name} schema must be compatible with OpenAI strict mode")
+            });
             assert_eq!(strict["additionalProperties"], false, "{name}");
         }
 
@@ -248,7 +249,10 @@ mod tests {
             let strict = to_openai_strict_schema(&run_cmd_schema)
                 .expect("run_command schema must be compatible with OpenAI strict mode");
             assert_eq!(strict["additionalProperties"], false);
-            assert_eq!(strict["properties"]["cwd"]["type"], json!(["string", "null"]));
+            assert_eq!(
+                strict["properties"]["cwd"]["type"],
+                json!(["string", "null"])
+            );
         }
     }
 }

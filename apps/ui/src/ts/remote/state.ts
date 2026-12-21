@@ -31,8 +31,7 @@ export function isRemoteBorderActive(snapshot: AppStateSnapshot): boolean {
 export function buildRemoteCockpitDisplayModel(
   snapshot: AppStateSnapshot,
 ): RemoteCockpitDisplayModel {
-  const showWorkModeOption =
-    snapshot.hostKind !== "mobile" || snapshot.remoteStatus.connected;
+  const showWorkModeOption = snapshot.hostKind !== "mobile" || snapshot.remoteStatus.connected;
   const remoteBorderActive = isRemoteBorderActive(snapshot);
 
   if (snapshot.hostKind !== "mobile") {

@@ -27,7 +27,7 @@ foreach ($entry in @('src', 'icons', 'native-host')) {
 }
 Copy-Item -LiteralPath "$root/apps/ui/dist" -Destination "$chromeApp/ui" -Recurse
 Copy-Item -LiteralPath $daemonPath -Destination "$chromeApp/bin/operon.exe"
-Copy-Item -LiteralPath "$root/scripts/register-chrome-host.mjs" -Destination "$chromeStage/scripts"
+Copy-Item -LiteralPath "$root/scripts/tools/register-chrome-host.mjs" -Destination "$chromeStage/scripts"
 Copy-Item -LiteralPath "$root/LICENSE" -Destination $chromeStage
 $chromeManifest = Get-Content -LiteralPath "$root/apps/chrome/manifest.json" -Raw | ConvertFrom-Json
 $chromeManifest.version = $version

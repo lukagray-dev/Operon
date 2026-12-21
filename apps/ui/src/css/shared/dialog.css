@@ -269,9 +269,25 @@
 }
 
 /* Icon-led actions keep short export choices aligned in a single scan column. */
-.dialog-choice-with-icon { justify-content: flex-start; min-height: 38px; gap: 10px; }
-.dialog-choice-with-icon .ui-icon { width: 16px; height: 16px; flex: none; }
-.icon-dialog-share { mask-image: url("../../assets/icons/left-sidebar/share.svg"); }
-.icon-dialog-download { mask-image: url("../../assets/icons/settings/download.svg"); }
-.icon-dialog-copy { mask-image: url("../../assets/icons/main-content/topbar/copy.svg"); }
-.icon-dialog-link { mask-image: url("../../assets/icons/right-sidebar/external-link.svg"); }
+.dialog-choice-with-icon {
+  justify-content: flex-start;
+  min-height: 38px;
+  gap: 10px;
+}
+.dialog-choice-with-icon .ui-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.icon-dialog-share {
+  mask-image: url("../../assets/icons/left-sidebar/share.svg");
+}
+.icon-dialog-download {
+  mask-image: url("../../assets/icons/settings/download.svg");
+}
+.icon-dialog-copy {
+  mask-image: url("../../assets/icons/main-content/topbar/copy.svg");
+}
+.icon-dialog-link {
+  mask-image: url("../../assets/icons/right-sidebar/external-link.svg");
+}

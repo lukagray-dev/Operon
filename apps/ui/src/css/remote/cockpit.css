@@ -383,7 +383,8 @@ html[data-remote-active="true"] #app::after {
   height: 18px;
   background-color: var(--text-primary);
   mask: url("../../assets/icons/main-content/topbar/app-window.svg") no-repeat center / contain;
-  -webkit-mask: url("../../assets/icons/main-content/topbar/app-window.svg") no-repeat center / contain;
+  -webkit-mask: url("../../assets/icons/main-content/topbar/app-window.svg") no-repeat center /
+    contain;
 }
 
 .icon-remote-vscode {

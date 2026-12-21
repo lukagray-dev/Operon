@@ -141,7 +141,11 @@ impl FirebaseSignalingClient {
     }
 
     /// Marks a host offline on graceful shutdown, sign-out, or toggle-off.
-    pub async fn mark_offline(&self, session: &FirebaseSession, peer_key: &str) -> EngineResult<()> {
+    pub async fn mark_offline(
+        &self,
+        session: &FirebaseSession,
+        peer_key: &str,
+    ) -> EngineResult<()> {
         let url = self.url(
             &format!("users/{}/devices/{peer_key}", session.uid),
             &session.id_token,
@@ -240,7 +244,8 @@ impl FirebaseSignalingClient {
         peer_key: &str,
         payload: &SdpSignalPayload,
     ) -> EngineResult<()> {
-        self.put_sdp_node(session, peer_key, "answer", payload).await
+        self.put_sdp_node(session, peer_key, "answer", payload)
+            .await
     }
 
     async fn put_sdp_node(
@@ -274,7 +279,11 @@ impl FirebaseSignalingClient {
     }
 
     /// Deletes stale `/users/{uid}/signaling/{peer_key}` offer & answer nodes.
-    pub async fn clear_signaling(&self, session: &FirebaseSession, peer_key: &str) -> EngineResult<()> {
+    pub async fn clear_signaling(
+        &self,
+        session: &FirebaseSession,
+        peer_key: &str,
+    ) -> EngineResult<()> {
         let url = self.url(
             &format!("users/{}/signaling/{peer_key}", session.uid),
             &session.id_token,
@@ -290,7 +299,11 @@ impl FirebaseSignalingClient {
     }
 
     /// Deletes only `/users/{uid}/signaling/{peer_key}/answer.json` before posting a new Offer.
-    pub async fn clear_answer(&self, session: &FirebaseSession, peer_key: &str) -> EngineResult<()> {
+    pub async fn clear_answer(
+        &self,
+        session: &FirebaseSession,
+        peer_key: &str,
+    ) -> EngineResult<()> {
         let url = self.url(
             &format!("users/{}/signaling/{peer_key}/answer", session.uid),
             &session.id_token,
@@ -329,7 +342,9 @@ impl FirebaseSignalingClient {
                 .send(),
         )
         .await
-        .map_err(|_| OperonError::RemoteOffline("timed out opening Firebase answer SSE".into()))??;
+        .map_err(|_| {
+            OperonError::RemoteOffline("timed out opening Firebase answer SSE".into())
+        })??;
 
         let status = resp.status();
         if !status.is_success() {
@@ -503,7 +518,10 @@ mod tests {
                         );
                         let _ = sock.write_all(resp.as_bytes()).await;
                     } else if first.contains("/offer.json") {
-                        if req.to_ascii_lowercase().contains("if-none-match: \"etag-1\"") {
+                        if req
+                            .to_ascii_lowercase()
+                            .contains("if-none-match: \"etag-1\"")
+                        {
                             let _ = sock
                                 .write_all(b"HTTP/1.1 304 Not Modified\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                                 .await;
@@ -534,7 +552,8 @@ mod tests {
             }
         });
 
-        let client = FirebaseSignalingClient::new(ProviderHttpClient::new(), format!("http://{addr}"));
+        let client =
+            FirebaseSignalingClient::new(ProviderHttpClient::new(), format!("http://{addr}"));
         let sess = test_session();
 
         let devices = client.list_devices(&sess).await.unwrap();
@@ -544,8 +563,10 @@ mod tests {
         assert_eq!(devices[1].host, HostKind::Chrome);
         assert!(!devices[1].online);
 
-        let OfferPollResult::Updated { offer: None, etag } =
-            client.poll_offer(&sess, "dev_a_desktop", None).await.unwrap()
+        let OfferPollResult::Updated { offer: None, etag } = client
+            .poll_offer(&sess, "dev_a_desktop", None)
+            .await
+            .unwrap()
         else {
             panic!("expected Updated");
         };

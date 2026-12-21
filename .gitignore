@@ -10,7 +10,6 @@ target/
 *.pdb
 *.profraw
 *.profdata
-Cargo.lock
 
 # ------------------------------------------------------------------------------
 # Shared Static UI (apps/ui/) & TypeScript
@@ -35,6 +34,7 @@ pnpm-lock.yaml
 # ------------------------------------------------------------------------------
 # Tauri v2 — Desktop & Mobile (apps/tauri/)
 # ------------------------------------------------------------------------------
+apps/tauri/src/
 apps/tauri/src-tauri/gen/schemas/
 # Android / Gradle
 .gradle/

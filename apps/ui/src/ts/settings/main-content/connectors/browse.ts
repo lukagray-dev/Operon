@@ -1,6 +1,11 @@
 /** Lazy loading and rendering for the public MCP Registry. */
 
-import type { McpConfig, McpMarketplaceSource, McpPresentation, McpServerConfig } from "../../../shared/types.js";
+import type {
+  McpConfig,
+  McpMarketplaceSource,
+  McpPresentation,
+  McpServerConfig,
+} from "../../../shared/types.js";
 import {
   browseMcpCatalogIpc,
   browseMcpMarketplaceIpc,
@@ -26,8 +31,12 @@ export function catalogPresentation(listing: McpCatalogServer): McpPresentation 
 
 /** Import a concrete public HTTPS endpoint. Leave other listings discoverable. */
 export function isImportableRemote(remote: McpCatalogRemote): boolean {
-  if (remote.type !== "streamable-http" || /[{}]|%7[bd]/i.test(remote.url)
-    || isRetiredMcpEndpoint(remote.url)) return false;
+  if (
+    remote.type !== "streamable-http" ||
+    /[{}]|%7[bd]/i.test(remote.url) ||
+    isRetiredMcpEndpoint(remote.url)
+  )
+    return false;
   try {
     const url = new URL(remote.url);
     return url.protocol === "https:" && !url.username && !url.password && !url.hash;
@@ -48,7 +57,10 @@ export function catalogConnector(
     // Fill in metadata for connectors installed before the overview existed.
     if (config.presentation) {
       if (!config.presentation.icon && listing.icon) {
-        return { id, config: { ...config, presentation: { ...config.presentation, icon: listing.icon } } };
+        return {
+          id,
+          config: { ...config, presentation: { ...config.presentation, icon: listing.icon } },
+        };
       }
       return { id };
     }
@@ -62,7 +74,16 @@ export function catalogConnector(
   const headers = Object.fromEntries(
     remote.headers.filter(({ required }) => required).map(({ name }) => [name, ""]),
   );
-  return { id, config: { enabled: false, transport: "http", url: remote.url, headers, presentation: catalogPresentation(listing) } };
+  return {
+    id,
+    config: {
+      enabled: false,
+      transport: "http",
+      url: remote.url,
+      headers,
+      presentation: catalogPresentation(listing),
+    },
+  };
 }
 
 export function renderMcpCatalog(
@@ -159,12 +180,20 @@ export function renderMcpCatalog(
         names.add(server.name);
         const title = catalogPresentation(server).title ?? server.name;
         const alreadyInstalled = server.remotes.some((remote) => installedUrls.has(remote.url));
-        const retired = server.remotes.some((remote) => isRetiredMcpEndpoint(remote.url))
-          && !server.remotes.some(isImportableRemote);
+        const retired =
+          server.remotes.some((remote) => isRetiredMcpEndpoint(remote.url)) &&
+          !server.remotes.some(isImportableRemote);
         const badge = retired ? "Retired endpoint" : alreadyInstalled ? "Installed" : "";
         const subtitle = server.description.trim() || server.setup || server.name;
-        list.append(createConnectorRow(title, subtitle, (trigger) => onOpen(server, trigger),
-          badge ? [connectorStatus(badge)] : [], server.icon));
+        list.append(
+          createConnectorRow(
+            title,
+            subtitle,
+            (trigger) => onOpen(server, trigger),
+            badge ? [connectorStatus(badge)] : [],
+            server.icon,
+          ),
+        );
       }
       cursor = page.next_cursor ?? undefined;
       if (cursor && seenCursors.has(cursor)) {
@@ -262,12 +291,16 @@ export function renderCatalogSetup(
       inspect.disabled = true;
       inspect.textContent = "Loading…";
       try {
-        const { servers } = await browseMcpMarketplaceIpc(marketplace, { name: listing.name, url: git });
+        const { servers } = await browseMcpMarketplaceIpc(marketplace, {
+          name: listing.name,
+          url: git,
+        });
         const resolved = servers[0];
         if (!resolved) throw new Error("This plugin is no longer available.");
         if (card.isConnected) onResolved(resolved);
       } catch (error) {
-        setup.textContent = error instanceof Error ? error.message : "Couldn’t read the plugin repository.";
+        setup.textContent =
+          error instanceof Error ? error.message : "Couldn’t read the plugin repository.";
         inspect.disabled = false;
         inspect.textContent = "Retry";
       }
@@ -288,7 +321,8 @@ export function renderCatalogSetup(
         try {
           await onInstall(listing, pkg);
         } catch (error) {
-          setup.textContent = error instanceof Error ? error.message : "Couldn’t install this package.";
+          setup.textContent =
+            error instanceof Error ? error.message : "Couldn’t install this package.";
         } finally {
           install.textContent = label;
           install.disabled = false;
@@ -313,7 +347,9 @@ export function renderCatalogSetup(
     setup.textContent = headers.length
       ? `Required headers: ${headers.join(", ")}`
       : "Streamable HTTP";
-    action.textContent = !Object.values(installed.servers).some((server) => server.url === selected.url)
+    action.textContent = !Object.values(installed.servers).some(
+      (server) => server.url === selected.url,
+    )
       ? "Add Connector"
       : "Configure";
   }

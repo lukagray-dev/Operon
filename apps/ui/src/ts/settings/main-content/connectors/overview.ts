@@ -9,7 +9,9 @@ export function connectorTitle(id: string, presentation?: McpPresentation): stri
   if (title) return title;
   const name = id.split("/").at(-1) || id;
   // Older manual connectors often used mcp_ as a technical prefix.
-  return name.replace(/^mcp[_-]+(?=\S)/i, "").replace(/[_-]+/g, " ")
+  return name
+    .replace(/^mcp[_-]+(?=\S)/i, "")
+    .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
@@ -120,7 +122,10 @@ export function createConnectorOverview(options: {
   const linkError = document.createElement("p");
   linkError.className = "settings-status-note";
   linkError.setAttribute("role", "status");
-  for (const [label, raw] of [["Website", presentation?.website], ["Source code", presentation?.repository]] as const) {
+  for (const [label, raw] of [
+    ["Website", presentation?.website],
+    ["Source code", presentation?.repository],
+  ] as const) {
     const url = connectorLink(raw);
     if (!url) continue;
     const link = document.createElement("a");

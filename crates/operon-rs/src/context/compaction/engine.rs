@@ -112,10 +112,7 @@ pub fn prepare_manual_compaction(
     })
 }
 
-fn build_summarization_prompt(
-    formatted_history: &str,
-    focus_instructions: Option<&str>,
-) -> String {
+fn build_summarization_prompt(formatted_history: &str, focus_instructions: Option<&str>) -> String {
     let mut prompt = format!(
         "=== CONVERSATION HISTORY TO COMPACT ===\n\n{formatted_history}\n\n{COMPACTION_INSTRUCTIONS}"
     );
@@ -349,9 +346,19 @@ mod tests {
     #[test]
     fn manual_compaction_covers_full_active_slice_and_includes_focus_prompt() {
         let mut messages = vec![
-            make_msg("m0", MessageRole::System, MessageKind::TurnTimestamp, "> ts 1"),
+            make_msg(
+                "m0",
+                MessageRole::System,
+                MessageKind::TurnTimestamp,
+                "> ts 1",
+            ),
             make_msg("m1", MessageRole::User, MessageKind::Message, "Build auth"),
-            make_msg("m2", MessageRole::Assistant, MessageKind::Message, "Added login route"),
+            make_msg(
+                "m2",
+                MessageRole::Assistant,
+                MessageKind::Message,
+                "Added login route",
+            ),
         ];
 
         assert!(prepare_manual_compaction(&[], 0, None).is_none());
@@ -361,8 +368,14 @@ mod tests {
         assert_eq!(plan.slice_start, 0);
         assert_eq!(plan.insert_index, messages.len());
         assert!(plan.summarization_prompt.contains("Added login route"));
-        assert!(plan.summarization_prompt.contains("=== USER COMPACTION FOCUS ==="));
-        assert!(plan.summarization_prompt.contains("Preserve exact API paths"));
+        assert!(
+            plan.summarization_prompt
+                .contains("=== USER COMPACTION FOCUS ===")
+        );
+        assert!(
+            plan.summarization_prompt
+                .contains("Preserve exact API paths")
+        );
 
         // Applying checkpoint leaves zero new turns after the checkpoint.
         messages.push(make_msg(
@@ -374,10 +387,19 @@ mod tests {
         assert!(prepare_manual_compaction(&messages, 3, None).is_none());
 
         // Adding a new turn enables another manual compaction referencing the prior summary.
-        messages.push(make_msg("m3", MessageRole::User, MessageKind::Message, "Add OAuth"));
+        messages.push(make_msg(
+            "m3",
+            MessageRole::User,
+            MessageKind::Message,
+            "Add OAuth",
+        ));
         let plan2 =
             prepare_manual_compaction(&messages, 3, None).expect("second manual compaction plan");
-        assert!(plan2.summarization_prompt.contains("PRIOR COMPACTION SUMMARY"));
+        assert!(
+            plan2
+                .summarization_prompt
+                .contains("PRIOR COMPACTION SUMMARY")
+        );
         assert!(plan2.summarization_prompt.contains("Add OAuth"));
     }
 }

@@ -104,7 +104,9 @@ export async function getAuthStatusIpc(): Promise<AuthStatusResult> {
 }
 
 /** Initiates Google Sign-In/Up (or activates dummy signed-in profile in `?mock=1`). */
-export async function signInGoogleIpc(overrides?: GoogleSignInOverrides): Promise<AuthStatusResult> {
+export async function signInGoogleIpc(
+  overrides?: GoogleSignInOverrides,
+): Promise<AuthStatusResult> {
   return getRpc().call<AuthStatusResult>("auth.signin", buildGoogleSignInParams(overrides));
 }
 

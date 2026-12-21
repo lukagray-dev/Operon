@@ -1,6 +1,9 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { readRecurrence, writeRecurrence } from "../src/ts/settings/main-content/cron/recurrence.js";
+import {
+  readRecurrence,
+  writeRecurrence,
+} from "../src/ts/settings/main-content/cron/recurrence.js";
 
 test("weekday schedules round trip from native time controls", () => {
   assert.deepEqual(readRecurrence("5 9 * * 1-5"), { repeat: "1-5", time: "09:05" });

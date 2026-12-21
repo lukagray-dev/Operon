@@ -64,7 +64,19 @@ pub async fn dispatch_method(
             }))
         }
 
-        m if m.starts_with("settings.") || matches!(m, "mcp.test" | "mcp.list" | "mcp.browse" | "mcp.marketplace" | "mcp.signin" | "mcp.install_npm" | "mcp.import_archive" | "mcp.icon") => {
+        m if m.starts_with("settings.")
+            || matches!(
+                m,
+                "mcp.test"
+                    | "mcp.list"
+                    | "mcp.browse"
+                    | "mcp.marketplace"
+                    | "mcp.signin"
+                    | "mcp.install_npm"
+                    | "mcp.import_archive"
+                    | "mcp.icon"
+            ) =>
+        {
             settings::handle(state, m, params).await
         }
 

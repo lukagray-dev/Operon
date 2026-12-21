@@ -363,7 +363,12 @@ test("Myers diff utilities, WorkGroup titles, and Permission labels behave accur
   assert.equal(
     getToolFriendlyTitle(
       "browser_fill",
-      JSON.stringify({ fields: [{ ref: "e1", value: "Alex" }, { ref: "e2", value: "a@b.com" }] }),
+      JSON.stringify({
+        fields: [
+          { ref: "e1", value: "Alex" },
+          { ref: "e2", value: "a@b.com" },
+        ],
+      }),
     ),
     "Filling 2 form fields",
   );
@@ -588,7 +593,9 @@ test("the first prompt in a newly selected session replaces stale transcript row
 
   const snapshots: string[][] = [];
   messages.subscribe(() => {
-    snapshots.push(messages.getItems().flatMap((item) => item.kind === "user" ? [item.text] : []));
+    snapshots.push(
+      messages.getItems().flatMap((item) => (item.kind === "user" ? [item.text] : [])),
+    );
   });
   const turnId = messages.startOptimisticTurn("fresh-session", "First prompt after restart");
 
@@ -659,9 +666,7 @@ test("WorkGroup renders thinking deltas as formatted Markdown during streaming a
       setAttribute: (k, v) => {
         el.attrs.set(k, v);
         if (k.startsWith("data-")) {
-          const camel = k
-            .slice(5)
-            .replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+          const camel = k.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
           el.dataset[camel] = v;
         }
       },

@@ -972,7 +972,10 @@ function getPopoverCallbacks(): InputPopoverCallbacks {
 let slashCatalog: Awaited<ReturnType<typeof listMcpServersIpc>> = [];
 let slashCatalogRequest: Promise<void> | null = null;
 
-function syncTriggerPopoverFromTextarea(textarea: HTMLTextAreaElement, refreshCatalog = true): void {
+function syncTriggerPopoverFromTextarea(
+  textarea: HTMLTextAreaElement,
+  refreshCatalog = true,
+): void {
   const cursor = textarea.selectionStart ?? textarea.value.length;
   const match = detectInputTrigger(textarea.value, cursor);
   if (!match) {
@@ -983,7 +986,10 @@ function syncTriggerPopoverFromTextarea(textarea: HTMLTextAreaElement, refreshCa
   }
   const anchor = document.getElementById("input-pill") ?? textarea;
   const model = getDisplayModel();
-  const includeMcp = model.activeMode === "work" && match.trigger === "/" && !textarea.value.slice(0, match.startIndex).trim();
+  const includeMcp =
+    model.activeMode === "work" &&
+    match.trigger === "/" &&
+    !textarea.value.slice(0, match.startIndex).trim();
   const opening = !isTriggerPopoverOpen();
   if (includeMcp && opening) slashCatalog = [];
   showTriggerPopover(
@@ -996,8 +1002,12 @@ function syncTriggerPopoverFromTextarea(textarea: HTMLTextAreaElement, refreshCa
   );
   if (includeMcp && opening && refreshCatalog && !slashCatalogRequest) {
     slashCatalogRequest = listMcpServersIpc()
-      .then((servers) => { slashCatalog = servers; })
-      .catch(() => { slashCatalog = []; })
+      .then((servers) => {
+        slashCatalog = servers;
+      })
+      .catch(() => {
+        slashCatalog = [];
+      })
       .finally(() => {
         slashCatalogRequest = null;
         if (isTriggerPopoverOpen() && document.activeElement === textarea) {

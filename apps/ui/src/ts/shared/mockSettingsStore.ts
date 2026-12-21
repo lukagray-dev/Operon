@@ -676,7 +676,10 @@ export class MockSettingsStore {
       }
 
       case "cron.preview":
-        return { handled: true, result: { next_run_at: new Date(Date.now() + 3600_000).toISOString() } };
+        return {
+          handled: true,
+          result: { next_run_at: new Date(Date.now() + 3600_000).toISOString() },
+        };
 
       case "cron.list": {
         return {
@@ -713,7 +716,8 @@ export class MockSettingsStore {
           last_run_at: existing?.last_run_at ?? null,
           last_status: existing?.last_status ?? null,
           last_session_id: existing?.last_session_id ?? null,
-          model_selection: (params.model_selection as CronConfig["jobs"][number]["model_selection"]) ?? null,
+          model_selection:
+            (params.model_selection as CronConfig["jobs"][number]["model_selection"]) ?? null,
         };
         if (existing) Object.assign(existing, job);
         else this.cronConfig.jobs.push(job);
@@ -776,7 +780,10 @@ export class MockSettingsStore {
         if (!providerId || !modelId) {
           return {
             handled: true,
-            error: { code: -32602, message: "provider.model_metadata requires provider_id and model_id" },
+            error: {
+              code: -32602,
+              message: "provider.model_metadata requires provider_id and model_id",
+            },
           };
         }
         const candidates =
@@ -900,29 +907,68 @@ export class MockSettingsStore {
           (entry) => entry.source === params.source && entry.ref === params.ref,
         );
         if (!saved) {
-          return { handled: true, error: { code: -32602, message: "Save this marketplace before browsing it." } };
+          return {
+            handled: true,
+            error: { code: -32602, message: "Save this marketplace before browsing it." },
+          };
         }
         if (params.plugin) {
           return {
             handled: true,
-            result: { servers: [{
-              name: "example-marketplace/external", title: "External reference", description: "Search external reference material.",
-              remotes: [{ type: "streamable-http", url: "https://external.example.com/mcp", headers: [] }],
-              packages: [],
-            }], next_cursor: null },
+            result: {
+              servers: [
+                {
+                  name: "example-marketplace/external",
+                  title: "External reference",
+                  description: "Search external reference material.",
+                  remotes: [
+                    {
+                      type: "streamable-http",
+                      url: "https://external.example.com/mcp",
+                      headers: [],
+                    },
+                  ],
+                  packages: [],
+                },
+              ],
+              next_cursor: null,
+            },
           };
         }
         return {
           handled: true,
           result: {
             servers: [
-              { name: "example-marketplace/reference", title: "Reference", marketplace: "Example marketplace",
+              {
+                name: "example-marketplace/reference",
+                title: "Reference",
+                marketplace: "Example marketplace",
                 description: "Browse project reference material.",
-                remotes: [{ type: "streamable-http", url: "https://reference.example.com/mcp", headers: [] }], packages: [] },
-              { name: "example-marketplace/workflow", title: "Workflow Skills", description: "A skills-only plugin.",
-                remotes: [], packages: [], setup: "No bundled MCP configuration" },
-              { name: "example-marketplace/external", title: "External reference", description: "Search external reference material.",
-                remotes: [], packages: [], external_git: "https://example.com/plugins.git" },
+                remotes: [
+                  {
+                    type: "streamable-http",
+                    url: "https://reference.example.com/mcp",
+                    headers: [],
+                  },
+                ],
+                packages: [],
+              },
+              {
+                name: "example-marketplace/workflow",
+                title: "Workflow Skills",
+                description: "A skills-only plugin.",
+                remotes: [],
+                packages: [],
+                setup: "No bundled MCP configuration",
+              },
+              {
+                name: "example-marketplace/external",
+                title: "External reference",
+                description: "Search external reference material.",
+                remotes: [],
+                packages: [],
+                external_git: "https://example.com/plugins.git",
+              },
             ],
             next_cursor: null,
           },
@@ -931,14 +977,45 @@ export class MockSettingsStore {
       case "mcp.browse": {
         // Mock previews exercise pagination without calling the public Registry.
         const fixtures = [
-          { name: "example/calendar", title: "Calendar", description: "Look up calendar events.",
-            remotes: [{ type: "streamable-http", url: "https://calendar.example.com/mcp", headers: [] }], packages: [] },
-          { name: "example/documents", title: "Documents", description: "Search a document library.",
-            version: "1.2.0", website: "https://documents.example.com/", icon: "https://documents.example.com/icon.svg",
-            remotes: [{ type: "streamable-http", url: "https://documents.example.com/mcp",
-              headers: [{ name: "Authorization", required: true }] }], packages: [] },
-          { name: "example/files", title: "Files", description: "Work with files on a local machine.",
-            remotes: [], packages: [{ registry_type: "npm", identifier: "@example/files", version: "1.0.0", installable: true }] },
+          {
+            name: "example/calendar",
+            title: "Calendar",
+            description: "Look up calendar events.",
+            remotes: [
+              { type: "streamable-http", url: "https://calendar.example.com/mcp", headers: [] },
+            ],
+            packages: [],
+          },
+          {
+            name: "example/documents",
+            title: "Documents",
+            description: "Search a document library.",
+            version: "1.2.0",
+            website: "https://documents.example.com/",
+            icon: "https://documents.example.com/icon.svg",
+            remotes: [
+              {
+                type: "streamable-http",
+                url: "https://documents.example.com/mcp",
+                headers: [{ name: "Authorization", required: true }],
+              },
+            ],
+            packages: [],
+          },
+          {
+            name: "example/files",
+            title: "Files",
+            description: "Work with files on a local machine.",
+            remotes: [],
+            packages: [
+              {
+                registry_type: "npm",
+                identifier: "@example/files",
+                version: "1.0.0",
+                installable: true,
+              },
+            ],
+          },
         ];
         const search = typeof params.search === "string" ? params.search.trim().toLowerCase() : "";
         const matching = fixtures.filter((entry) => entry.name.includes(search));
@@ -953,10 +1030,12 @@ export class MockSettingsStore {
       }
       case "mcp.icon": {
         // Exercise the same image data path without requests to the example hosts.
-        const artwork = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="3" width="24" height="26" rx="5" fill="#4169e1"/><path d="M10 11h12M10 16h12M10 21h8" stroke="#fff" stroke-width="2"/></svg>';
-        const data = typeof params.url === "string" && params.url.endsWith("/icon.svg")
-          ? `data:image/svg+xml;base64,${btoa(artwork)}`
-          : null;
+        const artwork =
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="3" width="24" height="26" rx="5" fill="#4169e1"/><path d="M10 11h12M10 16h12M10 21h8" stroke="#fff" stroke-width="2"/></svg>';
+        const data =
+          typeof params.url === "string" && params.url.endsWith("/icon.svg")
+            ? `data:image/svg+xml;base64,${btoa(artwork)}`
+            : null;
         return { handled: true, result: { data } };
       }
       case "mcp.install_npm":
@@ -965,8 +1044,14 @@ export class MockSettingsStore {
         // package downloading belong to the daemon and are covered there.
         const base = method === "mcp.install_npm" ? "example_files" : "example_archive";
         let id = base;
-        for (let suffix = 2; Object.hasOwn(this.mcpConfig.servers, id); suffix++) id = `${base}_${suffix}`;
-        this.mcpConfig.servers[id] = { enabled: false, transport: "stdio", command: "node", args: ["fixture.js"] };
+        for (let suffix = 2; Object.hasOwn(this.mcpConfig.servers, id); suffix++)
+          id = `${base}_${suffix}`;
+        this.mcpConfig.servers[id] = {
+          enabled: false,
+          transport: "stdio",
+          command: "node",
+          args: ["fixture.js"],
+        };
         this.ctx.emitStorageChanged(["~/.operon/config/mcp.json"], ["config"]);
         return { handled: true, result: { id, mcp: structuredClone(this.mcpConfig) } };
       }
@@ -976,8 +1061,8 @@ export class MockSettingsStore {
           result: {
             servers: this.permissionsConfig.tools_enabled
               ? Object.entries(this.mcpConfig.servers)
-                .filter(([, server]) => server.enabled)
-                .map(([server_id]) => ({ server_id, description: null }))
+                  .filter(([, server]) => server.enabled)
+                  .map(([server_id]) => ({ server_id, description: null }))
               : [],
           },
         };
@@ -985,7 +1070,10 @@ export class MockSettingsStore {
       case "mcp.signin": {
         const id = typeof params.server_id === "string" ? params.server_id : "";
         if (this.mcpConfig.servers[id]?.transport !== "http") {
-          return { handled: true, error: { code: -32602, message: "Save an HTTP connector before signing in." } };
+          return {
+            handled: true,
+            error: { code: -32602, message: "Save an HTTP connector before signing in." },
+          };
         }
         this.signedInMcpServers.add(id);
         return { handled: true, result: { ok: true } };
@@ -998,19 +1086,28 @@ export class MockSettingsStore {
             error: { code: -32602, message: "mcp.test requires a configured server_id" },
           };
         }
-        if (this.mcpConfig.servers[serverId]?.url === "https://documents.example.com/mcp"
-          && !this.signedInMcpServers.has(serverId)) {
+        if (
+          this.mcpConfig.servers[serverId]?.url === "https://documents.example.com/mcp" &&
+          !this.signedInMcpServers.has(serverId)
+        ) {
           return {
             handled: true,
-            result: { ok: false, server_id: serverId, tools: [], requires_sign_in: true, message: "Sign in to test this connector." },
+            result: {
+              ok: false,
+              server_id: serverId,
+              tools: [],
+              requires_sign_in: true,
+              message: "Sign in to test this connector.",
+            },
           };
         }
-        const group = this.permissionsConfig.mcp_tools.servers[serverId] ??= { mode: "ask_all" };
+        const group = (this.permissionsConfig.mcp_tools.servers[serverId] ??= { mode: "ask_all" });
         const permTools = Object.keys(group).filter((k) => k !== "mode");
         const tools = permTools.length > 0 ? permTools : ["send_message", "list_items"];
         // Mirror the real probe's visible permission rows in browser previews.
-        for (const tool of tools) group[tool] ??= group.mode === "allow_all"
-          ? "allow" : group.mode === "ask_all" ? "ask" : "deny";
+        for (const tool of tools)
+          group[tool] ??=
+            group.mode === "allow_all" ? "allow" : group.mode === "ask_all" ? "ask" : "deny";
         return {
           handled: true,
           result: {

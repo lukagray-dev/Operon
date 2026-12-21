@@ -232,18 +232,18 @@ async fn run_host_supervisor(router: RpcRouter, host_kind: HostKind, shutdown: A
             }
         };
 
-        let identity = match load_or_init_device_identity(state.config.paths(), state.config.locks()).await
-        {
-            Ok(id) => id,
-            Err(err) => {
-                tracing::debug!("remote host device identity unavailable: {err}");
-                tokio::select! {
-                    _ = shutdown.notified() => break,
-                    _ = tokio::time::sleep(Duration::from_secs(10)) => {}
+        let identity =
+            match load_or_init_device_identity(state.config.paths(), state.config.locks()).await {
+                Ok(id) => id,
+                Err(err) => {
+                    tracing::debug!("remote host device identity unavailable: {err}");
+                    tokio::select! {
+                        _ = shutdown.notified() => break,
+                        _ = tokio::time::sleep(Duration::from_secs(10)) => {}
+                    }
+                    continue;
                 }
-                continue;
-            }
-        };
+            };
 
         let peer_key = identity.peer_key(host_kind);
         let signaling =
@@ -438,7 +438,8 @@ fn spawn_offer_handler(
                         let fallback = RemoteUiState {
                             active_mode: operon_rs::config::schema::SessionMode::Research,
                             active_session_id: None,
-                            workspace_dir: Some(app_cfg.workspace.default_dir).filter(|s| !s.is_empty()),
+                            workspace_dir: Some(app_cfg.workspace.default_dir)
+                                .filter(|s| !s.is_empty()),
                             active_branch_name: None,
                             settings_open: false,
                             active_settings_tab: None,

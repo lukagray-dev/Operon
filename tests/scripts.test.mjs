@@ -21,7 +21,7 @@ import {
   ingestOpenRouterCatalog,
   sortCatalogKeys,
   syncModelCatalog,
-} from "../scripts/update-model-catalog.mjs";
+} from "../scripts/tools/update-model-catalog.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");

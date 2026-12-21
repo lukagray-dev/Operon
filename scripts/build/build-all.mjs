@@ -13,10 +13,10 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadRepoEnv } from "./lib/env.mjs";
+import { loadRepoEnv } from "../lib/env.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(__dirname, "..", "..");
 loadRepoEnv(repoRoot);
 const isRelease = process.argv.includes("--release");
 const profile = isRelease ? "release" : "debug";
@@ -69,7 +69,8 @@ if (!existsSync(resolve(vscodeDir, "node_modules"))) {
 }
 run(npmCmd, ["run", "build"], vscodeDir);
 
-// 4. Stage `ui/` and `bin/` inside `apps/vscode` and `apps/chrome`.
+// 4. Stage `ui/` and `bin/` inside `apps/vscode` and `apps/chrome`,
+//    and `src/` inside `apps/tauri`.
 const uiDist = resolve(uiDir, "dist");
 for (const appDir of [vscodeDir, resolve(repoRoot, "apps", "chrome")]) {
   const targetUi = resolve(appDir, "ui");
@@ -79,5 +80,8 @@ for (const appDir of [vscodeDir, resolve(repoRoot, "apps", "chrome")]) {
   cpSync(uiDist, targetUi, { recursive: true });
   cpSync(compiledDaemon, resolve(targetBinDir, binName));
 }
+const tauriSrc = resolve(repoRoot, "apps", "tauri", "src");
+rmSync(tauriSrc, { recursive: true, force: true });
+cpSync(uiDist, tauriSrc, { recursive: true });
 
 console.log("\n[build-all] All surfaces staged successfully.");

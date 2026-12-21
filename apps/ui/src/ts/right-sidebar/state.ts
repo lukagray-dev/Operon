@@ -349,7 +349,9 @@ class RightSidebarStateManager {
     if (this.activeTabId === tabId) {
       return;
     }
-    if (!this.tabs.some((t) => t.id === tabId && allowsTab(appState.getEffectiveHostKind(), t.kind))) {
+    if (
+      !this.tabs.some((t) => t.id === tabId && allowsTab(appState.getEffectiveHostKind(), t.kind))
+    ) {
       return;
     }
     this.activeTabId = tabId;

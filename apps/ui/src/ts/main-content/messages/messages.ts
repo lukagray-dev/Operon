@@ -365,7 +365,10 @@ function syncIncrementalMessages(): void {
   listEl.hidden = false;
   const existingRows = listEl.querySelectorAll<HTMLElement>("[data-message-id]");
   // Incremental appending is safe only when the existing rows match the transcript prefix.
-  if (existingRows.length === 0 || Array.from(existingRows).some((row, i) => row.dataset.messageId !== items[i]?.id)) {
+  if (
+    existingRows.length === 0 ||
+    Array.from(existingRows).some((row, i) => row.dataset.messageId !== items[i]?.id)
+  ) {
     renderAllMessages();
     return;
   }

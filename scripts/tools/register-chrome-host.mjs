@@ -2,7 +2,7 @@
  * Registers the `dev.operon.host` Chrome/Edge Native Messaging host manifest.
  *
  * Usage:
- *   node scripts/register-chrome-host.mjs <CHROME_EXTENSION_ID>
+ *   node scripts/tools/register-chrome-host.mjs <CHROME_EXTENSION_ID>
  */
 
 import { execFileSync } from "node:child_process";
@@ -14,20 +14,20 @@ import { fileURLToPath } from "node:url";
 const extensionId = process.argv[2];
 if (!extensionId || !/^[a-p]{32}$/.test(extensionId)) {
   console.error(
-    "Usage: node scripts/register-chrome-host.mjs <32-char-extension-id>",
+    "Usage: node scripts/tools/register-chrome-host.mjs <32-char-extension-id>",
   );
   process.exit(1);
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "..");
+const repoRoot = resolve(__dirname, "..", "..");
 const isWin = process.platform === "win32";
 const binName = isWin ? "operon.exe" : "operon";
 const daemonPath = resolve(repoRoot, "apps", "chrome", "bin", binName);
 
 if (!existsSync(daemonPath)) {
   console.error(
-    `Missing ${daemonPath}. Run "node scripts/build-all.mjs" first.`,
+    `Missing ${daemonPath}. Run "node scripts/build/build-all.mjs" first.`,
   );
   process.exit(1);
 }

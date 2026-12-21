@@ -296,11 +296,15 @@ html[data-table-theme="modern-minimal"] .markdown-body table :is(th, td) {
   border-width: 0 0 1px;
   background: transparent;
 }
-html[data-table-theme="modern-minimal"] .markdown-body table tr { background: transparent; }
+html[data-table-theme="modern-minimal"] .markdown-body table tr {
+  background: transparent;
+}
 html[data-table-theme="zebra-striped"] .markdown-body table tbody tr:nth-child(even) {
   background: rgba(255, 255, 255, 0.08);
 }
 html[data-table-theme="boxed-grid"] .markdown-body table :is(th, td) {
   border: 1px solid rgba(255, 255, 255, 0.24);
 }
-html[data-table-theme="boxed-grid"] .markdown-body table th { background: #1b1b1b; }
+html[data-table-theme="boxed-grid"] .markdown-body table th {
+  background: #1b1b1b;
+}

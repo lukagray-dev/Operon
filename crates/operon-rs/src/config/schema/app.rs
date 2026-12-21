@@ -401,7 +401,8 @@ impl Default for AppBrowserConfig {
 /// Validates an HTTP(S) URL without embedded credentials (used for `home_url` and search templates).
 pub fn validate_browser_http_url(raw: &str, label: &str) -> Result<String, String> {
     let trimmed = raw.trim();
-    let parsed = url::Url::parse(trimmed).map_err(|_| format!("Invalid {label}: expected an HTTP or HTTPS URL."))?;
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|_| format!("Invalid {label}: expected an HTTP or HTTPS URL."))?;
     if !matches!(parsed.scheme(), "http" | "https")
         || parsed.host_str().is_none()
         || !parsed.username().is_empty()
@@ -516,7 +517,10 @@ mod tests {
         });
         let cfg: AppConfig = serde_json::from_value(legacy).expect("deserialize legacy AppConfig");
         assert_eq!(cfg.browser.open_links_in, BrowserLinkTarget::Builtin);
-        assert_eq!(cfg.browser.agent_browser_target, AgentBrowserTarget::Builtin);
+        assert_eq!(
+            cfg.browser.agent_browser_target,
+            AgentBrowserTarget::Builtin
+        );
         assert_eq!(cfg.browser.search_engine, BrowserSearchEngine::Google);
         assert_eq!(cfg.browser.home_url, DEFAULT_BROWSER_HOME_URL);
         assert!(cfg.browser.ask_download_location);
@@ -565,7 +569,9 @@ mod tests {
             home_url: "   ".to_string(),
             ..Default::default()
         };
-        ok_custom.validate_and_normalize().expect("valid custom search");
+        ok_custom
+            .validate_and_normalize()
+            .expect("valid custom search");
         assert_eq!(ok_custom.home_url, DEFAULT_BROWSER_HOME_URL);
     }
 }

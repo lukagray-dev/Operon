@@ -215,8 +215,7 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
 
   mountSettingsSidebar(sidebarEl, host);
 
-  const isHostTabSurface =
-    (host === "vscode" || host === "chrome") && viewKind === "workspace";
+  const isHostTabSurface = (host === "vscode" || host === "chrome") && viewKind === "workspace";
 
   const isModalVisible = (): boolean => {
     if (viewKind === "settings") {

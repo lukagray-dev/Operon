@@ -240,13 +240,23 @@ async function encodePreviewJpeg(pngBase64: string): Promise<{
     canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) {
-      return { data_base64: pngBase64, mime_type: "image/png", width: bitmap.width, height: bitmap.height };
+      return {
+        data_base64: pngBase64,
+        mime_type: "image/png",
+        width: bitmap.width,
+        height: bitmap.height,
+      };
     }
     ctx.drawImage(bitmap, 0, 0, width, height);
     const dataUrl = canvas.toDataURL("image/jpeg", PREVIEW_JPEG_QUALITY);
     const base64 = dataUrl.split(",")[1] ?? "";
     if (!base64) {
-      return { data_base64: pngBase64, mime_type: "image/png", width: bitmap.width, height: bitmap.height };
+      return {
+        data_base64: pngBase64,
+        mime_type: "image/png",
+        width: bitmap.width,
+        height: bitmap.height,
+      };
     }
     return { data_base64: base64, mime_type: "image/jpeg", width, height };
   } finally {
@@ -262,7 +272,10 @@ function stopHostTabPublisher(tabId: string): void {
   }
 }
 
-function startHostTabPublisher(tabId: string, getTabMeta: (id: string) => { url: string; title: string }): void {
+function startHostTabPublisher(
+  tabId: string,
+  getTabMeta: (id: string) => { url: string; title: string },
+): void {
   if (hostSubscribedTabs.has(tabId)) return;
   let capturing = false;
   const tick = async () => {

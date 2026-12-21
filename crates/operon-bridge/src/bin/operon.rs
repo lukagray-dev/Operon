@@ -463,7 +463,11 @@ mod tests {
             })
         );
 
-        let vscode_args = vec!["--stdio".to_string(), "--host".to_string(), "vscode".to_string()];
+        let vscode_args = vec![
+            "--stdio".to_string(),
+            "--host".to_string(),
+            "vscode".to_string(),
+        ];
         assert_eq!(
             parse_args(&vscode_args).unwrap(),
             Some(DaemonCliOptions {

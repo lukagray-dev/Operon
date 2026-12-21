@@ -70,12 +70,21 @@ export function browseMcpMarketplaceIpc(
   source: McpMarketplaceSource,
   plugin?: { name: string; url: string },
 ): Promise<McpCatalogPage> {
-  return getRpc().call<McpCatalogPage>("mcp.marketplace", { source: source.source, ref: source.ref, plugin });
+  return getRpc().call<McpCatalogPage>("mcp.marketplace", {
+    source: source.source,
+    ref: source.ref,
+    plugin,
+  });
 }
 
-export function installMcpNpmIpc(name: string, pkg: McpCatalogPackage): Promise<InstalledMcpConnector> {
+export function installMcpNpmIpc(
+  name: string,
+  pkg: McpCatalogPackage,
+): Promise<InstalledMcpConnector> {
   return getRpc().call<InstalledMcpConnector>("mcp.install_npm", {
-    name, identifier: pkg.identifier, version: pkg.version,
+    name,
+    identifier: pkg.identifier,
+    version: pkg.version,
   });
 }
 

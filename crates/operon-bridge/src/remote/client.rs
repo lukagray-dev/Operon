@@ -48,10 +48,7 @@ fn rpc_timeout_for(raw_json: &str) -> Duration {
         .and_then(|v| v.get("method").and_then(Value::as_str).map(str::to_string));
     match method.as_deref() {
         Some(
-            "viewer.git_commit"
-            | "mcp.install_npm"
-            | "mcp.import_archive"
-            | "mcp.signin"
+            "viewer.git_commit" | "mcp.install_npm" | "mcp.import_archive" | "mcp.signin"
             | "provider.discover",
         ) => LONG_RPC_TIMEOUT,
         _ => DEFAULT_RPC_TIMEOUT,
@@ -190,10 +187,9 @@ impl RemoteClientManager {
             HostKind::Desktop
         });
 
-        let (peer, offer_sdp, mut ev_rx, _task) =
-            create_offer_session(IceGatherOptions::default())
-                .await
-                .map_err(OperonError::RemoteOffline)?;
+        let (peer, offer_sdp, mut ev_rx, _task) = create_offer_session(IceGatherOptions::default())
+            .await
+            .map_err(OperonError::RemoteOffline)?;
 
         let sig_session_id = format!("sig_{}", Ulid::new());
         let offer_payload = SdpSignalPayload {
@@ -206,12 +202,8 @@ impl RemoteClientManager {
 
         // Clear any stale answer, then open short-lived SSE + publish Offer.
         let _ = signaling.clear_answer(&fb_session, &peer_key).await;
-        let sse_fut = signaling.await_answer_sse(
-            &fb_session,
-            &peer_key,
-            &sig_session_id,
-            CONNECT_TIMEOUT,
-        );
+        let sse_fut =
+            signaling.await_answer_sse(&fb_session, &peer_key, &sig_session_id, CONNECT_TIMEOUT);
         signaling
             .put_offer(&fb_session, &peer_key, &offer_payload)
             .await?;
@@ -465,7 +457,11 @@ impl RemoteClientManager {
     }
 
     /// Sends a coalesced latest-frame-wins live event (e.g. `browser_frame` preview).
-    pub async fn send_latest_live_event(&self, key: &str, event_json: &str) -> Result<(), RpcError> {
+    pub async fn send_latest_live_event(
+        &self,
+        key: &str,
+        event_json: &str,
+    ) -> Result<(), RpcError> {
         let peer = self
             .active_peer
             .read()

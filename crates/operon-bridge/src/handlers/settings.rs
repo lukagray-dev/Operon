@@ -205,8 +205,13 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                     }
                     let req: PackageParams = parse_params(method, params)?;
                     operon_rs::mcp::install::install_npm(
-                        &state.config, state.provider_http.client(), &req.name, &req.identifier, &req.version,
-                    ).await
+                        &state.config,
+                        state.provider_http.client(),
+                        &req.name,
+                        &req.identifier,
+                        &req.version,
+                    )
+                    .await
                 } else {
                     #[derive(Deserialize)]
                     struct ArchiveParams {
@@ -214,11 +219,15 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                     }
                     let req: ArchiveParams = parse_params(method, params)?;
                     operon_rs::mcp::install::import_archive(&state.config, req.data).await
-                }.map_err(|err| RpcError::from_operon(&err))?;
+                }
+                .map_err(|err| RpcError::from_operon(&err))?;
                 return Ok(json!(installed));
             }
             #[cfg(any(target_os = "android", target_os = "ios"))]
-            Err(RpcError::new(ERR_INVALID_PARAMS, "Install this MCP server from the desktop host."))
+            Err(RpcError::new(
+                ERR_INVALID_PARAMS,
+                "Install this MCP server from the desktop host.",
+            ))
         }
         "mcp.marketplace" => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -238,14 +247,20 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                 let req: MarketplaceParams = parse_params(method, params)?;
                 let page = if let Some(plugin) = req.plugin {
                     operon_rs::mcp::marketplace::resolve(
-                        &state.config, &req.source, req.git_ref.as_deref(), &plugin.name, &plugin.url,
-                    ).await
+                        &state.config,
+                        &req.source,
+                        req.git_ref.as_deref(),
+                        &plugin.name,
+                        &plugin.url,
+                    )
+                    .await
                 } else {
                     operon_rs::mcp::marketplace::browse(
-                    &state.config,
-                    &req.source,
-                    req.git_ref.as_deref(),
-                    ).await
+                        &state.config,
+                        &req.source,
+                        req.git_ref.as_deref(),
+                    )
+                    .await
                 }
                 .map_err(|err| RpcError::from_operon(&err))?;
                 return Ok(json!(page));

@@ -35,9 +35,7 @@ pub fn build_repo_walker(root: &Path) -> WalkBuilder {
 
     // If `root` is a subdirectory inside a git repo, explicitly attach `.gitignore` files
     // between the repo root and `root`'s parent without walking past `.git`.
-    let repo_root = root
-        .ancestors()
-        .find(|dir| dir.join(".git").exists());
+    let repo_root = root.ancestors().find(|dir| dir.join(".git").exists());
     if let Some(repo) = repo_root
         && repo != root
     {
