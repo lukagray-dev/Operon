@@ -10,7 +10,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::config::schema::SessionMode;
 use crate::context::normalize::{ChatRequestParams, NormalizedStreamDelta, build_chat_request};
 use crate::context::types::{
-    ContentBlock, MessageKind, MessageRole, ReasoningEffort, SessionMessage,
+    ContentBlock, MessageKind, MessageRole, ReasoningEffort, SessionBundle, SessionMessage,
 };
 use crate::error::{OperonError, Result};
 use crate::providers::ProviderHttpClient;
@@ -84,9 +84,9 @@ impl SideChats {
                 "Enter a side question up to 8 KiB".into(),
             ));
         }
-        if let Some(parent) = &request.session_id {
-            validate_id(parent)?;
-        }
+        // Validate and load the parent bundle before persisting so a missing or
+        // mismatched parent never creates a stray directory under sessions/.
+        let parent = load_parent(store, request.session_id.as_deref(), request.mode).await?;
         let (cancel, mut cancelled) = oneshot::channel();
         let generation = ulid::Ulid::new();
         let mut chat = {
@@ -178,7 +178,7 @@ impl SideChats {
             biased;
             _ = &mut cancelled => None,
             _ = tokio::time::sleep(TURN_TIMEOUT) => Some(Err(OperonError::Session("Side Question timed out. Try asking again.".into()))),
-            result = answer(store, http, &request, chat.parent_context.clone(), history, |kind, delta| {
+            result = answer(store, http, &request, parent.as_ref(), chat.parent_context.clone(), history, |kind, delta| {
                 let buffer = match kind {
                     SideDeltaKind::Text => {
                         thinking_elapsed.get_or_insert_with(|| started.elapsed().as_secs());
@@ -295,41 +295,51 @@ fn validate_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+async fn load_parent(
+    store: &SessionStore,
+    session_id: Option<&str>,
+    mode: SessionMode,
+) -> Result<Option<SessionBundle>> {
+    let Some(id) = session_id else {
+        return Ok(None);
+    };
+    validate_id(id)?;
+    if !id.starts_with("wrk_") && !id.starts_with("res_") {
+        return Err(OperonError::Validation(
+            "Side Question requires a Work or Research conversation".into(),
+        ));
+    }
+    let bundle = store.load_bundle(id).await?;
+    if bundle.connector_id.is_some() || bundle.id != id {
+        return Err(OperonError::Validation(
+            "This conversation does not support Side Question".into(),
+        ));
+    }
+    if bundle.mode != mode {
+        return Err(OperonError::Validation(
+            "Side Chat belongs to another conversation".into(),
+        ));
+    }
+    Ok(Some(bundle))
+}
+
 async fn answer(
     store: &SessionStore,
     http: &ProviderHttpClient,
     request: &SideQuestion,
+    parent: Option<&SessionBundle>,
     context: Option<String>,
     mut history: Vec<SessionMessage>,
     mut on_delta: impl FnMut(SideDeltaKind, &str),
 ) -> Result<String> {
-    let parent = if let Some(id) = &request.session_id {
-        validate_id(id)?;
-        if !id.starts_with("wrk_") && !id.starts_with("res_") {
-            return Err(OperonError::Validation(
-                "Side Question requires a Work or Research conversation".into(),
-            ));
-        }
-        let bundle = store.load_bundle(id).await?;
-        if bundle.connector_id.is_some() || bundle.id != *id {
-            return Err(OperonError::Validation(
-                "This conversation does not support Side Question".into(),
-            ));
-        }
-        Some(bundle)
-    } else {
-        None
-    };
     let context = context.unwrap_or_else(|| {
-        parent
-            .as_ref()
-            .map_or_else(String::new, |bundle| parent_context(&bundle.messages))
+        parent.map_or_else(String::new, |bundle| parent_context(&bundle.messages))
     });
-    let mode = parent.as_ref().map_or(request.mode, |bundle| bundle.mode);
+    let mode = parent.map_or(request.mode, |bundle| bundle.mode);
     let (provider, _, creds, model) = resolve_turn_model(
         store,
         http,
-        parent.as_ref(),
+        parent,
         mode,
         request.provider.as_deref(),
         request.model.as_deref(),
