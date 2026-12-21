@@ -25,6 +25,7 @@ import {
 import { appState } from "../../shared/state.js";
 import { showActionDialog } from "../../shared/dialog.js";
 import { notifyUserPromptSubmitted, refreshSessionMessages } from "../messages/messages.js";
+import { messagesState } from "../messages/shared/state.js";
 import type {
   HostKind,
   ReasoningEffort,
@@ -543,6 +544,13 @@ function loadProviderCatalog(): Promise<void> {
       renderInputPanel();
     } catch (err) {
       console.warn("[InputPanel] Failed to load provider catalog:", err);
+      if (appState.getHostKind() === "chrome" && localState.providers.length === 0) {
+        void showActionDialog({
+          title: "Couldn't load models",
+          message: err instanceof Error ? err.message : String(err),
+          options: [],
+        });
+      }
     }
   };
 
@@ -693,6 +701,13 @@ async function submitPrompt(): Promise<void> {
       appState.setActiveStreamingSessionId(null);
     } catch (err) {
       console.warn("[InputPanel] Cancel turn failed:", err);
+      if (appState.getActiveStreamingSessionId()) {
+        void showActionDialog({
+          title: "Couldn't stop the response",
+          message: err instanceof Error ? err.message : String(err),
+          options: [],
+        });
+      }
     }
     return;
   }
@@ -832,10 +847,10 @@ async function submitPrompt(): Promise<void> {
         auto_approve: model.autoApproveEnabled,
         mcp_server_id: mcp?.serverId,
       });
-      await refreshSidebarContent();
     } catch (err) {
       console.warn("[InputPanel] Send message failed:", err);
-      appState.setActiveStreamingSessionId(null);
+      const wasStreaming = appState.getActiveStreamingSessionId() === sessionId;
+      if (wasStreaming) appState.setActiveStreamingSessionId(null);
       if (mcp && appState.getActiveSessionId() === sessionId) {
         // The host rejected this selection before recording the message.
         localState.draftText ||= draftText;
@@ -847,9 +862,22 @@ async function submitPrompt(): Promise<void> {
           message: err instanceof Error ? err.message : String(err),
           options: [],
         });
+      } else if (wasStreaming && appState.getActiveSessionId() === sessionId) {
+        messagesState.applySessionEvent(sessionId, {
+          type: "Error",
+          message: err instanceof Error ? err.message : String(err),
+        });
       }
       renderInputPanel();
+      return;
     }
+    void refreshSidebarContent();
+  } catch (err) {
+    void showActionDialog({
+      title: "Couldn't send prompt",
+      message: err instanceof Error ? err.message : String(err),
+      options: [],
+    });
   } finally {
     isSubmittingPrompt = false;
   }
@@ -1248,8 +1276,20 @@ function setupInputControls(host: HostKind): void {
   });
 }
 
-function setupRpcListeners(): void {
+function setupRpcListeners(host: HostKind): void {
   const rpc = getRpc();
+
+  if (host === "chrome") {
+    rpc.onNotification<{ message: string }>("chrome.native_disconnected", ({ message }) => {
+      const sessionId = appState.getActiveStreamingSessionId();
+      if (!sessionId) return;
+      appState.setActiveStreamingSessionId(null);
+      if (appState.getActiveSessionId() === sessionId) {
+        messagesState.applySessionEvent(sessionId, { type: "Error", message });
+      }
+      renderInputPanel();
+    });
+  }
 
   rpc.onNotification<SessionEventNotification>("session.event", (payload) => {
     const activeId = appState.getActiveSessionId();
@@ -1297,7 +1337,7 @@ function setupRpcListeners(): void {
 /** Initializes the cross-surface Main Content Input Panel inside `#content-pane`. */
 export function initInputPanel(host: HostKind): void {
   setupInputControls(host);
-  setupRpcListeners();
+  setupRpcListeners(host);
   renderAttachments();
   renderInputPanel();
 

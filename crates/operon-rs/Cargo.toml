@@ -47,6 +47,9 @@ croner = "3"
 chrono-tz = "0.10"
 fs2 = "0.4"
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 # Desktop / non-mobile host dependencies (excluded from Android/iOS APK builds)
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tokio = { workspace = true, features = ["process"] }

@@ -10,6 +10,7 @@
  *   or falls back to the in-page modal during standalone `?mock=1` previews.
  */
 
+import { showActionDialog } from "../shared/dialog.js";
 import { getRpc } from "../shared/rpc.js";
 import { appState, applyUiPreferencesToDocument } from "../shared/state.js";
 import type {
@@ -216,12 +217,13 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
   mountSettingsSidebar(sidebarEl, host);
 
   const isHostTabSurface = (host === "vscode" || host === "chrome") && viewKind === "workspace";
+  const isChromeExtension = host === "chrome" && location.protocol === "chrome-extension:";
 
   const isModalVisible = (): boolean => {
     if (viewKind === "settings") {
       return true;
     }
-    if (isHostTabSurface && tabRoutingInFlight) {
+    if (isChromeExtension || (isHostTabSurface && tabRoutingInFlight)) {
       return false;
     }
     return appState.getSettingsOpen();
@@ -335,13 +337,15 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
 
     if (justOpened) {
       // VS Code & Chrome sidebars delegate Settings to a full editor/browser tab.
-      if (isHostTabSurface && !tabRoutingInFlight) {
+      if (isHostTabSurface) {
+        if (tabRoutingInFlight) return;
         tabRoutingInFlight = true;
         void openSettingsHostTabIpc(snap.activeSettingsTab)
           .then((res) => {
-            tabRoutingInFlight = false;
             if (res.opened_in_tab) {
               appState.setSettingsOpen(false);
+            } else if (isChromeExtension) {
+              throw new Error("Chrome did not open the Settings tab.");
             } else {
               // Standalone browser `?mock=1` preview fallback: open in-page modal.
               if (snap.activeSettingsTab !== settingsState.getActiveTab()) {
@@ -350,12 +354,24 @@ export function initSettings(host: HostKind, viewKind: AppViewKind): void {
               void refreshBundle(true);
             }
           })
-          .catch(() => {
-            tabRoutingInFlight = false;
+          .catch((err) => {
+            if (isChromeExtension) {
+              appState.setSettingsOpen(false);
+              void showActionDialog({
+                title: "Couldn't open Settings",
+                message: err instanceof Error ? err.message : String(err),
+                options: [],
+              });
+              return;
+            }
             if (snap.activeSettingsTab !== settingsState.getActiveTab()) {
               settingsState.setActiveTab(snap.activeSettingsTab);
             }
             void refreshBundle(true);
+          })
+          .finally(() => {
+            tabRoutingInFlight = false;
+            renderIfVisible(false);
           });
         return;
       }

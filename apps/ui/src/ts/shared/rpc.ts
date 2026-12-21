@@ -4,7 +4,7 @@
  * All four Operon surfaces speak the exact same JSON-RPC 2.0 strings over three concrete bridges:
  * - Tauri (Desktop & Mobile): `window.__TAURI_INTERNALS__.invoke("rpc_call", { payload })`
  * - VS Code: `vscode.postMessage({ type: "operon.rpc", payload })`
- * - Chrome MV3: `chrome.runtime.sendMessage({ type: "operon.rpc", payload })`
+ * - Chrome MV3: `chrome.runtime.sendMessage({ type: "operon.rpc.v2", payload })`
  * - Mock Preview (`?mock=1`): in-memory `createMockTransport(host)` for UI development
  */
 
@@ -308,9 +308,16 @@ function createChromeTransport(runtime: ChromeRuntime): RawRpcTransport {
   return {
     label: "Chrome Side Panel -> Native Messaging",
     async sendRaw(payload: string): Promise<string> {
-      const reply = await runtime.sendMessage({ type: "operon.rpc", payload });
+      const reloadMessage = "Reload Operon in Extensions and reopen its side panel.";
+      let reply: Awaited<ReturnType<ChromeRuntime["sendMessage"]>>;
+      try {
+        reply = await runtime.sendMessage({ type: "operon.rpc.v2", payload });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        throw new Error(`Chrome extension worker did not reply: ${message}. ${reloadMessage}`);
+      }
       if (!reply || !reply.ok || typeof reply.payload !== "string") {
-        throw new Error(reply?.error ?? "Chrome Native Messaging bridge failed");
+        throw new Error(reply?.error ?? reloadMessage);
       }
       return reply.payload;
     },

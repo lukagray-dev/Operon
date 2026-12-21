@@ -10,7 +10,8 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, createReadStream, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadRepoEnv } from "../lib/env.mjs";
@@ -37,6 +38,12 @@ function run(cmd, args, cwd) {
     cwd,
     stdio: "inherit",
   });
+}
+
+async function fileDigest(path) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("hex");
 }
 
 // 1. Install dependencies if node_modules are missing, then compile shared UI.
@@ -78,7 +85,21 @@ for (const appDir of [vscodeDir, resolve(repoRoot, "apps", "chrome")]) {
   rmSync(targetUi, { recursive: true, force: true });
   mkdirSync(targetBinDir, { recursive: true });
   cpSync(uiDist, targetUi, { recursive: true });
-  cpSync(compiledDaemon, resolve(targetBinDir, binName));
+  const targetDaemon = resolve(targetBinDir, binName);
+  try {
+    cpSync(compiledDaemon, targetDaemon);
+  } catch (err) {
+    // Windows locks running executables. An identical daemon can stay in place.
+    if (!isWin || !["EACCES", "EPERM", "EBUSY", "EIO"].includes(err.code) || !existsSync(targetDaemon)) {
+      throw err;
+    }
+    const [compiledDigest, stagedDigest] = await Promise.all([
+      fileDigest(compiledDaemon),
+      fileDigest(targetDaemon),
+    ]);
+    if (compiledDigest !== stagedDigest) throw err;
+    console.log(`[build-all] Reusing the already staged daemon at ${targetDaemon}`);
+  }
 }
 const tauriSrc = resolve(repoRoot, "apps", "tauri", "src");
 rmSync(tauriSrc, { recursive: true, force: true });

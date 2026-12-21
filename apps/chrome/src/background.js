@@ -11,6 +11,7 @@
  */
 
 const NATIVE_HOST_NAME = "dev.operon.host";
+const RPC_REQUEST_TYPE = "operon.rpc.v2";
 const MAX_SCREENSHOT_BASE64_CHARS = 650_000;
 
 /** @type {chrome.runtime.Port | null} */
@@ -50,6 +51,17 @@ function rejectAllPending(reason) {
     pendingRequests.delete(key);
     respond({ ok: false, error: reason });
   }
+}
+
+function broadcastNotification(notification) {
+  chrome.runtime
+    .sendMessage({
+      type: "operon.rpc.notification",
+      payload: JSON.stringify(notification),
+    })
+    .catch(() => {
+      // The Side Panel and Settings tabs may both be closed.
+    });
 }
 
 function assertHttpUrl(rawUrl) {
@@ -857,18 +869,16 @@ function ensureNativePort() {
     }
 
     const key = toIdKey(msg.id);
-    // Incoming reverse-RPC request from `operon-bridge` (e.g. `browser.call` with `rev_<ULID>`).
-    if (key && typeof msg.method === "string") {
-      void handleReverseRpcRequest(port, msg);
-      return;
-    }
-
     if (key && pendingRequests.has(key)) {
       const { pageId, respond } = pendingRequests.get(key);
       pendingRequests.delete(key);
+      const hasResult = Object.hasOwn(msg, "result");
+      const hasError = Object.hasOwn(msg, "error");
+      const validError = Number.isInteger(msg.error?.code) && typeof msg.error?.message === "string";
       if (
         msg.jsonrpc !== "2.0" ||
-        Object.hasOwn(msg, "result") === Object.hasOwn(msg, "error")
+        Object.hasOwn(msg, "method") ||
+        (hasError ? hasResult || !validError : !hasResult)
       ) {
         respond({ ok: false, error: "Invalid JSON-RPC response from the native host" });
         return;
@@ -877,16 +887,15 @@ function ensureNativePort() {
       return;
     }
 
+    // Incoming reverse-RPC request from `operon-bridge` (e.g. `browser.call` with `rev_<ULID>`).
+    if (key && typeof msg.method === "string") {
+      void handleReverseRpcRequest(port, msg);
+      return;
+    }
+
     // Unsolicited JSON-RPC 2.0 notification (`storage.changed`, `session.event`, etc.).
-    if (!key && typeof msg.method === "string") {
-      chrome.runtime
-        .sendMessage({
-          type: "operon.rpc.notification",
-          payload: JSON.stringify(msg),
-        })
-        .catch(() => {
-          // Ignore when no Side Panel or Settings tab is currently listening.
-        });
+    if (msg.id == null && msg.jsonrpc === "2.0" && typeof msg.method === "string") {
+      broadcastNotification(msg);
     }
   });
 
@@ -897,10 +906,41 @@ function ensureNativePort() {
       : "Native messaging host disconnected";
     nativePort = null;
     rejectAllPending(errMsg);
+    broadcastNotification({
+      jsonrpc: "2.0",
+      method: "chrome.native_disconnected",
+      params: { message: errMsg },
+    });
   });
 
   nativePort = port;
   return port;
+}
+
+async function openSettingsTab(requestedTab) {
+  const settingsPage = chrome.runtime.getURL("ui/index.html");
+  const settingsUrl = new URL(settingsPage);
+  settingsUrl.searchParams.set("host", "chrome");
+  settingsUrl.searchParams.set("view", "settings");
+  const existing = (await chrome.tabs.query({})).find((tab) => {
+    const url = tab.pendingUrl || tab.url || "";
+    return typeof tab.id === "number" &&
+      url.startsWith(`${settingsPage}?`) &&
+      new URL(url).searchParams.get("view") === "settings";
+  });
+  if (requestedTab) settingsUrl.searchParams.set("tab", requestedTab);
+
+  if (!existing) {
+    await chrome.tabs.create({ url: settingsUrl.href, active: true });
+    return;
+  }
+
+  const update = { active: true };
+  if (requestedTab && settingsUrl.href !== (existing.pendingUrl || existing.url)) {
+    update.url = settingsUrl.href;
+  }
+  await chrome.tabs.update(existing.id, update);
+  await chrome.windows.update(existing.windowId, { focused: true });
 }
 
 // Open the side panel immediately on toolbar click.
@@ -911,7 +951,13 @@ chrome.sidePanel
   });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || message.type !== "operon.rpc" || typeof message.payload !== "string") {
+  // The old worker used page-local IDs on the shared native port. A mixed build
+  // must fail before submitting prompts through that protocol.
+  if (message?.type === "operon.rpc") {
+    sendResponse({ ok: false, error: "Reload Operon in Extensions and reopen its side panel." });
+    return false;
+  }
+  if (message?.type !== RPC_REQUEST_TYPE || typeof message.payload !== "string") {
     return false;
   }
 
@@ -932,40 +978,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       parsedRequest.params && typeof parsedRequest.params.tab === "string"
         ? parsedRequest.params.tab.trim()
         : "";
-    const tabParam = requestedTab ? `&tab=${encodeURIComponent(requestedTab)}` : "";
-    const settingsUrl = chrome.runtime.getURL(`ui/index.html?host=chrome&view=settings${tabParam}`);
-    const settingsPattern = chrome.runtime.getURL("ui/index.html*");
-
-    const replyOpened = () => {
-      sendResponse({
+    void openSettingsTab(requestedTab).then(
+      () => sendResponse({
         ok: true,
         payload: JSON.stringify({
           jsonrpc: "2.0",
           id: parsedRequest.id ?? null,
           result: { opened_in_tab: true },
         }),
-      });
-    };
-
-    chrome.tabs.query({ url: settingsPattern }, (tabs) => {
-      const existing = Array.isArray(tabs)
-        ? tabs.find((t) => typeof t.id === "number" && (t.url || "").includes("view=settings"))
-        : undefined;
-
-      if (existing && typeof existing.id === "number") {
-        const updateProps = requestedTab ? { active: true, url: settingsUrl } : { active: true };
-        chrome.tabs.update(existing.id, updateProps, () => {
-          if (typeof existing.windowId === "number") {
-            chrome.windows.update(existing.windowId, { focused: true }, replyOpened);
-          } else {
-            replyOpened();
-          }
-        });
-        return;
-      }
-
-      chrome.tabs.create({ url: settingsUrl, active: true }, replyOpened);
-    });
+      }),
+      (err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }),
+    );
     return true;
   }
 

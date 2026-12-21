@@ -17,7 +17,11 @@
     }
   },
   "side_panel": {
-    "default_path": "ui/index.html"
+    "default_path": "ui/index.html?host=chrome"
+  },
+  "options_ui": {
+    "page": "ui/index.html?host=chrome&view=settings",
+    "open_in_tab": true
   },
   "background": {
     "service_worker": "src/background.js",

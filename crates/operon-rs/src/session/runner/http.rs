@@ -130,6 +130,7 @@ where
     }
     builder = builder.json(&request.body);
 
+    // A provider can queue the request or load a cold model before sending headers.
     let response = tokio::select! {
         biased;
         maybe_cmd = cmd_rx.recv() => {
@@ -375,6 +376,54 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_provider_can_send_response_headers_after_ninety_seconds() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock provider");
+        let request = ProviderChatRequest {
+            url: format!(
+                "http://{}/v1/chat/completions",
+                listener.local_addr().unwrap()
+            ),
+            headers: Vec::new(),
+            body: serde_json::json!({"model": "test", "stream": true}),
+        };
+        let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+        let http = ProviderHttpClient::new();
+        let mut reply = String::new();
+        let stream = stream_chat_request_with_http(
+            &http,
+            Provider::Nvidia,
+            &request,
+            &mut cmd_rx,
+            |delta| {
+                if let NormalizedStreamDelta::TextDelta { text } = delta {
+                    reply.push_str(&text);
+                }
+                Ok(())
+            },
+        );
+        let serve = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 4096];
+            assert!(socket.read(&mut buf).await.unwrap() > 0);
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            socket
+                .write_all(concat!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Ready\"}}]}\n\n",
+                    "data: [DONE]\n\n",
+                ).as_bytes())
+                .await
+                .unwrap();
+        };
+        let (result, ()) = tokio::join!(stream, serve);
+        assert_eq!(result.unwrap(), StreamOutcome::Completed);
+        assert_eq!(reply, "Ready");
+    }
 
     #[tokio::test]
     async fn done_without_trailing_blank_line_and_pre_output_retry_both_succeed() {

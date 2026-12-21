@@ -2,7 +2,8 @@
  * One-click script to compile the shared UI + Rust daemon, stage `apps/chrome/`,
  * launch Chrome with extension debugging enabled, load `apps/chrome/` via CDP
  * (`Extensions.loadUnpacked`), and register `dev.operon.host` Native Messaging
- * with the exact extension ID returned by Chrome.
+ * with the exact extension ID returned by Chrome. Verify that the running
+ * worker can reach the freshly built native host before reporting readiness.
  *
  * Uses built-in Node `fetch` and `WebSocket` (zero extra npm dependencies).
  *
@@ -13,7 +14,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findChromeExecutable } from "../lib/chrome-id.mjs";
 
@@ -44,7 +45,9 @@ function allocateFreePort() {
 /** Checks if Chrome CDP is already alive on `port` and returns its WebSocket URL. */
 async function tryGetCdpWebSocket(port) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/json/version`);
+    const res = await fetch(`http://127.0.0.1:${port}/json/version`, {
+      signal: AbortSignal.timeout(1_000),
+    });
     if (res.ok) {
       const info = await res.json();
       if (typeof info.webSocketDebuggerUrl === "string") {
@@ -75,6 +78,10 @@ function sendCdpCommand(wsUrl, method, params) {
   return new Promise((resolveReply, rejectReply) => {
     const ws = new WebSocket(wsUrl);
     const id = 1;
+    const timeout = setTimeout(() => {
+      rejectReply(new Error(`CDP ${method} timed out`));
+      ws.close();
+    }, 8_000);
 
     ws.addEventListener("open", () => {
       ws.send(JSON.stringify({ id, method, params }));
@@ -96,7 +103,57 @@ function sendCdpCommand(wsUrl, method, params) {
     ws.addEventListener("error", () => {
       rejectReply(new Error(`CDP WebSocket connection failed (${wsUrl})`));
     });
+    ws.addEventListener("close", () => {
+      clearTimeout(timeout);
+      rejectReply(new Error(`CDP ${method} connection closed`));
+    });
   });
+}
+
+async function verifyExtensionConnection(browserWsUrl, extensionId) {
+  const checkUrl = `chrome-extension://${extensionId}/ui/index.html?host=chrome&view=settings&mock=1`;
+  const { targetId } = await sendCdpCommand(browserWsUrl, "Target.createTarget", {
+    url: checkUrl,
+    background: true,
+  });
+  const targetList = new URL("/json/list", browserWsUrl.replace(/^ws:/, "http:"));
+  const frame = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "system.info" });
+  const message = JSON.stringify({ type: "operon.rpc.v2", payload: frame });
+  try {
+    const expires = Date.now() + 8_000;
+    while (Date.now() < expires) {
+      const response = await fetch(targetList, { signal: AbortSignal.timeout(1_000) });
+      const tabs = await response.json();
+      const tab = tabs.find((entry) => entry.id === targetId && entry.url === checkUrl);
+      if (tab?.webSocketDebuggerUrl) {
+        const { result } = await sendCdpCommand(tab.webSocketDebuggerUrl, "Runtime.evaluate", {
+          expression: `(async () => {
+            if (globalThis.chrome?.runtime?.id !== ${JSON.stringify(extensionId)}) return {};
+            try {
+              const reply = await chrome.runtime.sendMessage(${message});
+              if (!reply) return { stale: true };
+              if (!reply.ok) return { error: reply.error };
+              const response = JSON.parse(reply.payload);
+              return { ready: response.jsonrpc === "2.0" && response.id === 1 && !!response.result };
+            } catch {
+              return { stale: true };
+            }
+          })()`,
+          awaitPromise: true,
+          returnByValue: true,
+        });
+        if (result?.value?.ready) return;
+        if (result?.value?.error) throw new Error(result.value.error);
+        if (result?.value?.stale) break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    throw new Error(
+      "The current Operon worker did not respond. In the launched browser, open Extensions, turn on Developer mode, and reload Operon.",
+    );
+  } finally {
+    await sendCdpCommand(browserWsUrl, "Target.closeTarget", { targetId }).catch(() => {});
+  }
 }
 
 // 1. Build UI, Rust `operon` daemon, and stage `apps/chrome/{ui,bin}`.
@@ -131,6 +188,9 @@ if (!wsUrl) {
 
   const cdpPort = await allocateFreePort();
   writeFileSync(cdpPortFile, String(cdpPort), "utf8");
+  const extensionsUrl = /^msedge(?:\.exe)?$/i.test(basename(browserBin))
+    ? "edge://extensions/"
+    : "chrome://extensions/";
 
   const browserArgs = [
     `--user-data-dir=${devProfileDir}`,
@@ -138,7 +198,7 @@ if (!wsUrl) {
     "--enable-unsafe-extension-debugging",
     "--no-first-run",
     "--no-default-browser-check",
-    "chrome://extensions/",
+    extensionsUrl,
   ];
 
   console.log(`[run-chrome] Launching ${browserBin} (CDP port ${cdpPort})...`);
@@ -172,4 +232,10 @@ execFileSync(
   { cwd: repoRoot, stdio: "inherit" },
 );
 
-console.log("[run-chrome] Ready. Click the Operon toolbar icon or Side Panel in Chrome.");
+try {
+  await verifyExtensionConnection(wsUrl, extensionId);
+} catch (err) {
+  console.error(`[run-chrome] ${err.message}`);
+  process.exit(1);
+}
+console.log("[run-chrome] Ready. The extension worker and Native Messaging host responded.");
