@@ -205,6 +205,23 @@ impl BroadcastSink {
         self.remotes.write().await.remove(key);
     }
 
+    /// Sends a JSON-RPC notification strictly to attached remote sinks (never echoing
+    /// back into the local host's primary sink).
+    pub async fn send_to_remotes_only(&self, json: &str) {
+        let targets: Vec<(String, Arc<dyn RpcSink>)> = {
+            let guard = self.remotes.read().await;
+            guard
+                .iter()
+                .map(|(k, v)| (k.clone(), Arc::clone(v)))
+                .collect()
+        };
+        for (key, sink) in targets {
+            if sink.send_frame(json).await.is_err() {
+                self.remotes.write().await.remove(&key);
+            }
+        }
+    }
+
     /// Returns `true` when either a primary sink or at least one remote sink is registered.
     #[must_use]
     pub fn has_any_sink(&self) -> bool {

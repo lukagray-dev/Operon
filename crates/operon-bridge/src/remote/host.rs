@@ -1,297 +1,526 @@
-//! Desktop / VS Code outbound Remote Control host listener (`remote/host.rs`).
+//! Desktop / VS Code / Chrome P2P WebRTC Remote Control host (`remote/host.rs`).
 //!
 //! What this file does:
-//! - Maintains an outbound WebSocket connection from Desktop / VS Code `operon` to
-//!   `operon-relay` authenticated via Google ID token (zero open local ports).
-//! - Reconnects with exponential backoff (`1s` -> `30s` cap) and 20s ping/pong keepalives.
-//! - Executes incoming allowlisted remote Work/session JSON-RPC calls locally through
-//!   `RpcRouter::handle_local_json_str` and streams `session.event` / `storage.changed`
-//!   notifications back to connected Mobile clients via `BroadcastSink`.
+//! - Registers presence in Firebase RTDB at `/users/{uid}/devices/{peer_key}` using
+//!   periodic REST `PATCH` heartbeats (`25s`) and ETag-cached REST offer polling
+//!   (`2s` active / `5s` idle) — **0 persistent RTDB sockets while idle**.
+//! - Accepts incoming Non-Trickle SDP Offers via `str0m` (`remote/webrtc.rs`) +
+//!   optional Desktop UPnP (`remote/ice.rs`), publishing the SDP Answer back to RTDB.
+//! - Once `"operon-rpc"` opens:
+//!   - Pushes the host's cached `RemoteUiState` (`remote.ui_snapshot`) so Mobile lands
+//!     on the exact same page immediately!
+//!   - Registers a per-peer `RemoteHostSink` inside `BroadcastSink` so `session.event`,
+//!     `storage.changed`, and host-origin `remote.ui_sync` stream over P2P.
+//!   - Executes allowlisted JSON-RPC methods (full Work + Research + Settings + Cron + MCP;
+//!     `viewer.*` stays blocked) via `RpcRouter::handle_local_json_str`.
+//!   - Sends `Bye` and marks presence `online: false` on graceful shutdown.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use operon_rs::config::schema::HostKind;
 use operon_rs::sync::device::load_or_init_device_identity;
-use serde_json::Value;
-use tokio::sync::{RwLock, mpsc};
+use operon_rs::sync::oauth::resolve_firebase_config;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::sync::{Notify, RwLock};
 use tokio::task::JoinHandle;
-use tokio_tungstenite::tungstenite::Message;
 
 use crate::RpcRouter;
 use crate::protocol::{ERR_PERMISSION_DENIED, RpcError, RpcResponse};
 use crate::transport::{RpcSink, SinkFuture};
 
-use super::protocol::{RelayFrame, RelayRole};
-use super::resolve_relay_url;
+use super::protocol::{
+    DevicePresenceRecord, RemoteHostInfo, RemoteUiState, SdpSignalPayload, now_epoch_ms,
+};
+use super::signaling::{FirebaseSignalingClient, OfferPollResult};
+use super::webrtc::{IceGatherOptions, PeerEvent, WebRtcPeer, accept_offer_session};
 
-const PING_INTERVAL: Duration = Duration::from_secs(20);
-const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
-const MAX_BACKOFF: Duration = Duration::from_secs(30);
-const REMOTE_HOST_SINK_KEY: &str = "remote_host";
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
+const OFFER_POLL_ACTIVE_INTERVAL: Duration = Duration::from_secs(2);
+const OFFER_POLL_IDLE_INTERVAL: Duration = Duration::from_secs(5);
+const IDLE_BACKOFF_AFTER: Duration = Duration::from_secs(120);
+const OFFER_MAX_AGE_MS: u64 = 30_000;
+const REMOTE_HOST_SINK_PREFIX: &str = "remote_p2p:";
 
-/// Returns `true` when `method` is permitted to be invoked remotely by Mobile Remote Cockpit.
+/// Wire envelope carried over the P2P DataChannel distinguishing correlated RPC replies
+/// from unsolicited push notifications (`session.event`, `remote.ui_snapshot`, etc.).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum P2pFrame {
+    /// JSON-RPC 2.0 request initiated by Mobile.
+    RpcRequest { request_id: String, payload: String },
+    /// Correlated JSON-RPC 2.0 reply sent by Host.
+    RpcResponse { request_id: String, payload: String },
+    /// Unsolicited notification pushed by Host (`session.event`, `storage.changed`, `remote.ui_sync`, `remote.ui_snapshot`).
+    Notification { payload: String },
+}
+
+/// Handle returned by [`spawn_remote_host_loop`] enabling graceful `online: false` shutdown.
+pub struct RemoteHostHandle {
+    shutdown: Arc<Notify>,
+    task: JoinHandle<()>,
+}
+
+impl RemoteHostHandle {
+    /// Requests graceful shutdown (sends `Bye`, marks Firebase presence offline) within `timeout`.
+    pub async fn shutdown(self, timeout: Duration) {
+        self.shutdown.notify_waiters();
+        let _ = tokio::time::timeout(timeout, self.task).await;
+    }
+
+    /// Aborts the background host loop immediately (used by tests).
+    pub fn abort(&self) {
+        self.task.abort();
+    }
+}
+
+/// Returns `true` when `method` is permitted over P2P Remote Control (full control except `viewer.*`).
 #[must_use]
 pub fn is_allowed_remote_method(method: &str) -> bool {
     matches!(
         method,
         "system.ping"
             | "system.info"
-            | "settings.get"
             | "mcp.list"
+            | "mcp.test"
+            | "mcp.browse"
+            | "mcp.marketplace"
+            | "mcp.install_npm"
+            | "mcp.import_archive"
+            | "mcp.signin"
+            | "mcp.icon"
             | "provider.list"
+            | "provider.discover"
             | "provider.model_metadata"
             | "approval.respond"
             | "ask.respond"
+            | "remote.ui_sync"
+            | "remote.request_ui_snapshot"
+            | "remote.host_info"
     ) || method.starts_with("session.")
         || method.starts_with("workspace.")
+        || method.starts_with("settings.")
+        || method.starts_with("cron.")
+        || method.starts_with("side_chat.")
 }
 
-/// Secondary [`RpcSink`] forwarding local `session.event` and `storage.changed` notifications
-/// over the relay WebSocket to all Mobile clients currently interacting with this host.
+/// Secondary [`RpcSink`] forwarding local notifications (`session.event`, `storage.changed`,
+/// host-origin `remote.ui_sync`) over an active P2P WebRTC DataChannel.
 struct RemoteHostSink {
-    host_device_id: String,
-    active_clients: Arc<RwLock<HashSet<String>>>,
-    relay_tx: mpsc::UnboundedSender<RelayFrame>,
+    peer: WebRtcPeer,
 }
 
 impl RpcSink for RemoteHostSink {
     fn send_frame<'a>(&'a self, json: &'a str) -> SinkFuture<'a> {
         let payload = json.to_string();
         Box::pin(async move {
-            let clients: Vec<String> = self.active_clients.read().await.iter().cloned().collect();
-            for client_id in clients {
-                let frame = RelayFrame::Forward {
-                    request_id: String::new(),
-                    target_device_id: client_id,
-                    from_device_id: Some(self.host_device_id.clone()),
-                    payload: payload.clone(),
-                };
-                if self.relay_tx.send(frame).is_err() {
-                    return Err("remote relay host channel closed".to_string());
-                }
-            }
-            Ok(())
+            let frame = P2pFrame::Notification { payload };
+            let encoded = serde_json::to_string(&frame)
+                .map_err(|e| format!("failed to serialize P2P notification: {e}"))?;
+            self.peer.send_text(encoded)
         })
     }
 }
 
-/// Spawns the background outbound Remote Control host loop for Desktop / VS Code daemons.
+/// Spawns the P2P Remote Control host loop for Desktop, VS Code, or Chrome daemons.
 #[must_use]
-pub fn spawn_remote_host_loop(router: RpcRouter, host_kind: HostKind) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut backoff = INITIAL_BACKOFF;
-        loop {
-            let state = router.state();
-            let app_cfg = match state.config.load_app().await {
-                Ok(cfg) => cfg,
-                Err(_) => {
-                    wait_or_notify(state.remote_wake_notify(), Duration::from_secs(5)).await;
-                    continue;
-                }
-            };
-
-            let relay_url = resolve_relay_url(&app_cfg);
-            let signed_in = state
-                .auth
-                .status()
-                .await
-                .map(|s| s.signed_in)
-                .unwrap_or(false);
-
-            if !app_cfg.sync.remote_enabled || !signed_in || relay_url.is_none() {
-                wait_or_notify(state.remote_wake_notify(), Duration::from_secs(10)).await;
-                backoff = INITIAL_BACKOFF;
-                continue;
-            }
-
-            let url = relay_url.expect("checked Some");
-            match run_single_host_session(&router, host_kind, &url, &app_cfg.workspace.default_dir)
-                .await
-            {
-                Ok(()) => {
-                    backoff = INITIAL_BACKOFF;
-                }
-                Err(err) => {
-                    tracing::debug!("remote host relay session ended: {err}");
-                }
-            }
-
-            state
-                .broadcast_sink
-                .remove_remote_sink(REMOTE_HOST_SINK_KEY)
-                .await;
-
-            wait_or_notify(state.remote_wake_notify(), backoff).await;
-            backoff = (backoff * 2).min(MAX_BACKOFF);
-        }
-    })
+pub fn spawn_remote_host_loop(router: RpcRouter, host_kind: HostKind) -> RemoteHostHandle {
+    let shutdown = Arc::new(Notify::new());
+    let shutdown_task = Arc::clone(&shutdown);
+    let task = tokio::spawn(async move {
+        router.state().set_host_kind(host_kind);
+        run_host_supervisor(router, host_kind, shutdown_task).await;
+    });
+    RemoteHostHandle { shutdown, task }
 }
 
-async fn run_single_host_session(
-    router: &RpcRouter,
-    host_kind: HostKind,
-    relay_url: &str,
-    default_workspace: &str,
-) -> Result<(), String> {
+async fn run_host_supervisor(router: RpcRouter, host_kind: HostKind, shutdown: Arc<Notify>) {
     let state = router.state();
-    let id_token = state
-        .auth
-        .get_valid_id_token()
-        .await
-        .map_err(|e| format!("cannot obtain Google id_token: {e}"))?;
-    let identity = load_or_init_device_identity(state.config.paths(), state.config.locks())
-        .await
-        .map_err(|e| format!("cannot resolve device identity: {e}"))?;
-
-    let (ws, _) = tokio_tungstenite::connect_async(relay_url)
-        .await
-        .map_err(|e| format!("relay WebSocket connect failed: {e}"))?;
-    let (mut ws_write, mut ws_read) = ws.split();
-
-    let hello = RelayFrame::Hello {
-        role: RelayRole::Host,
-        device_id: identity.device_id.clone(),
-        device_name: identity.device_name.clone(),
-        host: host_kind,
-        workspace_dir: Some(default_workspace.to_string()),
-        id_token,
-    };
-    let hello_json =
-        serde_json::to_string(&hello).map_err(|e| format!("serialize Hello failed: {e}"))?;
-    ws_write
-        .send(Message::Text(hello_json.into()))
-        .await
-        .map_err(|e| format!("failed to send Hello: {e}"))?;
-
-    // Expect `Welcome` (or `AuthError`) before registering sink.
-    match tokio::time::timeout(Duration::from_secs(10), ws_read.next()).await {
-        Ok(Some(Ok(Message::Text(txt)))) => match serde_json::from_str::<RelayFrame>(&txt) {
-            Ok(RelayFrame::Welcome { .. }) => {}
-            Ok(RelayFrame::AuthError { message }) => {
-                return Err(format!("relay auth rejected: {message}"));
-            }
-            other => {
-                return Err(format!("unexpected frame during handshake: {other:?}"));
-            }
-        },
-        _ => return Err("timed out waiting for relay Welcome".to_string()),
-    }
-
-    let (tx, mut rx) = mpsc::unbounded_channel::<RelayFrame>();
-    let active_clients = Arc::new(RwLock::new(HashSet::<String>::new()));
-
-    let remote_sink: Arc<dyn RpcSink> = Arc::new(RemoteHostSink {
-        host_device_id: identity.device_id.clone(),
-        active_clients: Arc::clone(&active_clients),
-        relay_tx: tx.clone(),
-    });
-    state
-        .broadcast_sink
-        .set_remote_sink(REMOTE_HOST_SINK_KEY, remote_sink)
-        .await;
-
-    let writer_task = tokio::spawn(async move {
-        while let Some(frame) = rx.recv().await {
-            let Ok(text) = serde_json::to_string(&frame) else {
-                continue;
-            };
-            if ws_write.send(Message::Text(text.into())).await.is_err() {
-                break;
-            }
-        }
-    });
-
-    let mut ping_interval = tokio::time::interval(PING_INTERVAL);
-    ping_interval.tick().await;
-    let wake = state.remote_wake_notify();
+    let active_peers: Arc<RwLock<HashMap<String, WebRtcPeer>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let mut last_seen_offer_id: Option<String> = None;
+    let mut offer_etag: Option<String> = None;
+    let mut was_online = false;
+    let mut presence_attempted = false;
+    let mut registered_peer_key: Option<String> = None;
+    let mut last_fb_client: Option<FirebaseSignalingClient> = None;
+    let mut last_activity = tokio::time::Instant::now();
+    let mut last_heartbeat = tokio::time::Instant::now() - HEARTBEAT_INTERVAL;
 
     loop {
+        let app_cfg = state.config.load_app().await.unwrap_or_default();
+        let fb_cfg = resolve_firebase_config(&app_cfg);
+        let signed_in = state
+            .auth
+            .status()
+            .await
+            .map(|s| s.signed_in)
+            .unwrap_or(false);
+
+        if !app_cfg.sync.remote_enabled || !signed_in || fb_cfg.is_none() {
+            if was_online {
+                close_all_peers(state, &active_peers).await;
+                if let (Some(sig), Some(pk)) = (&last_fb_client, &registered_peer_key)
+                    && let Ok(fb_sess) = state.auth.get_valid_firebase_session().await
+                {
+                    let _ = sig.mark_offline(&fb_sess, pk).await;
+                }
+                was_online = false;
+                offer_etag = None;
+            }
+            tokio::select! {
+                _ = shutdown.notified() => break,
+                _ = state.remote_wake_notify().notified() => {}
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+            }
+            continue;
+        }
+
+        let fb_cfg = fb_cfg.expect("checked Some");
+        let fb_session = match state.auth.get_valid_firebase_session().await {
+            Ok(s) => s,
+            Err(err) => {
+                tracing::debug!("remote host firebase auth unavailable: {err}");
+                tokio::select! {
+                    _ = shutdown.notified() => break,
+                    _ = state.remote_wake_notify().notified() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(10)) => {}
+                }
+                continue;
+            }
+        };
+
+        let identity = match load_or_init_device_identity(state.config.paths(), state.config.locks()).await
+        {
+            Ok(id) => id,
+            Err(err) => {
+                tracing::debug!("remote host device identity unavailable: {err}");
+                tokio::select! {
+                    _ = shutdown.notified() => break,
+                    _ = tokio::time::sleep(Duration::from_secs(10)) => {}
+                }
+                continue;
+            }
+        };
+
+        let peer_key = identity.peer_key(host_kind);
+        let signaling =
+            FirebaseSignalingClient::new(state.provider_http.clone(), &fb_cfg.database_url);
+        registered_peer_key = Some(peer_key.clone());
+        last_fb_client = Some(signaling.clone());
+
+        // Publish presence heartbeat every `HEARTBEAT_INTERVAL` (or immediately on boot/wake).
+        if !was_online || last_heartbeat.elapsed() >= HEARTBEAT_INTERVAL {
+            let record = DevicePresenceRecord {
+                device_id: identity.device_id.clone(),
+                peer_key: peer_key.clone(),
+                name: identity.device_name.clone(),
+                host: host_kind,
+                online: true,
+                last_seen_ms: now_epoch_ms(),
+            };
+            presence_attempted = true;
+            if let Err(err) = signaling.put_presence(&fb_session, &record).await {
+                tracing::debug!("remote host presence PATCH failed: {err}");
+            } else {
+                was_online = true;
+                last_heartbeat = tokio::time::Instant::now();
+            }
+        }
+
+        // Poll `/signaling/{peer_key}/offer.json` with ETag caching.
+        match signaling
+            .poll_offer(&fb_session, &peer_key, offer_etag.as_deref())
+            .await
+        {
+            Ok(OfferPollResult::NotModified) => {}
+            Ok(OfferPollResult::Updated { offer, etag }) => {
+                offer_etag = etag;
+                if let Some(offer_payload) = offer {
+                    let age_ms = now_epoch_ms().saturating_sub(offer_payload.created_at_ms);
+                    let is_fresh = offer_payload.sdp_type == "offer"
+                        && !offer_payload.sdp.trim().is_empty()
+                        && age_ms <= OFFER_MAX_AGE_MS
+                        && last_seen_offer_id.as_deref() != Some(offer_payload.session_id.as_str());
+
+                    if is_fresh {
+                        last_seen_offer_id = Some(offer_payload.session_id.clone());
+                        last_activity = tokio::time::Instant::now();
+                        spawn_offer_handler(
+                            router.clone(),
+                            host_kind,
+                            peer_key.clone(),
+                            signaling.clone(),
+                            fb_session.clone(),
+                            offer_payload,
+                            Arc::clone(&active_peers),
+                        );
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::debug!("remote host offer poll failed: {err}");
+            }
+        }
+
+        let poll_wait = if last_activity.elapsed() > IDLE_BACKOFF_AFTER
+            && active_peers.read().await.is_empty()
+        {
+            OFFER_POLL_IDLE_INTERVAL
+        } else {
+            OFFER_POLL_ACTIVE_INTERVAL
+        };
+
         tokio::select! {
-            _ = wake.notified() => {
-                // Re-evaluate config/auth (e.g. sign-out or remote_enabled toggled off).
-                let cfg = state.config.load_app().await.unwrap_or_default();
-                let signed_in = state.auth.status().await.map(|s| s.signed_in).unwrap_or(false);
-                if !cfg.sync.remote_enabled || !signed_in || resolve_relay_url(&cfg).as_deref() != Some(relay_url) {
-                    break;
-                }
+            _ = shutdown.notified() => break,
+            _ = state.remote_wake_notify().notified() => {
+                last_heartbeat = tokio::time::Instant::now() - HEARTBEAT_INTERVAL;
             }
-            _ = ping_interval.tick() => {
-                let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-                if tx.send(RelayFrame::Ping { ts }).is_err() {
-                    break;
-                }
+            _ = tokio::time::sleep(poll_wait) => {}
+        }
+    }
+
+    // Graceful teardown: notify active peers with Bye and flip presence offline in Firebase.
+    // Run whenever we attempted a presence write so even a fast exit during boot cleans up RTDB.
+    close_all_peers(state, &active_peers).await;
+    if presence_attempted
+        && let (Some(sig), Some(pk)) = (last_fb_client, registered_peer_key)
+        && let Ok(fb_sess) = state.auth.get_valid_firebase_session().await
+    {
+        let _ = sig.mark_offline(&fb_sess, &pk).await;
+    }
+}
+
+async fn close_all_peers(
+    state: &crate::BridgeState,
+    active_peers: &Arc<RwLock<HashMap<String, WebRtcPeer>>>,
+) {
+    let drained: Vec<(String, WebRtcPeer)> = active_peers.write().await.drain().collect();
+    let had_peers = !drained.is_empty();
+    for (from_peer, peer) in drained {
+        peer.close();
+        state
+            .broadcast_sink
+            .remove_remote_sink(&format!("{REMOTE_HOST_SINK_PREFIX}{from_peer}"))
+            .await;
+    }
+    if had_peers {
+        emit_host_connection_state(state, false, None).await;
+    }
+}
+
+async fn emit_host_connection_state(
+    state: &crate::BridgeState,
+    controlled: bool,
+    peer_name: Option<&str>,
+) {
+    if let Some(primary) = state.broadcast_sink.primary() {
+        let notif = json!({
+            "jsonrpc": "2.0",
+            "method": "remote.host_connection_changed",
+            "params": {
+                "controlled": controlled,
+                "peer_name": peer_name,
             }
-            msg_opt = ws_read.next() => {
-                let Some(Ok(msg)) = msg_opt else {
-                    break;
-                };
-                let text = match msg {
-                    Message::Text(t) => t,
-                    Message::Close(_) => break,
-                    _ => continue,
-                };
-                let Ok(frame) = serde_json::from_str::<RelayFrame>(&text) else {
-                    continue;
-                };
-                match frame {
-                    RelayFrame::Forward { request_id, from_device_id: Some(sender), payload, .. } => {
-                        active_clients.write().await.insert(sender.clone());
+        })
+        .to_string();
+        let _ = primary.send_frame(&notif).await;
+    }
+}
+
+fn spawn_offer_handler(
+    router: RpcRouter,
+    host_kind: HostKind,
+    host_peer_key: String,
+    signaling: FirebaseSignalingClient,
+    fb_session: operon_rs::sync::oauth::FirebaseSession,
+    offer: SdpSignalPayload,
+    active_peers: Arc<RwLock<HashMap<String, WebRtcPeer>>>,
+) {
+    tokio::spawn(async move {
+        let Ok((peer, answer_sdp, mut ev_rx, _peer_task)) =
+            accept_offer_session(&offer.sdp, IceGatherOptions::default()).await
+        else {
+            tracing::debug!("failed accepting WebRTC offer session {}", offer.session_id);
+            return;
+        };
+
+        let answer_payload = SdpSignalPayload {
+            sdp_type: "answer".to_string(),
+            sdp: answer_sdp,
+            session_id: offer.session_id.clone(),
+            from_peer: host_peer_key,
+            created_at_ms: now_epoch_ms(),
+        };
+        if let Err(err) = signaling
+            .put_answer(&fb_session, &answer_payload.from_peer, &answer_payload)
+            .await
+        {
+            tracing::debug!("failed publishing WebRTC answer SDP: {err}");
+            peer.close();
+            return;
+        }
+
+        let from_peer = offer.from_peer;
+        let sink_key = format!("{REMOTE_HOST_SINK_PREFIX}{from_peer}");
+        let state = router.state();
+
+        // Replace any stale peer from the same Mobile device before registering the new one.
+        if let Some(prev) = active_peers.write().await.insert(from_peer.clone(), peer.clone()) {
+            prev.close();
+        }
+
+        let mut registered = false;
+        while let Some(ev) = ev_rx.recv().await {
+            match ev {
+                PeerEvent::Open => {
+                    registered = true;
+                    let remote_sink: Arc<dyn RpcSink> =
+                        Arc::new(RemoteHostSink { peer: peer.clone() });
+                    state
+                        .broadcast_sink
+                        .set_remote_sink(sink_key.clone(), remote_sink)
+                        .await;
+
+                    // Notify local host UI so it displays the green controlled border outline.
+                    emit_host_connection_state(state, true, Some(&from_peer)).await;
+
+                    // Immediately push host's current UI state snapshot so Mobile lands on the exact same page.
+                    let snapshot = state.get_cached_ui_state().await;
+                    if let Some(ui_state) = snapshot {
+                        push_ui_snapshot(&peer, &ui_state);
+                    } else if let Ok(app_cfg) = state.config.load_app().await {
+                        let fallback = RemoteUiState {
+                            active_mode: operon_rs::config::schema::SessionMode::Research,
+                            active_session_id: None,
+                            workspace_dir: Some(app_cfg.workspace.default_dir).filter(|s| !s.is_empty()),
+                            settings_open: false,
+                            active_settings_tab: None,
+                            right_sidebar_open: false,
+                            right_sidebar_tab: None,
+                            origin: "host".to_string(),
+                            seq: 0,
+                        };
+                        push_ui_snapshot(&peer, &fallback);
+                    }
+                    let _ = host_kind;
+                }
+                PeerEvent::Message(raw) => {
+                    let Ok(frame) = serde_json::from_str::<P2pFrame>(&raw) else {
+                        continue;
+                    };
+                    if let P2pFrame::RpcRequest {
+                        request_id,
+                        payload,
+                    } = frame
+                    {
                         let router_cloned = router.clone();
-                        let tx_cloned = tx.clone();
-                        let host_id = identity.device_id.clone();
+                        let peer_cloned = peer.clone();
                         tokio::spawn(async move {
-                            let reply = execute_remote_rpc(&router_cloned, &payload).await;
-                            if let Some(reply_str) = reply {
-                                let _ = tx_cloned.send(RelayFrame::Forward {
+                            if let Some(reply_str) =
+                                execute_remote_rpc(&router_cloned, &payload).await
+                                && let Ok(enc) = serde_json::to_string(&P2pFrame::RpcResponse {
                                     request_id,
-                                    target_device_id: sender,
-                                    from_device_id: Some(host_id),
                                     payload: reply_str,
-                                });
+                                })
+                            {
+                                let _ = peer_cloned.send_text(enc);
                             }
                         });
                     }
-                    RelayFrame::PeerOffline { target_device_id, .. } => {
-                        active_clients.write().await.remove(&target_device_id);
-                    }
-                    RelayFrame::AuthError { message } => {
-                        writer_task.abort();
-                        return Err(format!("relay auth error: {message}"));
-                    }
-                    _ => {}
+                }
+                PeerEvent::Closed(reason) => {
+                    tracing::debug!("remote peer {from_peer} closed: {reason}");
+                    break;
                 }
             }
         }
-    }
 
-    writer_task.abort();
-    Ok(())
+        if registered {
+            state.broadcast_sink.remove_remote_sink(&sink_key).await;
+        }
+        let mut guard = active_peers.write().await;
+        // Only remove if this exact peer is still the active entry (not already replaced).
+        if guard.get(&from_peer).is_some_and(WebRtcPeer::is_closed) {
+            guard.remove(&from_peer);
+        }
+        let still_controlled = !guard.is_empty();
+        drop(guard);
+        if !still_controlled {
+            emit_host_connection_state(state, false, None).await;
+        }
+    });
+}
+
+fn push_ui_snapshot(peer: &WebRtcPeer, ui_state: &RemoteUiState) {
+    let notif = json!({
+        "jsonrpc": "2.0",
+        "method": "remote.ui_snapshot",
+        "params": ui_state,
+    })
+    .to_string();
+    if let Ok(enc) = serde_json::to_string(&P2pFrame::Notification { payload: notif }) {
+        let _ = peer.send_text(enc);
+    }
+}
+
+/// Builds the host info payload served to Mobile via `remote.host_info`.
+pub async fn build_host_info(state: &crate::BridgeState) -> Result<RemoteHostInfo, String> {
+    let host_kind = state.host_kind();
+    let identity = load_or_init_device_identity(state.config.paths(), state.config.locks())
+        .await
+        .map_err(|e| e.to_string())?;
+    let app_cfg = state.config.load_app().await.unwrap_or_default();
+    Ok(RemoteHostInfo {
+        device_id: identity.device_id.clone(),
+        peer_key: identity.peer_key(host_kind),
+        name: identity.device_name,
+        host: host_kind,
+        os: std::env::consts::OS.to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        workspace_dir: Some(app_cfg.workspace.default_dir).filter(|s| !s.is_empty()),
+    })
 }
 
 async fn execute_remote_rpc(router: &RpcRouter, raw_payload: &str) -> Option<String> {
     if let Ok(parsed) = serde_json::from_str::<Value>(raw_payload)
         && let Some(method) = parsed.get("method").and_then(Value::as_str)
-        && !is_allowed_remote_method(method)
     {
-        let id = parsed.get("id")?.clone();
-        return Some(
-            RpcResponse::err(
-                id,
-                RpcError::new(
-                    ERR_PERMISSION_DENIED,
-                    format!("method '{method}' is not permitted over Remote Control"),
-                ),
-            )
-            .to_json_string(),
-        );
+        if !is_allowed_remote_method(method) {
+            let id = parsed.get("id")?.clone();
+            return Some(
+                RpcResponse::err(
+                    id,
+                    RpcError::new(
+                        ERR_PERMISSION_DENIED,
+                        format!("method '{method}' is not permitted over Remote Control"),
+                    ),
+                )
+                .to_json_string(),
+            );
+        }
+
+        // Client-origin `remote.ui_sync` updates host UI directly via primary sink (no echo back).
+        if method == "remote.ui_sync"
+            && let Some(params) = parsed.get("params")
+            && let Ok(ui_state) = serde_json::from_value::<RemoteUiState>(params.clone())
+        {
+            router.state().set_cached_ui_state(ui_state.clone()).await;
+            if let Some(primary) = router.state().broadcast_sink.primary() {
+                let notif = json!({
+                    "jsonrpc": "2.0",
+                    "method": "remote.ui_sync",
+                    "params": ui_state,
+                })
+                .to_string();
+                let _ = primary.send_frame(&notif).await;
+            }
+            let id = parsed.get("id")?;
+            return Some(RpcResponse::ok(id.clone(), json!({ "ok": true })).to_json_string());
+        }
     }
 
     router.handle_local_json_str(raw_payload).await
-}
-
-async fn wait_or_notify(notify: &Arc<tokio::sync::Notify>, dur: Duration) {
-    let _ = tokio::time::timeout(dur, notify.notified()).await;
 }

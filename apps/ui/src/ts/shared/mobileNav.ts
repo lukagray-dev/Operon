@@ -22,6 +22,7 @@ import type { HostKind } from "./types.js";
 export type MobileBackResolution =
   | "dialog"
   | "popover"
+  | "remote_page"
   | "settings"
   | "right_sidebar"
   | "overview"
@@ -40,6 +41,9 @@ export function resolveMobileBackAction(opts: {
   }
   if (opts.hasPopover) {
     return "popover";
+  }
+  if (opts.snapshot.remotePageOpen) {
+    return "remote_page";
   }
   if (opts.snapshot.settingsOpen) {
     return "settings";
@@ -117,6 +121,9 @@ export function handleMobileSystemBack(): boolean {
       return true;
     case "popover":
       closeOpenPopovers();
+      return true;
+    case "remote_page":
+      appState.setRemotePageOpen(false);
       return true;
     case "settings":
       if (handleSettingsMobileBack()) {

@@ -1,0 +1,51 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "devices": {
+          "$peerKey": {
+            ".validate": "newData.hasChildren(['device_id', 'host', 'name', 'online', 'last_seen_ms']) && newData.child('device_id').isString() && newData.child('name').isString() && newData.child('online').isBoolean() && newData.child('last_seen_ms').isNumber() && (newData.child('host').val() === 'desktop' || newData.child('host').val() === 'vscode' || newData.child('host').val() === 'chrome')",
+            "peer_key": {
+              ".validate": "newData.isString() && newData.val() === $peerKey"
+            },
+            "device_id": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 80"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+            },
+            "host": {
+              ".validate": "newData.isString()"
+            },
+            "online": {
+              ".validate": "newData.isBoolean()"
+            },
+            "last_seen_ms": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "signaling": {
+          "$peerKey": {
+            "offer": {
+              ".validate": "!newData.exists() || (newData.hasChildren(['type', 'sdp', 'session_id', 'from_peer', 'created_at_ms']) && newData.child('type').val() === 'offer' && newData.child('sdp').isString() && newData.child('sdp').val().length > 0 && newData.child('sdp').val().length <= 32768 && newData.child('session_id').isString() && newData.child('from_peer').isString() && newData.child('created_at_ms').isNumber())"
+            },
+            "answer": {
+              ".validate": "!newData.exists() || (newData.hasChildren(['type', 'sdp', 'session_id', 'from_peer', 'created_at_ms']) && newData.child('type').val() === 'answer' && newData.child('sdp').isString() && newData.child('sdp').val().length > 0 && newData.child('sdp').val().length <= 32768 && newData.child('session_id').isString() && newData.child('from_peer').isString() && newData.child('created_at_ms').isNumber())"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

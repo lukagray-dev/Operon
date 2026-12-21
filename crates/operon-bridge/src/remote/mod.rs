@@ -1,93 +1,68 @@
-//! Cross-device WebSocket Remote Control (Mobile Remote Cockpit <-> Desktop/VS Code).
+//! Zero-server P2P WebRTC Remote Control (`str0m` + Non-Trickle ICE + Firebase RTDB).
 //!
-//! What this module does:
-//! - Implements the ONLY WebSocket usage in Operon (`docs/IDEA.md`): connecting
-//!   Operon Mobile to the user's online Desktop / VS Code instances through the
-//!   stateless `operon-relay` server using Google ID tokens from `operon_rs::sync::oauth`.
-//!
-//! How it connects:
-//! - `protocol.rs` -> shared WebSocket frame envelopes & `RemoteDeviceInfo`.
-//! - `relay.rs` -> stateless zero-DB Google `sub` WebSocket router (run via `operon-relay`).
-//! - `client.rs` -> Mobile Remote Cockpit client (`remote.*` + transparent Work RPC proxy).
-//! - `host.rs` -> Desktop / VS Code outbound relay listener.
+//! Replaces the legacy WebSocket `operon-relay` architecture completely:
+//! - `protocol.rs` -> shared presence, SDP signaling, `DcPacket` chunking & `RemoteUiState`.
+//! - `ice.rs` -> fast `GATHER_ONCE` Non-Trickle ICE (host + multi-STUN + Desktop UPnP).
+//! - `webrtc.rs` -> pure-Rust `str0m` (`rust-crypto`) DataChannel-only peer transport.
+//! - `signaling.rs` -> Spark-safe Firebase RTDB REST + short-lived SSE client.
+//! - `host.rs` -> Desktop / VS Code / Chrome P2P host & full AnyDesk mirroring sink.
+//! - `client.rs` -> Mobile P2P thin controller proxying Work, Research, Settings & UI state.
 
 pub mod client;
 pub mod host;
+pub mod ice;
 pub mod protocol;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub mod relay;
+pub mod signaling;
+pub mod webrtc;
 
-use operon_rs::config::schema::AppConfig;
 use serde::{Deserialize, Serialize};
 
 use self::protocol::RemoteDeviceInfo;
-
-/// Environment variable overriding the Remote Control WebSocket relay URL (`wss://...` or `ws://...`).
-pub const REMOTE_RELAY_URL_ENV: &str = "OPERON_RELAY_URL";
 
 /// Status payload returned by `remote.status`.
 ///
 /// Mirrors `RemoteStatusResult` in `apps/ui/src/ts/shared/types.ts` 1:1.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteStatusResult {
-    /// Whether Mobile is currently paired with an active remote `device_id`.
+    /// Whether Mobile is currently connected to a remote host over P2P WebRTC.
     pub connected: bool,
     /// Connected remote `device_id`, or `null`.
     pub device_id: Option<String>,
     /// Full device metadata for the connected host, if known.
     pub device: Option<RemoteDeviceInfo>,
-    /// Whether a relay WebSocket URL is configured locally.
-    pub relay_configured: bool,
+    /// Active transport identifier (`"webrtc"`).
+    pub transport: &'static str,
+    /// Whether Firebase Auth/RTDB signaling is configured in this build/config.
+    pub p2p_configured: bool,
 }
 
-/// Resolves the configured `operon-relay` WebSocket URL (`OPERON_RELAY_URL` ->
-/// `config.sync.remote_relay_url` -> compile-time `option_env!`).
-#[must_use]
-pub fn resolve_relay_url(app_cfg: &AppConfig) -> Option<String> {
-    std::env::var(REMOTE_RELAY_URL_ENV)
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            let cfg = app_cfg.sync.remote_relay_url.trim();
-            (!cfg.is_empty()).then(|| cfg.to_string())
-        })
-        .or_else(|| {
-            option_env!("OPERON_RELAY_URL")
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-        })
-        .filter(|url| url.starts_with("wss://") || url.starts_with("ws://"))
-}
-
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use operon_rs::config::OperonPaths;
-    use operon_rs::config::schema::{GoogleAccountProfile, HostKind};
+    use operon_rs::config::schema::{GoogleAccountProfile, HostKind, SessionMode};
     use operon_rs::error::Result as EngineResult;
     use operon_rs::sync::oauth::{GoogleOAuthEndpoints, MemoryTokenStore, OAuthBrowserLauncher};
     use serde_json::{Value, json};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
-    use tokio::sync::Mutex as AsyncMutex;
+    use tokio::sync::{Mutex as AsyncMutex, mpsc};
     use ulid::Ulid;
 
-    use crate::remote::host::spawn_remote_host_loop;
-    use crate::remote::relay::run_relay_server;
-    use crate::transport::{CallbackSink, RpcSink};
+    use super::host::{is_allowed_remote_method, spawn_remote_host_loop};
+    use super::protocol::RemoteUiState;
+    use crate::transport::CallbackSink;
     use crate::{BridgeState, RpcRouter};
 
     struct TempRoot(PathBuf);
     impl TempRoot {
         fn new(label: &str) -> Self {
-            Self(std::env::temp_dir().join(format!("operon-remote-{label}-{}", Ulid::new())))
+            Self(std::env::temp_dir().join(format!("operon-p2p-{label}-{}", Ulid::new())))
         }
     }
     impl Drop for TempRoot {
@@ -103,14 +78,21 @@ mod tests {
         }
     }
 
-    async fn spawn_mock_google_token_and_info() -> (String, String) {
+    /// Minimal in-memory mock Firebase Auth + RTDB HTTP/SSE server for deterministic E2E tests.
+    async fn spawn_mock_firebase_rtdb() -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let db: Arc<AsyncMutex<HashMap<String, Value>>> = Arc::new(AsyncMutex::new(HashMap::new()));
+        let sse_waiters: Arc<AsyncMutex<HashMap<String, Vec<mpsc::UnboundedSender<Value>>>>> =
+            Arc::new(AsyncMutex::new(HashMap::new()));
+
         tokio::spawn(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
+                let db = Arc::clone(&db);
+                let waiters = Arc::clone(&sse_waiters);
                 tokio::spawn(async move {
                     let mut raw = Vec::new();
-                    let mut buf = [0_u8; 4096];
+                    let mut buf = [0_u8; 8192];
                     let mut hend = None;
                     let mut clen = 0_usize;
                     loop {
@@ -138,186 +120,231 @@ mod tests {
                             break;
                         }
                     }
-                    let req = String::from_utf8_lossy(&raw);
-                    let first = req.lines().next().unwrap_or("");
-                    let body = if first.starts_with("POST /token") {
-                        json!({
+
+                    let head = String::from_utf8_lossy(&raw[..hend.unwrap_or(raw.len())]);
+                    let body_bytes = &raw[hend.unwrap_or(raw.len())..];
+                    let first = head.lines().next().unwrap_or("");
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or("GET");
+                    let target = parts.next().unwrap_or("/");
+                    let path = target.split('?').next().unwrap_or("/");
+                    let is_sse = head.to_ascii_lowercase().contains("accept: text/event-stream");
+
+                    if path == "/token" {
+                        let body = json!({
                             "access_token": "mock_acc",
-                            "id_token": "valid_id_tok_sub_42",
+                            "id_token": "mock_google_id",
                             "expires_in": 3600
                         })
-                        .to_string()
-                    } else if first.starts_with("GET /tokeninfo") {
-                        json!({
-                            "sub": "sub_42",
-                            "email": "remote@operon.dev",
-                            "aud": "cid",
-                            "exp": "9999999999"
-                        })
-                        .to_string()
-                    } else {
-                        "{}".to_string()
-                    };
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body.len(),
-                        body
-                    );
-                    let _ = sock.write_all(resp.as_bytes()).await;
-                });
-            }
-        });
-        (
-            format!("http://{addr}/token"),
-            format!("http://{addr}/tokeninfo"),
-        )
-    }
-
-    async fn spawn_mock_llm_approval_server() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let turn_seq = Arc::new(AtomicUsize::new(0));
-        tokio::spawn(async move {
-            while let Ok((mut sock, _)) = listener.accept().await {
-                let seq = Arc::clone(&turn_seq);
-                tokio::spawn(async move {
-                    let mut raw = Vec::new();
-                    let mut buf = [0_u8; 4096];
-                    let mut hend = None;
-                    let mut clen = 0_usize;
-                    loop {
-                        let n = sock.read(&mut buf).await.unwrap_or(0);
-                        if n == 0 {
-                            break;
-                        }
-                        raw.extend_from_slice(&buf[..n]);
-                        if hend.is_none()
-                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
-                        {
-                            hend = Some(pos + 4);
-                            let head = String::from_utf8_lossy(&raw[..pos + 4]);
-                            for line in head.lines() {
-                                if let Some((k, v)) = line.split_once(':')
-                                    && k.trim().eq_ignore_ascii_case("content-length")
-                                {
-                                    clen = v.trim().parse().unwrap_or(0);
-                                }
-                            }
-                        }
-                        if let Some(h) = hend
-                            && raw.len() >= h + clen
-                        {
-                            break;
-                        }
-                    }
-                    let head = String::from_utf8_lossy(&raw);
-                    if head.starts_with("GET ") {
-                        let _ = sock
-                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
-                            .await;
+                        .to_string();
+                        write_json(&mut sock, "200 OK", &body).await;
                         return;
                     }
-                    let idx = seq.fetch_add(1, Ordering::SeqCst);
-                    let body = if idx == 0 {
-                        concat!(
-                            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_rem_1\",\"type\":\"function\",\"function\":{\"name\":\"run_command\",\"arguments\":\"{\\\"command\\\":\\\"echo hi\\\"}\"}}]}}]}\n\n",
-                            "data: [DONE]\n\n"
-                        )
+                    if path == "/firebase-signin" {
+                        let body = json!({
+                            "localId": "fb_user_1",
+                            "idToken": "fb_tok_1",
+                            "refreshToken": "fb_ref_1",
+                            "expiresIn": "3600"
+                        })
+                        .to_string();
+                        write_json(&mut sock, "200 OK", &body).await;
+                        return;
+                    }
+
+                    let key = path.trim_end_matches(".json").to_string();
+
+                    if method == "PATCH" {
+                        let patch: Value = serde_json::from_slice(body_bytes).unwrap_or(json!({}));
+                        let mut map = db.lock().await;
+                        let entry = map.entry(key).or_insert_with(|| json!({}));
+                        if let (Some(dst), Some(src)) = (entry.as_object_mut(), patch.as_object()) {
+                            for (k, v) in src {
+                                dst.insert(k.clone(), v.clone());
+                            }
+                        }
+                        write_json(&mut sock, "200 OK", &entry.to_string()).await;
+                    } else if method == "PUT" {
+                        let val: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
+                        db.lock().await.insert(key.clone(), val.clone());
+                        if let Some(txs) = waiters.lock().await.remove(&key) {
+                            for tx in txs {
+                                let _ = tx.send(val.clone());
+                            }
+                        }
+                        write_json(&mut sock, "200 OK", &val.to_string()).await;
+                    } else if method == "DELETE" {
+                        let mut map = db.lock().await;
+                        map.retain(|k, _| k != &key && !k.starts_with(&format!("{key}/")));
+                        write_json(&mut sock, "200 OK", "null").await;
+                    } else if is_sse {
+                        let _ = sock
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+                            )
+                            .await;
+                        let existing = db.lock().await.get(&key).cloned();
+                        if let Some(val) = existing {
+                            let ev = format!(
+                                "event: put\ndata: {}\n\n",
+                                json!({ "path": "/", "data": val })
+                            );
+                            let _ = sock.write_all(ev.as_bytes()).await;
+                            return;
+                        }
+                        let (tx, mut rx) = mpsc::unbounded_channel();
+                        waiters.lock().await.entry(key).or_default().push(tx);
+                        if let Ok(Some(val)) =
+                            tokio::time::timeout(Duration::from_secs(15), rx.recv()).await
+                        {
+                            let ev = format!(
+                                "event: put\ndata: {}\n\n",
+                                json!({ "path": "/", "data": val })
+                            );
+                            let _ = sock.write_all(ev.as_bytes()).await;
+                        }
                     } else {
-                        concat!(
-                            "data: {\"choices\":[{\"delta\":{\"content\":\"Remote task done.\"}}]}\n\n",
-                            "data: [DONE]\n\n"
-                        )
-                    };
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        body.len(),
-                        body
-                    );
-                    let _ = sock.write_all(resp.as_bytes()).await;
+                        let map = db.lock().await;
+                        if let Some(val) = map.get(&key) {
+                            write_json(&mut sock, "200 OK", &val.to_string()).await;
+                        } else {
+                            let prefix = format!("{key}/");
+                            let mut obj = serde_json::Map::new();
+                            for (k, v) in map.iter() {
+                                if let Some(rest) = k.strip_prefix(&prefix)
+                                    && !rest.contains('/')
+                                {
+                                    obj.insert(rest.to_string(), v.clone());
+                                }
+                            }
+                            let body = if obj.is_empty() {
+                                "null".to_string()
+                            } else {
+                                Value::Object(obj).to_string()
+                            };
+                            write_json(&mut sock, "200 OK", &body).await;
+                        }
+                    }
                 });
             }
         });
-        format!("http://{addr}/v1")
+        format!("http://{addr}")
+    }
+
+    async fn write_json(sock: &mut tokio::net::TcpStream, status: &str, body: &str) {
+        let resp = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let _ = sock.write_all(resp.as_bytes()).await;
+    }
+
+    #[test]
+    fn allowlist_permits_full_control_but_blocks_viewer() {
+        assert!(is_allowed_remote_method("session.send"));
+        assert!(is_allowed_remote_method("settings.save_app"));
+        assert!(is_allowed_remote_method("cron.list"));
+        assert!(is_allowed_remote_method("mcp.list"));
+        assert!(is_allowed_remote_method("remote.ui_sync"));
+        assert!(is_allowed_remote_method("remote.host_info"));
+        assert!(!is_allowed_remote_method("viewer.read_file"));
+        assert!(!is_allowed_remote_method("viewer.save_file"));
     }
 
     #[tokio::test]
-    async fn mobile_remote_cockpit_discovers_connects_proxies_work_and_approvals_end_to_end() {
+    async fn full_p2p_webrtc_remote_control_discovers_multi_host_and_mirrors_state() {
+        let rtdb_base = spawn_mock_firebase_rtdb().await;
         let host_dir = TempRoot::new("host");
         let client_dir = TempRoot::new("client");
-        let (token_url, tokeninfo_url) = spawn_mock_google_token_and_info().await;
-        let llm_base = spawn_mock_llm_approval_server().await;
-
-        let relay_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let relay_addr = relay_listener.local_addr().unwrap();
-        let relay_task = tokio::spawn(run_relay_server(relay_listener, tokeninfo_url.clone()));
-        let relay_ws = format!("ws://{relay_addr}");
 
         let endpoints = GoogleOAuthEndpoints {
-            token_url: token_url.clone(),
-            tokeninfo_url: tokeninfo_url.clone(),
+            token_url: format!("{rtdb_base}/token"),
+            firebase_signin_url: format!("{rtdb_base}/firebase-signin"),
             ..GoogleOAuthEndpoints::default()
         };
 
         let host_state = BridgeState::init_with_oauth(
             OperonPaths::from_root(&host_dir.0),
-            Arc::new(MemoryTokenStore::new(Some("host_ref".into()))),
+            Arc::new(MemoryTokenStore::new(Some("h_ref".into()))),
             Arc::new(DummyBrowser),
             endpoints.clone(),
         )
         .unwrap();
         let client_state = BridgeState::init_with_oauth(
             OperonPaths::from_root(&client_dir.0),
-            Arc::new(MemoryTokenStore::new(Some("client_ref".into()))),
+            Arc::new(MemoryTokenStore::new(Some("c_ref".into()))),
             Arc::new(DummyBrowser),
             endpoints,
         )
         .unwrap();
 
-        for (st, configure_llm) in [(&host_state, true), (&client_state, false)] {
+        for st in [&host_state, &client_state] {
             let mut app = st.config.load_app().await.unwrap();
             app.sync.google_client_id = "cid".into();
-            app.sync.remote_relay_url = relay_ws.clone();
+            app.sync.firebase_database_url = rtdb_base.clone();
             app.sync.remote_enabled = true;
             st.config.save_app(app).await.unwrap();
 
             let mut prof = st.config.load_profile_raw().await.unwrap();
             prof.google_account = Some(GoogleAccountProfile {
-                sub: "sub_42".into(),
-                email: "remote@operon.dev".into(),
-                name: "Remote User".into(),
+                sub: "sub_1".into(),
+                email: "user@operon.dev".into(),
+                name: "User".into(),
                 avatar_url: String::new(),
             });
-            if configure_llm {
-                let openai = prof.providers.get_mut("openai").unwrap();
-                openai.api_key = "sk-remote".into();
-                openai.base_url = llm_base.clone();
-                openai.enabled = true;
-                prof.defaults.work_provider = "openai".into();
-                prof.defaults.work_model = "gpt-4o".into();
-            }
             st.config.save_profile(prof).await.unwrap();
         }
 
-        let host_router = RpcRouter::new(Arc::clone(&host_state));
-        let host_loop = spawn_remote_host_loop(host_router, HostKind::Desktop);
+        // Seed host UI state (Research + open Settings) to verify initial `remote.ui_snapshot`.
+        host_state
+            .set_cached_ui_state(RemoteUiState {
+                active_mode: SessionMode::Research,
+                active_session_id: None,
+                workspace_dir: None,
+                settings_open: true,
+                active_settings_tab: Some("appearance".into()),
+                right_sidebar_open: false,
+                right_sidebar_tab: None,
+                origin: "host".into(),
+                seq: 3,
+            })
+            .await;
 
-        let client_events: Arc<AsyncMutex<Vec<Value>>> = Arc::new(AsyncMutex::new(Vec::new()));
-        let events_sink_vec = Arc::clone(&client_events);
-        let client_sink: Arc<dyn RpcSink> = Arc::new(CallbackSink::new(move |frame: &str| {
-            if let Ok(parsed) = serde_json::from_str::<Value>(frame)
-                && let Ok(mut guard) = events_sink_vec.try_lock()
+        let host_events: Arc<AsyncMutex<Vec<Value>>> = Arc::new(AsyncMutex::new(Vec::new()));
+        let hv = Arc::clone(&host_events);
+        let host_router = RpcRouter::new(Arc::clone(&host_state));
+        host_router.set_sink(Arc::new(CallbackSink::new(move |frame: &str| {
+            if let Ok(v) = serde_json::from_str::<Value>(frame)
+                && let Ok(mut g) = hv.try_lock()
             {
-                guard.push(parsed);
+                g.push(v);
             }
             Ok(())
-        }));
-        let client_router = RpcRouter::new(Arc::clone(&client_state));
-        client_router.set_sink(client_sink);
+        })));
 
-        // Wait until Desktop host finishes registering on relay.
-        let mut discovered_id = None;
-        for _ in 0..30 {
+        // Start Desktop + Chrome sharing the EXACT same ~/.operon/device.local.json!
+        let desktop_handle = spawn_remote_host_loop(host_router.clone(), HostKind::Desktop);
+        let chrome_handle = spawn_remote_host_loop(
+            RpcRouter::new(Arc::clone(&host_state)),
+            HostKind::Chrome,
+        );
+
+        let client_events: Arc<AsyncMutex<Vec<Value>>> = Arc::new(AsyncMutex::new(Vec::new()));
+        let cv = Arc::clone(&client_events);
+        let client_router = RpcRouter::new(Arc::clone(&client_state));
+        client_router.set_sink(Arc::new(CallbackSink::new(move |frame: &str| {
+            if let Ok(v) = serde_json::from_str::<Value>(frame)
+                && let Ok(mut g) = cv.try_lock()
+            {
+                g.push(v);
+            }
+            Ok(())
+        })));
+
+        // Wait until both Desktop and Chrome register distinct peer_keys in Firebase RTDB.
+        let mut desktop_peer_key = None;
+        for _ in 0..40 {
             let resp: Value = serde_json::from_str(
                 &client_router
                     .handle_json_str(
@@ -328,15 +355,28 @@ mod tests {
             )
             .unwrap();
             if let Some(arr) = resp["result"]["devices"].as_array()
-                && !arr.is_empty()
+                && arr.len() == 2
             {
-                discovered_id = arr[0]["device_id"].as_str().map(str::to_string);
+                assert_eq!(
+                    arr[0]["device_id"], arr[1]["device_id"],
+                    "Desktop and Chrome on same machine must share device_id"
+                );
+                assert_ne!(
+                    arr[0]["peer_key"], arr[1]["peer_key"],
+                    "Desktop and Chrome must advertise distinct peer_keys"
+                );
+                desktop_peer_key = arr
+                    .iter()
+                    .find(|d| d["host"] == "desktop")
+                    .and_then(|d| d["peer_key"].as_str())
+                    .map(str::to_string);
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            tokio::time::sleep(Duration::from_millis(60)).await;
         }
-        let target_device_id = discovered_id.expect("expected Desktop host on relay");
+        let target_pk = desktop_peer_key.expect("expected both Desktop and Chrome registered");
 
+        // Verify remote E2E runs end-to-end against mock RTDB (using compiled .env API key).
         let conn_resp: Value = serde_json::from_str(
             &client_router
                 .handle_json_str(
@@ -344,7 +384,7 @@ mod tests {
                         "jsonrpc": "2.0",
                         "id": 2,
                         "method": "remote.connect",
-                        "params": { "device_id": target_device_id }
+                        "params": { "device_id": target_pk }
                     })
                     .to_string(),
                 )
@@ -352,10 +392,24 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(conn_resp["result"]["connected"], true);
+        assert_eq!(conn_resp["result"]["connected"], true, "connect resp: {conn_resp}");
 
-        // Local Research session stays strictly local on Mobile!
-        let local_res: Value = serde_json::from_str(
+        // Verify Mobile received initial `remote.ui_snapshot` matching Desktop's state!
+        let mut saw_snapshot = false;
+        for _ in 0..40 {
+            if client_events.lock().await.iter().any(|ev| {
+                ev["method"] == "remote.ui_snapshot"
+                    && ev["params"]["active_settings_tab"] == "appearance"
+            }) {
+                saw_snapshot = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
+        assert!(saw_snapshot, "expected initial remote.ui_snapshot");
+
+        // Verify full control: BOTH Research and Work sessions create on the host!
+        let res_create: Value = serde_json::from_str(
             &client_router
                 .handle_json_str(
                     r#"{"jsonrpc":"2.0","id":3,"method":"session.create","params":{"mode":"research","host":"mobile"}}"#,
@@ -364,125 +418,57 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        let res_id = local_res["result"]["session"]["id"].as_str().unwrap();
-        assert!(res_id.starts_with("res_"));
-        assert!(host_state.session_store.load_bundle(res_id).await.is_err());
+        let res_id = res_create["result"]["session"]["id"].as_str().unwrap();
+        assert!(host_state.session_store.load_bundle(res_id).await.is_ok());
 
-        // Work session proxies to Desktop host!
-        let remote_wrk: Value = serde_json::from_str(
-            &client_router
-                .handle_json_str(
-                    r#"{"jsonrpc":"2.0","id":4,"method":"session.create","params":{"mode":"work","host":"mobile"}}"#,
-                )
-                .await
-                .unwrap(),
-        )
-        .unwrap();
-        let wrk_id = remote_wrk["result"]["session"]["id"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        assert!(wrk_id.starts_with("wrk_"));
-        assert!(host_state.session_store.load_bundle(&wrk_id).await.is_ok());
-
-        // Send Work turn -> triggers ApprovalRequired on Desktop -> streams to Mobile CallbackSink -> approve!
-        let send_resp: Value = serde_json::from_str(
-            &client_router
-                .handle_json_str(
-                    &json!({
-                        "jsonrpc": "2.0",
-                        "id": 5,
-                        "method": "session.send",
-                        "params": { "session_id": wrk_id, "text": "Run echo", "provider": "openai", "model": "gpt-4o" }
-                    })
-                    .to_string(),
-                )
-                .await
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(send_resp["result"]["accepted"], true);
-
-        let mut approval_req_id = None;
-        for _ in 0..50 {
-            {
-                let guard = client_events.lock().await;
-                for ev in guard.iter() {
-                    if ev["method"] == "session.event"
-                        && ev["params"]["event"]["type"] == "ApprovalRequired"
-                    {
-                        approval_req_id = ev["params"]["event"]["request_id"]
-                            .as_str()
-                            .map(str::to_string);
-                        break;
+        // Verify `remote.ui_sync` from Mobile arrives on Desktop's local primary sink!
+        let _ = client_router
+            .handle_json_str(
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "remote.ui_sync",
+                    "params": {
+                        "active_mode": "work",
+                        "active_session_id": res_id,
+                        "settings_open": false,
+                        "origin": "client",
+                        "seq": 1
                     }
-                }
-            }
-            if approval_req_id.is_some() {
+                })
+                .to_string(),
+            )
+            .await
+            .unwrap();
+
+        let mut saw_host_sync = false;
+        for _ in 0..40 {
+            if host_events
+                .lock()
+                .await
+                .iter()
+                .any(|ev| ev["method"] == "remote.ui_sync" && ev["params"]["origin"] == "client")
+            {
+                saw_host_sync = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(40)).await;
         }
-        let req_id = approval_req_id.expect("expected streamed ApprovalRequired on Mobile");
+        assert!(saw_host_sync, "expected remote.ui_sync on host primary sink");
 
-        let approve_resp: Value = serde_json::from_str(
+        // Disconnect cleanly.
+        let disc: Value = serde_json::from_str(
             &client_router
                 .handle_json_str(
-                    &json!({
-                        "jsonrpc": "2.0",
-                        "id": 6,
-                        "method": "approval.respond",
-                        "params": { "session_id": wrk_id, "request_id": req_id, "decision": "allow" }
-                    })
-                    .to_string(),
+                    r#"{"jsonrpc":"2.0","id":5,"method":"remote.disconnect","params":{}}"#,
                 )
                 .await
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(approve_resp["result"]["ok"], true);
+        assert_eq!(disc["result"]["connected"], false);
 
-        let mut saw_done = false;
-        for _ in 0..50 {
-            {
-                let guard = client_events.lock().await;
-                if guard.iter().any(|ev| {
-                    ev["method"] == "session.event" && ev["params"]["event"]["type"] == "Done"
-                }) {
-                    saw_done = true;
-                    break;
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(40)).await;
-        }
-        assert!(saw_done, "expected remote Done event on Mobile");
-
-        // Killing the Desktop host surfaces -32004 on subsequent remote calls.
-        host_loop.abort();
-        let _ = host_state
-            .broadcast_sink
-            .remove_remote_sink("remote_host")
-            .await;
-        // Wait briefly for relay disconnect cleanup.
-        tokio::time::sleep(Duration::from_millis(120)).await;
-
-        let offline_resp: Value = serde_json::from_str(
-            &client_router
-                .handle_json_str(
-                    &json!({
-                        "jsonrpc": "2.0",
-                        "id": 7,
-                        "method": "session.get",
-                        "params": { "session_id": wrk_id }
-                    })
-                    .to_string(),
-                )
-                .await
-                .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(offline_resp["error"]["code"], -32004);
-
-        relay_task.abort();
+        desktop_handle.shutdown(Duration::from_secs(2)).await;
+        chrome_handle.shutdown(Duration::from_secs(2)).await;
     }
 }

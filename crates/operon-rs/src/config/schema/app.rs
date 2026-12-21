@@ -207,12 +207,12 @@ pub struct AppSyncConfig {
     /// Optional Google OAuth 2.0 Client Secret for Desktop/Installed OAuth clients that expect one.
     #[serde(default)]
     pub google_client_secret: String,
-    /// Whether Desktop / VS Code connects outbound to the Remote Control relay when signed in.
+    /// Whether Desktop / VS Code / Chrome exposes Remote Control over P2P WebRTC when signed in.
     #[serde(default = "default_remote_enabled")]
     pub remote_enabled: bool,
-    /// WebSocket URL (`wss://...` or `ws://...`) of the stateless `operon-relay` server.
+    /// Optional Firebase Realtime Database URL override (defaults to compile-time `OPERON_FIREBASE_DATABASE_URL`).
     #[serde(default)]
-    pub remote_relay_url: String,
+    pub firebase_database_url: String,
 }
 
 impl Default for AppSyncConfig {
@@ -223,7 +223,7 @@ impl Default for AppSyncConfig {
             google_client_id: String::new(),
             google_client_secret: String::new(),
             remote_enabled: true,
-            remote_relay_url: String::new(),
+            firebase_database_url: String::new(),
         }
     }
 }

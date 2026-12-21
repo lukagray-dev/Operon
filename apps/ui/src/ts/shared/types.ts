@@ -783,14 +783,51 @@ export interface SyncNowResult {
   deleted?: number;
 }
 
-/** Paired Desktop / VS Code host descriptor returned by `remote.devices`. */
+/** Paired Desktop / VS Code / Chrome host descriptor returned by `remote.devices`. */
 export interface RemoteDeviceInfo {
   device_id: string;
+  peer_key?: string;
   name: string;
   host: HostKind;
   workspace_dir?: string | null;
   online: boolean;
   last_seen_ms?: number | null;
+}
+
+/** Mirrored UI navigation state exchanged between host and Mobile for AnyDesk control. */
+export interface RemoteUiState {
+  active_mode: SessionMode;
+  active_session_id?: string | null;
+  workspace_dir?: string | null;
+  settings_open: boolean;
+  active_settings_tab?: string | null;
+  right_sidebar_open: boolean;
+  right_sidebar_tab?: string | null;
+  origin: "host" | "client";
+  seq: number;
+}
+
+/** Host descriptor returned by `remote.host_info`. */
+export interface RemoteHostInfo {
+  device_id: string;
+  peer_key: string;
+  name: string;
+  host: HostKind;
+  os: string;
+  version: string;
+  workspace_dir?: string | null;
+}
+
+/** Notification emitted on Mobile when the active P2P connection drops. */
+export interface RemoteDisconnectedNotification {
+  device_id: string | null;
+  reason?: string;
+}
+
+/** Notification emitted on Desktop/VS Code/Chrome when a Mobile peer takes/releases control. */
+export interface RemoteHostConnectionNotification {
+  controlled: boolean;
+  peer_name?: string | null;
 }
 
 /** Result returned by `remote.devices`. */

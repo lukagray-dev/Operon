@@ -56,11 +56,17 @@ test("Summary opens in both modes and requires a connected cockpit on mobile", (
     appState.initHostDefaults(host);
     assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
     for (const session of SAMPLE_SESSIONS) {
+      if (host === "mobile" && session.mode === "work") {
+        appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
+      }
       appState.setActiveMode(session.mode);
       appState.selectSession(session.id, session.workspace_dir);
       if (host === "mobile") {
+        appState.setRemoteStatus({ connected: false, deviceId: null });
         assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), false);
         appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
+        appState.setActiveMode(session.mode);
+        appState.selectSession(session.id, session.workspace_dir);
       }
       assert.equal(isSummaryPanelEligible(appState.getSnapshot(), SAMPLE_SESSIONS), true);
       appState.setOverviewOpen(true);

@@ -34,9 +34,28 @@ enum FramingMode {
     NativeMessaging,
 }
 
-fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DaemonCliOptions {
+    mode: FramingMode,
+    host_kind: HostKind,
+}
+
+fn parse_host_kind(raw: &str) -> Result<HostKind, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "desktop" => Ok(HostKind::Desktop),
+        "vscode" => Ok(HostKind::VsCode),
+        "chrome" => Ok(HostKind::Chrome),
+        other => Err(format!(
+            "invalid --host value '{other}': expected desktop, vscode, or chrome"
+        )),
+    }
+}
+
+fn parse_args(args: &[String]) -> Result<Option<DaemonCliOptions>, String> {
     let mut mode = FramingMode::StdioLines;
+    let mut explicit_host: Option<HostKind> = None;
     let mut skip_next_hwnd = false;
+    let mut expect_host_value = false;
 
     for arg in args {
         if skip_next_hwnd {
@@ -45,10 +64,19 @@ fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
             mode = FramingMode::NativeMessaging;
             continue;
         }
+        if expect_host_value {
+            expect_host_value = false;
+            explicit_host = Some(parse_host_kind(arg)?);
+            continue;
+        }
 
         match arg.as_str() {
             "--stdio" => mode = FramingMode::StdioLines,
             "--native-messaging" => mode = FramingMode::NativeMessaging,
+            "--host" => expect_host_value = true,
+            host_arg if host_arg.starts_with("--host=") => {
+                explicit_host = Some(parse_host_kind(&host_arg["--host=".len()..])?);
+            }
             "--version" | "-V" => {
                 println!("operon {DAEMON_VERSION}");
                 return Ok(None);
@@ -57,9 +85,10 @@ fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
                 println!(
                     "operon {DAEMON_VERSION}\n\
                      Headless JSON-RPC 2.0 daemon for Operon.\n\n\
-                     USAGE:\n  operon [--stdio | --native-messaging]\n\n\
+                     USAGE:\n  operon [--stdio | --native-messaging] [--host desktop|vscode|chrome]\n\n\
                      FLAGS:\n  --stdio             Newline-delimited JSON-RPC 2.0 (default)\n  \
                      --native-messaging  Chrome/Edge 4-byte LE length-prefixed framing\n  \
+                     --host <kind>       Advertised Remote Control host identity\n  \
                      -V, --version       Print version\n  -h, --help          Print help"
                 );
                 return Ok(None);
@@ -85,8 +114,16 @@ fn parse_args(args: &[String]) -> Result<Option<FramingMode>, String> {
     if skip_next_hwnd {
         return Err("missing value for --parent-window".to_string());
     }
+    if expect_host_value {
+        return Err("missing value for --host".to_string());
+    }
 
-    Ok(Some(mode))
+    let host_kind = explicit_host.unwrap_or(match mode {
+        FramingMode::StdioLines => HostKind::Desktop,
+        FramingMode::NativeMessaging => HostKind::Chrome,
+    });
+
+    Ok(Some(DaemonCliOptions { mode, host_kind }))
 }
 
 /// Runs async multiplexed newline-delimited JSON-RPC 2.0 over `reader` and `sink`.
@@ -189,15 +226,17 @@ fn init_stderr_tracing() {
 }
 
 async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
-    mode: FramingMode,
+    opts: DaemonCliOptions,
     router: RpcRouter,
     stdout: W,
 ) -> io::Result<()> {
+    let mode = opts.mode;
     let sink: Arc<dyn RpcSink> = match mode {
         FramingMode::StdioLines => Arc::new(LineSink::new(stdout)),
         FramingMode::NativeMessaging => Arc::new(NativeMessagingSink::new(stdout)),
     };
     router.set_sink(Arc::clone(&sink));
+    router.state().set_host_kind(opts.host_kind);
     router
         .state()
         .set_native_messaging(mode == FramingMode::NativeMessaging);
@@ -235,11 +274,8 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
             }
         })
     });
-    let remote_host_handle = if mode == FramingMode::StdioLines {
-        Some(spawn_remote_host_loop(router.clone(), HostKind::Desktop))
-    } else {
-        None
-    };
+    // Start P2P WebRTC Remote Control host loop for Desktop, VS Code, AND Chrome!
+    let remote_host_handle = spawn_remote_host_loop(router.clone(), opts.host_kind);
 
     let stdin = tokio::io::stdin();
     let result = match mode {
@@ -259,9 +295,10 @@ async fn run_daemon<W: AsyncWrite + Unpin + Send + 'static>(
     if let Some(handle) = inbound_handle {
         handle.abort();
     }
-    if let Some(handle) = remote_host_handle {
-        handle.abort();
-    }
+    // Gracefully send `Bye` and flip Firebase RTDB presence `online: false` before exiting.
+    remote_host_handle
+        .shutdown(std::time::Duration::from_millis(1500))
+        .await;
     if let Some(handle) = pump_handle {
         handle.abort();
     }
@@ -274,8 +311,8 @@ async fn main() {
     init_stderr_tracing();
 
     let args: Vec<String> = env::args().skip(1).collect();
-    let mode = match parse_args(&args) {
-        Ok(Some(mode)) => mode,
+    let opts = match parse_args(&args) {
+        Ok(Some(opts)) => opts,
         Ok(None) => return,
         Err(err) => {
             eprintln!("error: {err}");
@@ -291,7 +328,7 @@ async fn main() {
         }
     };
 
-    if let Err(err) = run_daemon(mode, router, tokio::io::stdout()).await {
+    if let Err(err) = run_daemon(opts, router, tokio::io::stdout()).await {
         eprintln!("operon daemon exited with I/O error: {err}");
         process::exit(1);
     }
@@ -392,7 +429,10 @@ mod tests {
         let args = vec!["chrome-extension://abcdefg/".to_string()];
         assert_eq!(
             parse_args(&args).unwrap(),
-            Some(FramingMode::NativeMessaging)
+            Some(DaemonCliOptions {
+                mode: FramingMode::NativeMessaging,
+                host_kind: HostKind::Chrome,
+            })
         );
     }
 
@@ -404,7 +444,10 @@ mod tests {
         ];
         assert_eq!(
             parse_args(&args).unwrap(),
-            Some(FramingMode::NativeMessaging)
+            Some(DaemonCliOptions {
+                mode: FramingMode::NativeMessaging,
+                host_kind: HostKind::Chrome,
+            })
         );
 
         let split_args = vec![
@@ -414,10 +457,24 @@ mod tests {
         ];
         assert_eq!(
             parse_args(&split_args).unwrap(),
-            Some(FramingMode::NativeMessaging)
+            Some(DaemonCliOptions {
+                mode: FramingMode::NativeMessaging,
+                host_kind: HostKind::Chrome,
+            })
+        );
+
+        let vscode_args = vec!["--stdio".to_string(), "--host".to_string(), "vscode".to_string()];
+        assert_eq!(
+            parse_args(&vscode_args).unwrap(),
+            Some(DaemonCliOptions {
+                mode: FramingMode::StdioLines,
+                host_kind: HostKind::VsCode,
+            })
         );
 
         assert!(parse_args(&["--unknown-flag".to_string()]).is_err());
         assert!(parse_args(&["--parent-window".to_string()]).is_err());
+        assert!(parse_args(&["--host".to_string()]).is_err());
+        assert!(parse_args(&["--host=mobile".to_string()]).is_err());
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! How it connects:
 //! - Uses `config` (`OperonPaths`, `index.json`, `atomic`) and `session::store` metadata.
-//! - Provides the Google ID token to `operon-bridge` for remote-control WebSocket relay auth.
+//! - Supplies Google ID tokens & exchanged Firebase Auth sessions to `operon-bridge::remote`.
 
 pub mod device;
 pub mod drive;

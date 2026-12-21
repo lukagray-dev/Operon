@@ -11,7 +11,7 @@
 //!
 //! How it connects:
 //! - Updates `google_account` in `config/profile.json` via `ConfigStore`.
-//! - Supplies access tokens to `sync::drive` and Google ID tokens to `operon-bridge::remote`.
+//! - Supplies access tokens to `sync::drive` and Firebase Auth sessions to `operon-bridge::remote`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -40,6 +40,74 @@ pub const GOOGLE_OAUTH_SCOPES: &str =
 pub const GOOGLE_CLIENT_ID_ENV: &str = "OPERON_GOOGLE_CLIENT_ID";
 /// Optional environment variable supplying a Desktop/Installed OAuth Client Secret.
 pub const GOOGLE_CLIENT_SECRET_ENV: &str = "OPERON_GOOGLE_CLIENT_SECRET";
+/// Environment variable supplying the Firebase Web API key for `accounts:signInWithIdp`.
+pub const FIREBASE_API_KEY_ENV: &str = "OPERON_FIREBASE_API_KEY";
+/// Environment variable supplying the Firebase Realtime Database root URL.
+pub const FIREBASE_DATABASE_URL_ENV: &str = "OPERON_FIREBASE_DATABASE_URL";
+
+/// Resolved Firebase Auth + Realtime Database configuration for P2P signaling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirebaseConfig {
+    /// Firebase Web API key (`OPERON_FIREBASE_API_KEY`).
+    pub api_key: String,
+    /// Firebase Realtime Database root URL without trailing slash.
+    pub database_url: String,
+}
+
+/// Active Firebase Auth session obtained by silently exchanging the Google OAuth `id_token`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirebaseSession {
+    /// Stable per-user Firebase Auth UID (`localId`).
+    pub uid: String,
+    /// Firebase Auth ID token passed as `?auth=<id_token>` to RTDB REST/SSE requests.
+    pub id_token: String,
+    /// Firebase Auth refresh token used to mint new Firebase ID tokens silently.
+    pub refresh_token: Option<String>,
+    /// Expiration epoch seconds.
+    pub expires_at_epoch: u64,
+}
+
+/// Resolves Firebase Auth & RTDB config (`env` -> `config.sync.firebase_database_url` -> `option_env!`).
+#[must_use]
+pub fn resolve_firebase_config(
+    app_cfg: &crate::config::schema::AppConfig,
+) -> Option<FirebaseConfig> {
+    let api_key = std::env::var(FIREBASE_API_KEY_ENV)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            option_env!("OPERON_FIREBASE_API_KEY")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })?;
+
+    let raw_db_url = std::env::var(FIREBASE_DATABASE_URL_ENV)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let cfg = app_cfg.sync.firebase_database_url.trim();
+            (!cfg.is_empty()).then(|| cfg.to_string())
+        })
+        .or_else(|| {
+            option_env!("OPERON_FIREBASE_DATABASE_URL")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })?;
+
+    let database_url = raw_db_url.trim_end_matches('/').to_string();
+    if !(database_url.starts_with("https://") || database_url.starts_with("http://")) {
+        return None;
+    }
+
+    Some(FirebaseConfig {
+        api_key,
+        database_url,
+    })
+}
 
 /// Keyring service identifier shared across Desktop (`operon` daemon & Tauri Desktop).
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -85,7 +153,7 @@ pub struct VerifiedIdTokenClaims {
     pub exp: Option<u64>,
 }
 
-/// Configurable Google OAuth2 / OIDC endpoints (overridable in unit/integration tests).
+/// Configurable Google OAuth2 / OIDC & Firebase Auth endpoints (overridable in tests).
 #[derive(Debug, Clone)]
 pub struct GoogleOAuthEndpoints {
     /// Browser authorization consent endpoint.
@@ -98,6 +166,10 @@ pub struct GoogleOAuthEndpoints {
     pub revoke_url: String,
     /// Google ID token verification endpoint.
     pub tokeninfo_url: String,
+    /// Firebase Auth REST `accounts:signInWithIdp` endpoint.
+    pub firebase_signin_url: String,
+    /// Firebase Secure Token refresh endpoint.
+    pub firebase_token_url: String,
 }
 
 impl Default for GoogleOAuthEndpoints {
@@ -108,6 +180,9 @@ impl Default for GoogleOAuthEndpoints {
             userinfo_url: "https://openidconnect.googleapis.com/v1/userinfo".to_string(),
             revoke_url: "https://oauth2.googleapis.com/revoke".to_string(),
             tokeninfo_url: "https://oauth2.googleapis.com/tokeninfo".to_string(),
+            firebase_signin_url:
+                "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp".to_string(),
+            firebase_token_url: "https://securetoken.googleapis.com/v1/token".to_string(),
         }
     }
 }
@@ -362,6 +437,28 @@ struct GoogleTokenInfoRaw {
     exp: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct FirebaseSignInResponse {
+    #[serde(rename = "localId")]
+    local_id: String,
+    #[serde(rename = "idToken")]
+    id_token: String,
+    #[serde(default, rename = "refreshToken")]
+    refresh_token: Option<String>,
+    #[serde(default, rename = "expiresIn")]
+    expires_in: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FirebaseRefreshResponse {
+    user_id: String,
+    id_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    #[serde(default)]
+    expires_in: Option<String>,
+}
+
 /// Stateful Google OAuth 2.0 PKCE coordinator shared across `sync::drive` and `remote`.
 pub struct GoogleAuthManager {
     config: ConfigStore,
@@ -371,6 +468,8 @@ pub struct GoogleAuthManager {
     endpoints: GoogleOAuthEndpoints,
     cache: Arc<RwLock<Option<CachedTokenSet>>>,
     refresh_lock: Arc<AsyncMutex<()>>,
+    firebase_cache: Arc<RwLock<Option<FirebaseSession>>>,
+    firebase_refresh_lock: Arc<AsyncMutex<()>>,
 }
 
 impl std::fmt::Debug for GoogleAuthManager {
@@ -422,6 +521,8 @@ impl GoogleAuthManager {
             endpoints,
             cache: Arc::new(RwLock::new(None)),
             refresh_lock: Arc::new(AsyncMutex::new(())),
+            firebase_cache: Arc::new(RwLock::new(None)),
+            firebase_refresh_lock: Arc::new(AsyncMutex::new(())),
         }
     }
 
@@ -540,6 +641,7 @@ impl GoogleAuthManager {
 
         self.token_store.delete_refresh_token()?;
         *self.cache.write().await = None;
+        *self.firebase_cache.write().await = None;
 
         let mut profile = self.config.load_profile_raw().await?;
         if profile.google_account.is_some() {
@@ -558,7 +660,7 @@ impl GoogleAuthManager {
         Ok(self.get_or_refresh_tokens(false).await?.access_token)
     }
 
-    /// Returns a fresh, non-expired Google OpenID `id_token` for `operon-relay` authentication.
+    /// Returns a fresh, non-expired Google OpenID `id_token` for Firebase Auth exchange.
     pub async fn get_valid_id_token(&self) -> Result<String> {
         let tokens = self.get_or_refresh_tokens(true).await?;
         tokens.id_token.ok_or_else(|| {
@@ -566,6 +668,163 @@ impl GoogleAuthManager {
                 "Google OAuth token response did not include an id_token; please sign in again"
                     .to_string(),
             )
+        })
+    }
+
+    /// Silently exchanges the user's Google `id_token` for a scoped Firebase Auth session
+    /// (`accounts:signInWithIdp`) so every device sharing the Google account shares one
+    /// private RTDB `/users/{uid}` namespace with zero second login UI.
+    pub async fn get_valid_firebase_session(&self) -> Result<FirebaseSession> {
+        {
+            let guard = self.firebase_cache.read().await;
+            if let Some(session) = guard.as_ref()
+                && session.expires_at_epoch > now_epoch_secs() + TOKEN_REFRESH_MARGIN_SECS
+            {
+                return Ok(session.clone());
+            }
+        }
+
+        let _lock = self.firebase_refresh_lock.lock().await;
+        {
+            let guard = self.firebase_cache.read().await;
+            if let Some(session) = guard.as_ref()
+                && session.expires_at_epoch > now_epoch_secs() + TOKEN_REFRESH_MARGIN_SECS
+            {
+                return Ok(session.clone());
+            }
+        }
+
+        let app_cfg = self.config.load_app().await.unwrap_or_default();
+        let fb_cfg = resolve_firebase_config(&app_cfg).ok_or_else(|| {
+            OperonError::Validation(
+                "Firebase signaling is not configured (OPERON_FIREBASE_API_KEY / OPERON_FIREBASE_DATABASE_URL unset)."
+                    .to_string(),
+            )
+        })?;
+
+        // Fast path: refresh cached Firebase session using its refresh_token.
+        let prev_refresh = self
+            .firebase_cache
+            .read()
+            .await
+            .as_ref()
+            .and_then(|s| s.refresh_token.clone());
+        if let Some(rt) = prev_refresh
+            && let Ok(refreshed) = self.refresh_firebase_session(&fb_cfg.api_key, &rt).await
+        {
+            *self.firebase_cache.write().await = Some(refreshed.clone());
+            return Ok(refreshed);
+        }
+
+        let google_id_token = self.get_valid_id_token().await?;
+        let session = self
+            .exchange_google_id_token_for_firebase(&fb_cfg.api_key, &google_id_token)
+            .await?;
+        *self.firebase_cache.write().await = Some(session.clone());
+        Ok(session)
+    }
+
+    async fn exchange_google_id_token_for_firebase(
+        &self,
+        api_key: &str,
+        google_id_token: &str,
+    ) -> Result<FirebaseSession> {
+        let mut url = Url::parse(&self.endpoints.firebase_signin_url)
+            .map_err(|e| OperonError::Validation(format!("invalid firebase_signin_url: {e}")))?;
+        url.query_pairs_mut().append_pair("key", api_key);
+
+        let post_body = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("id_token", google_id_token)
+            .append_pair("providerId", "google.com")
+            .finish();
+
+        let payload = serde_json::json!({
+            "postBody": post_body,
+            "requestUri": "http://localhost",
+            "returnIdpCredential": false,
+            "returnSecureToken": true,
+        });
+
+        let resp = self.http.client().post(url).json(&payload).send().await?;
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(OperonError::AuthRequired(format!(
+                "Firebase signInWithIdp failed (HTTP {status}): {}",
+                truncate_diagnostic(&body)
+            )));
+        }
+
+        let parsed: FirebaseSignInResponse = serde_json::from_str(&body)
+            .map_err(|e| OperonError::json("Firebase signInWithIdp response", e))?;
+        if parsed.local_id.trim().is_empty() || parsed.id_token.trim().is_empty() {
+            return Err(OperonError::AuthRequired(
+                "Firebase signInWithIdp response omitted localId or idToken".to_string(),
+            ));
+        }
+
+        let expires_in = parsed
+            .expires_in
+            .as_deref()
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(3600);
+        Ok(FirebaseSession {
+            uid: parsed.local_id,
+            id_token: parsed.id_token,
+            refresh_token: parsed.refresh_token.filter(|s| !s.trim().is_empty()),
+            expires_at_epoch: now_epoch_secs() + expires_in,
+        })
+    }
+
+    async fn refresh_firebase_session(
+        &self,
+        api_key: &str,
+        refresh_token: &str,
+    ) -> Result<FirebaseSession> {
+        let mut url = Url::parse(&self.endpoints.firebase_token_url)
+            .map_err(|e| OperonError::Validation(format!("invalid firebase_token_url: {e}")))?;
+        url.query_pairs_mut().append_pair("key", api_key);
+
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", "refresh_token")
+            .append_pair("refresh_token", refresh_token)
+            .finish();
+
+        let resp = self
+            .http
+            .client()
+            .post(url)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(form)
+            .send()
+            .await?;
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(OperonError::AuthRequired(format!(
+                "Firebase token refresh failed (HTTP {status}): {}",
+                truncate_diagnostic(&body)
+            )));
+        }
+
+        let parsed: FirebaseRefreshResponse = serde_json::from_str(&body)
+            .map_err(|e| OperonError::json("Firebase refresh token response", e))?;
+        let expires_in = parsed
+            .expires_in
+            .as_deref()
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(3600);
+        Ok(FirebaseSession {
+            uid: parsed.user_id,
+            id_token: parsed.id_token,
+            refresh_token: parsed
+                .refresh_token
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| Some(refresh_token.to_string())),
+            expires_at_epoch: now_epoch_secs() + expires_in,
         })
     }
 
@@ -1256,6 +1515,8 @@ mod tests {
             userinfo_url: format!("http://{addr}/userinfo"),
             revoke_url: format!("http://{addr}/revoke"),
             tokeninfo_url: format!("http://{addr}/tokeninfo"),
+            firebase_signin_url: format!("http://{addr}/firebase-signin"),
+            firebase_token_url: format!("http://{addr}/firebase-token"),
         };
 
         let mgr = Arc::new(GoogleAuthManager::new(
@@ -1309,5 +1570,136 @@ mod tests {
                 .google_account
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn firebase_session_exchanges_caches_refreshes_and_clears_on_signout() {
+        let env = TempEnv::new("firebase");
+        let signin_hits = Arc::new(AtomicUsize::new(0));
+        let refresh_hits = Arc::new(AtomicUsize::new(0));
+        let s_hits = Arc::clone(&signin_hits);
+        let r_hits = Arc::clone(&refresh_hits);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let s_hits = Arc::clone(&s_hits);
+                let r_hits = Arc::clone(&r_hits);
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut buf = [0_u8; 4096];
+                    let mut hend = None;
+                    let mut content_len = 0_usize;
+                    loop {
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                        if hend.is_none()
+                            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
+                        {
+                            hend = Some(pos + 4);
+                            let head = String::from_utf8_lossy(&raw[..pos + 4]);
+                            for line in head.lines() {
+                                if let Some((k, v)) = line.split_once(':')
+                                    && k.trim().eq_ignore_ascii_case("content-length")
+                                {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if let Some(h) = hend
+                            && raw.len() >= h + content_len
+                        {
+                            break;
+                        }
+                    }
+
+                    let req_str = String::from_utf8_lossy(&raw);
+                    let first_line = req_str.lines().next().unwrap_or("");
+                    let body = if first_line.starts_with("POST /token") {
+                        serde_json::json!({
+                            "access_token": "g_acc",
+                            "id_token": "g_id_tok",
+                            "expires_in": 3600
+                        })
+                        .to_string()
+                    } else if first_line.starts_with("POST /firebase-signin") {
+                        let n = s_hits.fetch_add(1, Ordering::SeqCst) + 1;
+                        serde_json::json!({
+                            "localId": "fb_uid_99",
+                            "idToken": format!("fb_id_{n}"),
+                            "refreshToken": format!("fb_rt_{n}"),
+                            "expiresIn": "3600"
+                        })
+                        .to_string()
+                    } else if first_line.starts_with("POST /firebase-token") {
+                        let n = r_hits.fetch_add(1, Ordering::SeqCst) + 1;
+                        serde_json::json!({
+                            "user_id": "fb_uid_99",
+                            "id_token": format!("fb_id_ref_{n}"),
+                            "refresh_token": format!("fb_rt_ref_{n}"),
+                            "expires_in": "3600"
+                        })
+                        .to_string()
+                    } else {
+                        "{}".to_string()
+                    };
+
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let mut app_cfg = env.config.load_app().await.unwrap();
+        app_cfg.sync.google_client_id = "cid".into();
+        app_cfg.sync.firebase_database_url = format!("http://{addr}/rtdb");
+        env.config.save_app(app_cfg).await.unwrap();
+
+        let http = ProviderHttpClient::new();
+        let token_store = Arc::new(MemoryTokenStore::new(Some("g_ref".into())));
+        let browser = Arc::new(MockBrowser {
+            http: http.client().clone(),
+            recorded_verifier_challenge: Arc::new(StdMutex::new(None)),
+        });
+        let endpoints = GoogleOAuthEndpoints {
+            auth_url: "https://accounts.google.com/o/oauth2/v2/auth".to_string(),
+            token_url: format!("http://{addr}/token"),
+            userinfo_url: format!("http://{addr}/userinfo"),
+            revoke_url: format!("http://{addr}/revoke"),
+            tokeninfo_url: format!("http://{addr}/tokeninfo"),
+            firebase_signin_url: format!("http://{addr}/firebase-signin"),
+            firebase_token_url: format!("http://{addr}/firebase-token"),
+        };
+        let mgr = GoogleAuthManager::new(env.config.clone(), http, token_store, browser, endpoints);
+
+        // First call exchanges Google id_token -> Firebase session (cached across repeat calls).
+        let fb1 = mgr
+            .exchange_google_id_token_for_firebase("test_key", "g_id_tok")
+            .await
+            .expect("exchange");
+        assert_eq!(fb1.uid, "fb_uid_99");
+        assert_eq!(fb1.id_token, "fb_id_1");
+        assert_eq!(signin_hits.load(Ordering::SeqCst), 1);
+
+        let fb2 = mgr
+            .refresh_firebase_session("test_key", fb1.refresh_token.as_deref().unwrap())
+            .await
+            .expect("refresh");
+        assert_eq!(fb2.uid, "fb_uid_99");
+        assert_eq!(fb2.id_token, "fb_id_ref_1");
+        assert_eq!(refresh_hits.load(Ordering::SeqCst), 1);
+
+        // Cache + sign_out clearing works cleanly.
+        *mgr.firebase_cache.write().await = Some(fb2);
+        let _ = mgr.sign_out().await.unwrap();
+        assert!(mgr.firebase_cache.read().await.is_none());
     }
 }

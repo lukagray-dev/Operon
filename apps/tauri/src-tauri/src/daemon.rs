@@ -27,7 +27,7 @@ type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<String>>>>;
 /// Holds the active `operon` child process pipes and its dedicated stdout reader thread.
 pub struct DaemonProcess {
     child: Arc<Mutex<Child>>,
-    stdin: Arc<Mutex<ChildStdin>>,
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
     pending: PendingMap,
     alive: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -36,7 +36,7 @@ impl DaemonProcess {
     /// Spawns `operon --stdio` and starts the background stdout reader thread.
     pub fn spawn(binary_path: &Path, app_handle: Option<AppHandle>) -> Result<Self, String> {
         let mut child = Command::new(binary_path)
-            .arg("--stdio")
+            .args(["--stdio", "--host", "desktop"])
             .env("OPERON_ENABLE_INBOUND", "1")
             .env("OPERON_ENABLE_SCHEDULER", "1")
             .env("OPERON_HOST_CAPABILITY_BUILTIN_BROWSER", "1")
@@ -51,12 +51,12 @@ impl DaemonProcess {
                 )
             })?;
 
-        let stdin = Arc::new(Mutex::new(
+        let stdin = Arc::new(Mutex::new(Some(
             child
                 .stdin
                 .take()
                 .ok_or_else(|| "missing stdin pipe on operon daemon".to_string())?,
-        ));
+        )));
         let stdout = child
             .stdout
             .take()
@@ -133,10 +133,18 @@ impl DaemonProcess {
                 .stdin
                 .lock()
                 .map_err(|_| "daemon stdin lock poisoned".to_string())?;
-            if let Err(err) = stdin_guard
+            let Some(pipe) = stdin_guard.as_mut() else {
+                if let Some(ref key) = id_key
+                    && let Ok(mut guard) = self.pending.lock()
+                {
+                    guard.remove(key);
+                }
+                return Err("operon daemon stdin is already closed".to_string());
+            };
+            if let Err(err) = pipe
                 .write_all(compact.as_bytes())
-                .and_then(|()| stdin_guard.write_all(b"\n"))
-                .and_then(|()| stdin_guard.flush())
+                .and_then(|()| pipe.write_all(b"\n"))
+                .and_then(|()| pipe.flush())
             {
                 if let Some(ref key) = id_key
                     && let Ok(mut guard) = self.pending.lock()
@@ -164,33 +172,56 @@ impl DaemonProcess {
             }
         }
     }
-}
 
-impl Drop for DaemonProcess {
-    fn drop(&mut self) {
+    /// Closes stdin to trigger graceful daemon shutdown (Firebase `online: false`, P2P `Bye`),
+    /// waiting briefly before falling back to `kill()`.
+    pub fn shutdown_graceful(&self) {
+        if let Ok(mut stdin_guard) = self.stdin.lock() {
+            let _ = stdin_guard.take();
+        }
         if let Ok(mut child) = self.child.lock() {
-            let _ = child.kill();
-            let _ = child.wait();
+            let deadline = std::time::Instant::now() + Duration::from_millis(2000);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return;
+                    }
+                }
+            }
         }
     }
 }
 
-fn write_stdin_line(stdin: &Mutex<ChildStdin>, line: &str) -> Result<(), String> {
+impl Drop for DaemonProcess {
+    fn drop(&mut self) {
+        self.shutdown_graceful();
+    }
+}
+
+fn write_stdin_line(stdin: &Mutex<Option<ChildStdin>>, line: &str) -> Result<(), String> {
     let compact = line.replace(['\r', '\n'], "");
     let mut guard = stdin
         .lock()
         .map_err(|_| "daemon stdin lock poisoned".to_string())?;
-    guard
-        .write_all(compact.as_bytes())
-        .and_then(|()| guard.write_all(b"\n"))
-        .and_then(|()| guard.flush())
+    let Some(pipe) = guard.as_mut() else {
+        return Err("operon daemon stdin is already closed".to_string());
+    };
+    pipe.write_all(compact.as_bytes())
+        .and_then(|()| pipe.write_all(b"\n"))
+        .and_then(|()| pipe.flush())
         .map_err(|err| format!("failed writing to operon daemon stdin: {err}"))
 }
 
 fn route_daemon_line(
     line: &str,
     pending: &PendingMap,
-    stdin: &Arc<Mutex<ChildStdin>>,
+    stdin: &Arc<Mutex<Option<ChildStdin>>>,
     app_handle: Option<&AppHandle>,
 ) {
     let parsed_line = serde_json::from_str::<Value>(line).ok();
@@ -326,6 +357,15 @@ impl DaemonBridge {
         let spawned = Arc::new(DaemonProcess::spawn(&bin, app_handle)?);
         *guard = Some(Arc::clone(&spawned));
         Ok(spawned)
+    }
+
+    /// Gracefully stops the running `operon` child process on Desktop app exit.
+    pub fn shutdown_graceful(&self) {
+        if let Ok(mut guard) = self.process.try_lock()
+            && let Some(proc_arc) = guard.take()
+        {
+            proc_arc.shutdown_graceful();
+        }
     }
 
     /// Sends a raw JSON-RPC 2.0 request to the daemon, correlating the reply by `id`.

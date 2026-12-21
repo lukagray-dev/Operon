@@ -1,66 +1,213 @@
 /**
- * Mobile Remote Cockpit Controller (`apps/ui/src/ts/remote/cockpit.ts`).
+ * Dedicated Remote Control Page & Full AnyDesk Mirroring Controller
+ * (`apps/ui/src/ts/remote/cockpit.ts`).
  *
- * When `host === "mobile"` and `activeMode === "work"`:
- * - Disconnected: renders a Liquid Glass Remote Cockpit card inside `#main-messages-area`
- *   prompting Google sign-in or displaying online Desktop / VS Code hosts from `remote.devices`.
- * - Connected: displays a compact `#remote-status-bar` strip with device info & Disconnect
- *   action while proxying `session.*`, `workspace.*`, `approval.respond`, and `ask.respond`
- *   transparently through `operon-bridge::remote::client`.
+ * Responsibilities:
+ * - On **Mobile**:
+ *   - Drives the full-screen `#remote-page-view` opened from the sidebar `Remote` button
+ *     (directly below `Connectors`), listing live `Online`/`Offline` Desktop, VS Code,
+ *     and Chrome hosts with auto-refresh every 12s while open.
+ *   - On successful P2P connect: closes the Remote page, jumps straight to the host's
+ *     exact screen (`remote.ui_snapshot`), reveals `Work` in the sidebar, and enables
+ *     full bidirectional mirroring (`Work`, `Research`, `Settings`, sessions, drawers).
+ *   - Shows `#remote-status-bar` banner + crisp green border outline around `#app`.
+ * - On **Desktop / VS Code / Chrome**:
+ *   - Listens for `remote.host_connection_changed` to toggle the green border outline
+ *     denoting that the host is actively controlled by Mobile.
+ *   - Pushes `remote.ui_sync` (`origin: "host"`) on local navigation and applies
+ *     incoming client `remote.ui_sync` updates without echo loops.
  */
 
 import { refreshSidebarContent } from "../left-sidebar/sidebar.js";
-import { messagesState } from "../main-content/messages/shared/state.js";
 import { formatRpcErrorMessage } from "../shared/authError.js";
-import { appState } from "../shared/state.js";
-import type { HostKind, RemoteDeviceInfo } from "../shared/types.js";
+import { getRpc } from "../shared/rpc.js";
+import { appState, type AppStateSnapshot, type RightSidebarTabId } from "../shared/state.js";
+import type {
+  HostKind,
+  RemoteDeviceInfo,
+  RemoteDisconnectedNotification,
+  RemoteHostConnectionNotification,
+  RemoteUiState,
+  SettingsTabId,
+} from "../shared/types.js";
 import {
   connectRemoteDeviceIpc,
   disconnectRemoteDeviceIpc,
   getRemoteStatusIpc,
   listRemoteDevicesIpc,
+  requestRemoteUiSnapshotIpc,
+  sendRemoteUiSyncIpc,
   signInRemoteGoogleIpc,
 } from "./ipc.js";
-import { buildRemoteCockpitDisplayModel } from "./state.js";
+import { buildRemoteCockpitDisplayModel, isRemoteBorderActive } from "./state.js";
+
+const DEVICE_POLL_INTERVAL_MS = 12_000;
 
 let isLoadingDevices = false;
+let connectingPeerKey: string | null = null;
 let cockpitError = "";
-let autoFetchedForAuth = false;
+let pollTimer: number | undefined;
+let suppressUiSync = false;
+let uiSyncTimer: number | undefined;
+let uiSyncSeq = 0;
+let lastEmittedUiKey = "";
 
-async function refreshDevices(): Promise<void> {
+function hostLabel(host: HostKind): string {
+  if (host === "vscode") return "VS Code";
+  if (host === "chrome") return "Chrome";
+  if (host === "mobile") return "Mobile";
+  return "Desktop";
+}
+
+function hostIconClass(host: HostKind): string {
+  if (host === "vscode") return "icon-remote-vscode";
+  if (host === "chrome") return "icon-remote-chrome";
+  return "icon-remote-desktop";
+}
+
+function snapshotToUiState(snap: AppStateSnapshot, origin: "host" | "client"): RemoteUiState {
+  return {
+    active_mode: snap.activeMode,
+    active_session_id: snap.activeSessionId,
+    workspace_dir: snap.activeWorkspaceDir,
+    settings_open: snap.settingsOpen,
+    active_settings_tab: snap.activeSettingsTab,
+    right_sidebar_open: snap.rightSidebarOpen,
+    right_sidebar_tab: snap.rightSidebarTab,
+    origin,
+    seq: ++uiSyncSeq,
+  };
+}
+
+function uiStateKey(snap: AppStateSnapshot): string {
+  return JSON.stringify([
+    snap.activeMode,
+    snap.activeSessionId,
+    snap.activeWorkspaceDir,
+    snap.settingsOpen,
+    snap.activeSettingsTab,
+    snap.rightSidebarOpen,
+    snap.rightSidebarTab,
+  ]);
+}
+
+function applyIncomingUiState(uiState: RemoteUiState): void {
+  suppressUiSync = true;
+  try {
+    if (uiState.active_mode === "work" || uiState.active_mode === "research") {
+      appState.setActiveMode(uiState.active_mode);
+    }
+    if (uiState.settings_open) {
+      appState.openSettings((uiState.active_settings_tab as SettingsTabId | null) ?? undefined);
+    } else {
+      appState.setSettingsOpen(false);
+    }
+    if (uiState.active_session_id !== undefined) {
+      appState.selectSession(
+        uiState.active_session_id ?? null,
+        uiState.workspace_dir ?? null,
+      );
+    }
+    if (typeof uiState.right_sidebar_open === "boolean") {
+      appState.setRightSidebarOpen(uiState.right_sidebar_open);
+      if (uiState.right_sidebar_tab) {
+        appState.setRightSidebarTab(uiState.right_sidebar_tab as RightSidebarTabId);
+      }
+    }
+    lastEmittedUiKey = uiStateKey(appState.getSnapshot());
+  } finally {
+    window.setTimeout(() => {
+      suppressUiSync = false;
+    }, 80);
+  }
+}
+
+function syncGreenBorderAttribute(snap: AppStateSnapshot): void {
+  if (typeof document === "undefined") return;
+  const active = isRemoteBorderActive(snap);
+  document.documentElement.dataset.remoteActive = active ? "true" : "false";
+}
+
+function stopDevicePolling(): void {
+  if (pollTimer !== undefined) {
+    window.clearInterval(pollTimer);
+    pollTimer = undefined;
+  }
+}
+
+function ensureDevicePolling(): void {
+  const snap = appState.getSnapshot();
+  const shouldPoll =
+    snap.hostKind === "mobile" &&
+    snap.remotePageOpen &&
+    Boolean(snap.authAccount) &&
+    !snap.remoteStatus.connected;
+
+  if (!shouldPoll) {
+    stopDevicePolling();
+    return;
+  }
+  if (pollTimer === undefined) {
+    pollTimer = window.setInterval(() => {
+      void refreshDevices(true);
+    }, DEVICE_POLL_INTERVAL_MS);
+  }
+}
+
+async function refreshDevices(silent = false): Promise<void> {
   if (isLoadingDevices || !appState.getAuthAccount()) {
     return;
   }
   isLoadingDevices = true;
-  cockpitError = "";
-  renderRemoteCockpit();
+  if (!silent) {
+    cockpitError = "";
+    renderRemoteUi();
+  }
 
   try {
     const devices = await listRemoteDevicesIpc();
     appState.setRemoteDevices(devices);
   } catch (err) {
-    cockpitError = formatRpcErrorMessage(err);
+    if (!silent) {
+      cockpitError = formatRpcErrorMessage(err);
+    }
   } finally {
     isLoadingDevices = false;
-    renderRemoteCockpit();
+    renderRemoteUi();
   }
 }
 
 async function handleConnectDevice(device: RemoteDeviceInfo): Promise<void> {
+  const targetKey = device.peer_key ?? device.device_id;
+  if (connectingPeerKey) return;
+
+  connectingPeerKey = targetKey;
   cockpitError = "";
-  renderRemoteCockpit();
+  renderRemoteUi();
   try {
-    const res = await connectRemoteDeviceIpc(device.device_id);
+    const res = await connectRemoteDeviceIpc(targetKey);
     appState.setRemoteStatus({
       connected: res.connected,
       deviceId: res.device_id,
       device: res.device ?? device,
     });
-    appState.selectSession(null, res.device?.workspace_dir ?? device.workspace_dir ?? null);
+    appState.setRemotePageOpen(false);
     await refreshSidebarContent();
+
+    // Pull host snapshot immediately as backup if push arrived before listeners settled.
+    try {
+      const hostUi = await requestRemoteUiSnapshotIpc();
+      if (hostUi) {
+        applyIncomingUiState(hostUi);
+      }
+    } catch {
+      // Initial push notification covers this when host already cached state.
+    }
   } catch (err) {
     cockpitError = formatRpcErrorMessage(err);
-    renderRemoteCockpit();
+  } finally {
+    connectingPeerKey = null;
+    renderRemoteUi();
   }
 }
 
@@ -69,15 +216,12 @@ async function handleDisconnect(): Promise<void> {
   try {
     await disconnectRemoteDeviceIpc();
   } catch (err) {
-    console.warn("[RemoteCockpit] Disconnect failed:", err);
+    console.warn("[Remote] Disconnect failed:", err);
   }
   appState.setRemoteStatus({ connected: false, deviceId: null, device: null });
-  const activeId = appState.getActiveSessionId();
-  if (activeId && (activeId.startsWith("wrk_") || activeId.startsWith("chn_"))) {
-    appState.selectSession(null, null);
-  }
   await refreshSidebarContent();
-  await refreshDevices();
+  renderRemoteUi();
+  void refreshDevices(true);
 }
 
 function renderConnectedBanner(banner: HTMLElement, device: RemoteDeviceInfo): void {
@@ -88,20 +232,18 @@ function renderConnectedBanner(banner: HTMLElement, device: RemoteDeviceInfo): v
   left.className = "remote-banner-left";
 
   const dot = document.createElement("span");
-  dot.className = "remote-status-dot";
+  dot.className = "remote-status-dot is-connected";
   dot.setAttribute("aria-hidden", "true");
   left.appendChild(dot);
 
   const hostIcon = document.createElement("span");
-  hostIcon.className = `ui-icon ${
-    device.host === "vscode" ? "icon-remote-vscode" : "icon-remote-desktop"
-  }`;
+  hostIcon.className = `ui-icon ${hostIconClass(device.host)}`;
   hostIcon.setAttribute("aria-hidden", "true");
   left.appendChild(hostIcon);
 
   const label = document.createElement("span");
   label.className = "remote-banner-title";
-  label.textContent = `${device.name} (${device.host === "vscode" ? "VS Code" : "Desktop"})`;
+  label.textContent = `${device.name} · ${hostLabel(device.host)} · P2P`;
   left.appendChild(label);
 
   const disconnectBtn = document.createElement("button");
@@ -122,41 +264,37 @@ function renderConnectedBanner(banner: HTMLElement, device: RemoteDeviceInfo): v
   banner.appendChild(disconnectBtn);
 }
 
-function renderPickerPanel(panel: HTMLElement): void {
-  const snapshot = appState.getSnapshot();
-  const model = buildRemoteCockpitDisplayModel(snapshot);
-  // Let users read locally synced Drive Work threads cleanly when a populated session is open.
-  const viewingPopulatedSession =
-    snapshot.activeSessionId !== null && messagesState.getItems().length > 0;
-  const visible = model.showPickerPanel && !viewingPopulatedSession;
-  panel.hidden = !visible;
-  if (!visible) {
-    panel.replaceChildren();
+function renderRemotePage(page: HTMLElement): void {
+  const model = buildRemoteCockpitDisplayModel(appState.getSnapshot());
+  page.hidden = !model.showRemotePage;
+  if (!model.showRemotePage) {
+    page.replaceChildren();
     return;
   }
 
-  panel.replaceChildren();
+  page.replaceChildren();
 
-  const card = document.createElement("div");
-  card.className = "remote-cockpit-card";
+  const header = document.createElement("header");
+  header.className = "remote-page-header";
 
-  const header = document.createElement("div");
-  header.className = "remote-cockpit-header";
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "remote-page-back-btn";
+  backBtn.setAttribute("aria-label", "Back");
+  const backIcon = document.createElement("span");
+  backIcon.className = "ui-icon icon-remote-back";
+  backIcon.setAttribute("aria-hidden", "true");
+  backBtn.appendChild(backIcon);
+  backBtn.addEventListener("click", () => {
+    appState.setRemotePageOpen(false);
+  });
 
-  const titleGroup = document.createElement("div");
-  titleGroup.className = "remote-cockpit-title-group";
+  const title = document.createElement("h1");
+  title.className = "remote-page-title";
+  title.textContent = "Remote Control";
 
-  const cloudIcon = document.createElement("span");
-  cloudIcon.className = "ui-icon icon-remote-cloud";
-  cloudIcon.setAttribute("aria-hidden", "true");
-
-  const heading = document.createElement("h2");
-  heading.className = "remote-cockpit-title";
-  heading.textContent = "Remote Work Cockpit";
-
-  titleGroup.appendChild(cloudIcon);
-  titleGroup.appendChild(heading);
-  header.appendChild(titleGroup);
+  header.appendChild(backBtn);
+  header.appendChild(title);
 
   if (model.viewKind === "device_picker") {
     const refreshBtn = document.createElement("button");
@@ -169,22 +307,48 @@ function renderPickerPanel(panel: HTMLElement): void {
     refreshIcon.setAttribute("aria-hidden", "true");
     const refreshText = document.createElement("span");
     refreshText.textContent = isLoadingDevices ? "Scanning..." : "Refresh";
-    refreshBtn.appendChild(refreshIcon);
-    refreshBtn.appendChild(refreshText);
+    refreshBtn.append(refreshIcon, refreshText);
     refreshBtn.addEventListener("click", () => {
       void refreshDevices();
     });
     header.appendChild(refreshBtn);
   }
 
-  card.appendChild(header);
+  page.appendChild(header);
+
+  const body = document.createElement("div");
+  body.className = "remote-page-body";
+
+  const card = document.createElement("div");
+  card.className = "remote-cockpit-card";
+
+  const titleGroup = document.createElement("div");
+  titleGroup.className = "remote-cockpit-title-group";
+  const cloudIcon = document.createElement("span");
+  cloudIcon.className = "ui-icon icon-remote-cloud";
+  cloudIcon.setAttribute("aria-hidden", "true");
+  const heading = document.createElement("h2");
+  heading.className = "remote-cockpit-title";
+  heading.textContent =
+    model.viewKind === "connected"
+      ? "Connected via P2P WebRTC"
+      : "Connect to Your Operon Host";
+  titleGroup.append(cloudIcon, heading);
+  card.appendChild(titleGroup);
 
   const desc = document.createElement("p");
   desc.className = "remote-cockpit-desc";
-  desc.textContent =
-    model.viewKind === "signed_out"
-      ? "Sign in with Google to pair with your online Operon Desktop or VS Code workstation."
-      : "Select an online Desktop or VS Code host sharing your Google account to run Work tasks remotely.";
+  if (model.viewKind === "signed_out") {
+    desc.textContent =
+      "Sign in with Google to automatically discover your online Operon Desktop, VS Code, or Chrome host over direct encrypted P2P WebRTC.";
+  } else if (model.viewKind === "connected" && model.connectedDevice) {
+    desc.textContent = `Controlling ${model.connectedDevice.name} (${hostLabel(
+      model.connectedDevice.host,
+    )}) — Work, Research, and Settings mirror live in both directions.`;
+  } else {
+    desc.textContent =
+      "Pick an online Desktop, VS Code, or Chrome host sharing your Google account to take full control over direct P2P WebRTC.";
+  }
   card.appendChild(desc);
 
   if (cockpitError) {
@@ -203,8 +367,7 @@ function renderPickerPanel(panel: HTMLElement): void {
     gIcon.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.textContent = "Sign-In/Up with Google";
-    signInBtn.appendChild(gIcon);
-    signInBtn.appendChild(label);
+    signInBtn.append(gIcon, label);
     signInBtn.addEventListener("click", () => {
       cockpitError = "";
       void signInRemoteGoogleIpc()
@@ -216,10 +379,32 @@ function renderPickerPanel(panel: HTMLElement): void {
         })
         .catch((err) => {
           cockpitError = formatRpcErrorMessage(err);
-          renderRemoteCockpit();
+          renderRemoteUi();
         });
     });
     card.appendChild(signInBtn);
+  } else if (model.viewKind === "connected" && model.connectedDevice) {
+    const actions = document.createElement("div");
+    actions.className = "remote-connected-actions";
+
+    const returnBtn = document.createElement("button");
+    returnBtn.type = "button";
+    returnBtn.className = "remote-primary-btn";
+    returnBtn.textContent = "Return to Host View";
+    returnBtn.addEventListener("click", () => {
+      appState.setRemotePageOpen(false);
+    });
+
+    const discBtn = document.createElement("button");
+    discBtn.type = "button";
+    discBtn.className = "remote-disconnect-btn";
+    discBtn.textContent = "Disconnect";
+    discBtn.addEventListener("click", () => {
+      void handleDisconnect();
+    });
+
+    actions.append(returnBtn, discBtn);
+    card.appendChild(actions);
   } else {
     const list = document.createElement("div");
     list.className = "remote-device-list";
@@ -228,12 +413,14 @@ function renderPickerPanel(panel: HTMLElement): void {
       const empty = document.createElement("div");
       empty.className = "remote-device-empty";
       empty.textContent = isLoadingDevices
-        ? "Checking Desktop & VS Code availability..."
-        : "No paired Desktop or VS Code hosts found yet. Sign in on Desktop or VS Code with Remote Control Host enabled.";
+        ? "Checking Desktop, VS Code, and Chrome availability..."
+        : "No hosts found yet. Sign in with the same Google account on Operon Desktop, VS Code, or Chrome with Remote Control Host enabled.";
       list.appendChild(empty);
     } else {
-      const orderedDevices = [...model.devices].sort((a, b) => Number(b.online) - Number(a.online));
-      for (const dev of orderedDevices) {
+      const ordered = [...model.devices].sort((a, b) => Number(b.online) - Number(a.online));
+      for (const dev of ordered) {
+        const key = dev.peer_key ?? dev.device_id;
+        const isConnectingThis = connectingPeerKey === key;
         const row = document.createElement("div");
         row.className = dev.online ? "remote-device-row" : "remote-device-row is-offline";
 
@@ -241,9 +428,7 @@ function renderPickerPanel(panel: HTMLElement): void {
         meta.className = "remote-device-meta";
 
         const icon = document.createElement("span");
-        icon.className = `ui-icon ${
-          dev.host === "vscode" ? "icon-remote-vscode" : "icon-remote-desktop"
-        }`;
+        icon.className = `ui-icon ${hostIconClass(dev.host)}`;
         icon.setAttribute("aria-hidden", "true");
 
         const textWrap = document.createElement("div");
@@ -270,39 +455,49 @@ function renderPickerPanel(panel: HTMLElement): void {
 
         const subEl = document.createElement("div");
         subEl.className = "remote-device-sub";
-        subEl.textContent = `${dev.host === "vscode" ? "VS Code" : "Desktop"}${
+        subEl.textContent = `${hostLabel(dev.host)}${
           dev.workspace_dir ? ` · ${dev.workspace_dir}` : ""
         }`;
 
-        textWrap.appendChild(nameLine);
-        textWrap.appendChild(subEl);
-        meta.appendChild(icon);
-        meta.appendChild(textWrap);
+        textWrap.append(nameLine, subEl);
+        meta.append(icon, textWrap);
 
         const connectBtn = document.createElement("button");
         connectBtn.type = "button";
         connectBtn.className = "remote-connect-btn";
-        connectBtn.disabled = !dev.online;
-        connectBtn.textContent = dev.online ? "Connect" : "Offline";
+        connectBtn.disabled = !dev.online || connectingPeerKey !== null;
+        connectBtn.textContent = isConnectingThis
+          ? "Connecting..."
+          : dev.online
+            ? "Connect"
+            : "Offline";
         connectBtn.addEventListener("click", () => {
           void handleConnectDevice(dev);
         });
 
-        row.appendChild(meta);
-        row.appendChild(connectBtn);
+        row.append(meta, connectBtn);
         list.appendChild(row);
       }
     }
     card.appendChild(list);
   }
 
-  panel.appendChild(card);
+  body.appendChild(card);
+  page.appendChild(body);
 }
 
-function renderRemoteCockpit(): void {
-  const model = buildRemoteCockpitDisplayModel(appState.getSnapshot());
+function renderRemoteUi(): void {
+  const snap = appState.getSnapshot();
+  syncGreenBorderAttribute(snap);
+  ensureDevicePolling();
+
+  if (snap.hostKind !== "mobile") {
+    return;
+  }
+
+  const model = buildRemoteCockpitDisplayModel(snap);
   const banner = document.getElementById("remote-status-bar");
-  const panel = document.getElementById("remote-cockpit-panel");
+  const page = document.getElementById("remote-page-view");
 
   if (banner) {
     if (model.showConnectedBanner && model.connectedDevice) {
@@ -313,18 +508,62 @@ function renderRemoteCockpit(): void {
     }
   }
 
-  if (panel) {
-    renderPickerPanel(panel);
+  if (page) {
+    renderRemotePage(page);
   }
 }
 
-/** Initializes the Mobile Remote Cockpit module (`apps/ui/src/ts/remote/cockpit.ts`). */
+function scheduleUiSyncPush(host: HostKind, snap: AppStateSnapshot): void {
+  if (suppressUiSync) return;
+  if (host === "mobile" && !snap.remoteStatus.connected) return;
+  const nextKey = uiStateKey(snap);
+  if (nextKey === lastEmittedUiKey) return;
+  lastEmittedUiKey = nextKey;
+
+  if (uiSyncTimer !== undefined) {
+    window.clearTimeout(uiSyncTimer);
+  }
+  uiSyncTimer = window.setTimeout(() => {
+    const latest = appState.getSnapshot();
+    const origin = host === "mobile" ? "client" : "host";
+    void sendRemoteUiSyncIpc(snapshotToUiState(latest, origin)).catch(() => {});
+  }, 50);
+}
+
+/** Initializes the Remote Control page & bidirectional mirroring across all host surfaces. */
 export function initRemoteCockpit(host: HostKind): void {
+  const rpc = getRpc();
+
+  // Host side (Desktop / VS Code / Chrome): green border + bidirectional UI mirroring.
   if (host !== "mobile") {
+    lastEmittedUiKey = uiStateKey(appState.getSnapshot());
+    rpc.onNotification<RemoteHostConnectionNotification>(
+      "remote.host_connection_changed",
+      (payload) => {
+        appState.setRemoteControlled(Boolean(payload.controlled));
+        if (payload.controlled) {
+          // Immediately seed the host's latest view state for the newly connected Mobile peer.
+          void sendRemoteUiSyncIpc(snapshotToUiState(appState.getSnapshot(), "host")).catch(
+            () => {},
+          );
+        }
+      },
+    );
+    rpc.onNotification<RemoteUiState>("remote.ui_sync", (payload) => {
+      if (payload.origin === "client") {
+        applyIncomingUiState(payload);
+      }
+    });
+    appState.subscribe((snap) => {
+      syncGreenBorderAttribute(snap);
+      scheduleUiSyncPush(host, snap);
+    });
+    syncGreenBorderAttribute(appState.getSnapshot());
     return;
   }
 
-  renderRemoteCockpit();
+  // Mobile side: dedicated Remote page + P2P state + incoming mirror updates.
+  renderRemoteUi();
 
   void getRemoteStatusIpc()
     .then((status) => {
@@ -336,28 +575,37 @@ export function initRemoteCockpit(host: HostKind): void {
     })
     .catch(() => {});
 
-  messagesState.onFullReset(() => {
-    renderRemoteCockpit();
+  rpc.onNotification<RemoteUiState>("remote.ui_snapshot", (payload) => {
+    applyIncomingUiState(payload);
+    appState.setRemotePageOpen(false);
+    void refreshSidebarContent();
   });
 
-  messagesState.subscribe(() => {
-    renderRemoteCockpit();
+  rpc.onNotification<RemoteUiState>("remote.ui_sync", (payload) => {
+    if (payload.origin === "host" && appState.getRemoteStatus().connected) {
+      applyIncomingUiState(payload);
+    }
   });
 
-  appState.subscribe((snapshot) => {
-    if (
-      snapshot.hostKind === "mobile" &&
-      snapshot.activeMode === "work" &&
-      snapshot.authAccount &&
-      !snapshot.remoteStatus.connected &&
-      !autoFetchedForAuth
-    ) {
-      autoFetchedForAuth = true;
+  rpc.onNotification<RemoteDisconnectedNotification>("remote.disconnected", (payload) => {
+    appState.setRemoteStatus({ connected: false, deviceId: null, device: null });
+    cockpitError = payload.reason
+      ? `Disconnected from host: ${payload.reason}`
+      : "Remote host went offline.";
+    appState.setRemotePageOpen(true);
+    void refreshSidebarContent();
+    void refreshDevices(true);
+  });
+
+  let prevPageOpen = appState.getRemotePageOpen();
+  appState.subscribe((snap) => {
+    const justOpened = snap.remotePageOpen && !prevPageOpen;
+    prevPageOpen = snap.remotePageOpen;
+
+    if (justOpened && snap.authAccount && !snap.remoteStatus.connected) {
       void refreshDevices();
     }
-    if (!snapshot.authAccount) {
-      autoFetchedForAuth = false;
-    }
-    renderRemoteCockpit();
+    scheduleUiSyncPush(host, snap);
+    renderRemoteUi();
   });
 }

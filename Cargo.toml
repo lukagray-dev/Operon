@@ -38,6 +38,8 @@ tokio = { version = "1.44", features = ["fs", "io-util", "macros", "net", "rt-mu
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "gzip", "brotli", "deflate", "charset", "http2"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 futures-util = "0.3"
+str0m = { version = "0.19", default-features = false, features = ["rust-crypto"] }
+igd-next = { version = "0.17", features = ["aio_tokio"] }
 
 # Structured diagnostics
 tracing = "0.1"

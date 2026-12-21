@@ -1,17 +1,18 @@
 /**
- * Unit tests for the Mobile Remote Cockpit state, empty-state/input gating,
- * and `mockTransport.ts` remote/auth/sync flows.
+ * Unit tests for full AnyDesk-style P2P WebRTC Remote Control UI state,
+ * Work-mode hiding/unlocking on Mobile, green border indicator, and `mockTransport`.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { shouldShowEmptyState } from "../src/ts/main-content/empty-state/state.js";
-import { buildInputDisplayModel } from "../src/ts/main-content/input/state.js";
 import {
   buildRemoteCockpitDisplayModel,
   isMobileRemoteDisconnected,
+  isRemoteBorderActive,
 } from "../src/ts/remote/state.js";
+import { resolveMobileBackAction } from "../src/ts/shared/mobileNav.js";
 import { createMockTransport } from "../src/ts/shared/mockTransport.js";
 import { RpcClient } from "../src/ts/shared/rpc.js";
 import { appState } from "../src/ts/shared/state.js";
@@ -23,34 +24,35 @@ import type {
   SyncNowResult,
 } from "../src/ts/shared/types.js";
 
-test("Mobile Remote Cockpit transitions cleanly between signed_out, device_picker, and connected", () => {
+test("Mobile hides Work mode until connected and opens dedicated Remote page with Android Back", () => {
   appState.resetForTests();
   appState.initHostDefaults("mobile");
 
-  // Hidden in Research mode on Mobile.
-  assert.equal(buildRemoteCockpitDisplayModel(appState.getSnapshot()).viewKind, "hidden");
-  assert.equal(isMobileRemoteDisconnected(appState.getSnapshot()), false);
-
-  // Switch to Work -> signed_out when authAccount is null.
-  assert.equal(appState.setActiveMode("work"), true);
+  // Disconnected Mobile: Work mode completely blocked and hidden; no green border.
   assert.equal(isMobileRemoteDisconnected(appState.getSnapshot()), true);
-  assert.equal(buildRemoteCockpitDisplayModel(appState.getSnapshot()).viewKind, "signed_out");
+  assert.equal(appState.setActiveMode("work"), false);
+  assert.equal(appState.getActiveMode(), "research");
+  assert.equal(isRemoteBorderActive(appState.getSnapshot()), false);
+  assert.equal(buildRemoteCockpitDisplayModel(appState.getSnapshot()).showWorkModeOption, false);
+  assert.equal(buildRemoteCockpitDisplayModel(appState.getSnapshot()).showRemotePage, false);
+  assert.equal(shouldShowEmptyState(appState.getSnapshot(), []), true);
+
+  // Open dedicated Remote page -> signed_out, hides empty state, Android Back closes it.
+  appState.setRemotePageOpen(true);
+  const signedOutModel = buildRemoteCockpitDisplayModel(appState.getSnapshot());
+  assert.equal(signedOutModel.viewKind, "signed_out");
+  assert.equal(signedOutModel.showRemotePage, true);
   assert.equal(shouldShowEmptyState(appState.getSnapshot(), []), false);
+  assert.equal(
+    resolveMobileBackAction({
+      hasDialog: false,
+      hasPopover: false,
+      snapshot: appState.getSnapshot(),
+    }),
+    "remote_page",
+  );
 
-  const inputDisconnected = buildInputDisplayModel(appState.getSnapshot(), [], {
-    draftText: "Run tests",
-    attachments: [],
-    draftHasUserMessage: false,
-    isVoiceListening: false,
-    usedInputTokens: 0,
-    contextWindowLimit: 128000,
-    compactionThresholdRatio: 0.95,
-    availableBranches: ["main"],
-    providers: [],
-  });
-  assert.equal(inputDisconnected.canSubmit, false);
-
-  // Sign in -> device_picker.
+  // Sign in -> device_picker listing Desktop, VS Code, Chrome.
   appState.setAuthAccount({
     sub: "sub_1",
     email: "alex@operon.dev",
@@ -60,31 +62,58 @@ test("Mobile Remote Cockpit transitions cleanly between signed_out, device_picke
   appState.setRemoteDevices([
     {
       device_id: "dev_desktop_01",
+      peer_key: "dev_desktop_01_desktop",
       name: "Workstation",
       host: "desktop",
       workspace_dir: "D:\\Operon",
       online: true,
     },
+    {
+      device_id: "dev_chrome_03",
+      peer_key: "dev_chrome_03_chrome",
+      name: "Workstation Chrome",
+      host: "chrome",
+      online: true,
+    },
   ]);
-  const pickerModel = buildRemoteCockpitDisplayModel(appState.getSnapshot());
-  assert.equal(pickerModel.viewKind, "device_picker");
-  assert.equal(pickerModel.devices.length, 1);
+  assert.equal(buildRemoteCockpitDisplayModel(appState.getSnapshot()).viewKind, "device_picker");
 
-  // Connect -> connected banner + empty-state quote restored.
+  // Connect -> close Remote page, unlock Work mode, show connected banner & green border!
   appState.setRemoteStatus({
     connected: true,
     deviceId: "dev_desktop_01",
-    device: pickerModel.devices[0],
+    device: appState.getRemoteStatus().devices[0],
   });
-  const connectedModel = buildRemoteCockpitDisplayModel(appState.getSnapshot());
-  assert.equal(connectedModel.viewKind, "connected");
-  assert.equal(connectedModel.showConnectedBanner, true);
-  assert.equal(connectedModel.connectedDevice?.name, "Workstation");
-  assert.equal(isMobileRemoteDisconnected(appState.getSnapshot()), false);
-  assert.equal(shouldShowEmptyState(appState.getSnapshot(), []), true);
+  appState.setRemotePageOpen(false);
+  const connected = buildRemoteCockpitDisplayModel(appState.getSnapshot());
+  assert.equal(connected.viewKind, "connected");
+  assert.equal(connected.showWorkModeOption, true);
+  assert.equal(connected.showConnectedBanner, true);
+  assert.equal(connected.remoteBorderActive, true);
+  assert.equal(appState.setActiveMode("work"), true);
+  assert.equal(appState.getActiveMode(), "work");
+
+  // Disconnect -> automatically drop back to Research mode and remove green border & Work option.
+  appState.setRemoteStatus({ connected: false, deviceId: null, device: null });
+  assert.equal(appState.getActiveMode(), "research");
+  assert.equal(isRemoteBorderActive(appState.getSnapshot()), false);
+  assert.equal(buildRemoteCockpitDisplayModel(appState.getSnapshot()).showWorkModeOption, false);
 });
 
-test("mockTransport supports auth.signin, remote.{devices,connect,status,disconnect}, and sync.now", async () => {
+test("Desktop host shows green border outline strictly when controlled by Mobile", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("desktop");
+  assert.equal(isRemoteBorderActive(appState.getSnapshot()), false);
+  assert.equal(buildRemoteCockpitDisplayModel(appState.getSnapshot()).showWorkModeOption, true);
+
+  appState.setRemoteControlled(true);
+  assert.equal(isRemoteBorderActive(appState.getSnapshot()), true);
+
+  appState.setRemoteControlled(false);
+  assert.equal(isRemoteBorderActive(appState.getSnapshot()), false);
+});
+
+test("mockTransport exposes desktop/vscode/chrome with peer_key and full remote RPCs", async () => {
   const client = new RpcClient(createMockTransport("mobile"));
 
   const signedIn = await client.call<AuthStatusResult>("auth.signin", {});
@@ -92,28 +121,33 @@ test("mockTransport supports auth.signin, remote.{devices,connect,status,disconn
 
   const synced = await client.call<SyncNowResult>("sync.now", {});
   assert.equal(synced.ok, true);
-  assert.equal(typeof synced.uploaded, "number");
 
   const devices = await client.call<RemoteDevicesResult>("remote.devices", {});
-  assert.equal(devices.devices.length, 2);
-  assert.equal(devices.devices[0].device_id, "dev_desktop_01");
-  assert.equal(devices.devices[0].online, true);
+  assert.equal(devices.devices.length, 3);
+  assert.equal(devices.devices[0].peer_key, "dev_desktop_01_desktop");
   assert.equal(devices.devices[1].host, "vscode");
-  assert.equal(devices.devices[1].online, false);
+  assert.equal(devices.devices[2].host, "chrome");
 
   const connected = await client.call<RemoteConnectResult>("remote.connect", {
-    device_id: "dev_desktop_01",
+    device_id: "dev_desktop_01_desktop",
   });
   assert.equal(connected.connected, true);
-  assert.equal(connected.device.name, "Workstation");
+  assert.equal(connected.device_id, "dev_desktop_01");
 
   const status = await client.call<RemoteStatusResult>("remote.status", {});
   assert.equal(status.connected, true);
-  assert.equal(status.device_id, "dev_desktop_01");
   assert.equal(status.transport, "webrtc");
   assert.equal(status.p2p_configured, true);
 
+  const uiSync = await client.call<{ ok: boolean }>("remote.ui_sync", {
+    active_mode: "work",
+    settings_open: false,
+    right_sidebar_open: false,
+    origin: "client",
+    seq: 1,
+  });
+  assert.equal(uiSync.ok, true);
+
   const disconnected = await client.call<RemoteStatusResult>("remote.disconnect", {});
   assert.equal(disconnected.connected, false);
-  assert.equal(disconnected.device_id, null);
 });

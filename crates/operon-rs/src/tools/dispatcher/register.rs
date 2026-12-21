@@ -391,16 +391,18 @@ pub fn build_turn_tools_with_host(
             ),
         ];
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        refreshed_specs.push((
-            "run_command",
-            run_command::args::tool_description(),
-            run_command::args::tool_input_schema(),
-        ));
-        refreshed_specs.push((
-            "manage_task",
-            manage_task::args::tool_description(),
-            manage_task::args::tool_input_schema(),
-        ));
+        {
+            refreshed_specs.push((
+                "run_command",
+                run_command::args::tool_description(),
+                run_command::args::tool_input_schema(),
+            ));
+            refreshed_specs.push((
+                "manage_task",
+                manage_task::args::tool_description(),
+                manage_task::args::tool_input_schema(),
+            ));
+        }
         for (name, desc, schema) in refreshed_specs {
             let decision = static_tool_decision(permissions, name);
             if decision != PermissionPolicyDecision::Deny {

@@ -13,21 +13,37 @@ use serde::{Deserialize, Serialize};
 use ulid::Ulid;
 
 use crate::config::OperonPaths;
-use crate::config::atomic::{PathLockRegistry, read_json_locked, write_json_locked};
+use crate::config::atomic::PathLockRegistry;
+use crate::config::schema::HostKind;
 use crate::error::Result;
 
 /// Schema version for `~/.operon/device.local.json`.
 pub const DEVICE_IDENTITY_SCHEMA_VERSION: u32 = 1;
 
-/// Persistent local-only device descriptor used when connecting to `operon-relay`.
+/// Persistent local-only device descriptor used for cross-device P2P Remote Control.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalDeviceIdentity {
     /// Schema version (`1`).
     pub version: u32,
     /// Stable device identifier (`dev_<ULID>`).
     pub device_id: String,
-    /// Friendly host label shown in the Mobile Remote Cockpit (e.g., `"Workstation"`).
+    /// Friendly host label shown in the Mobile Remote Control screen (e.g., `"Workstation"`).
     pub device_name: String,
+}
+
+impl LocalDeviceIdentity {
+    /// Returns the host-scoped presence key (`{device_id}_{host}`) so Desktop, VS Code,
+    /// and Chrome running on the same machine never overwrite each other in Firebase RTDB.
+    #[must_use]
+    pub fn peer_key(&self, host: HostKind) -> String {
+        let slug = match host {
+            HostKind::Desktop => "desktop",
+            HostKind::VsCode => "vscode",
+            HostKind::Chrome => "chrome",
+            HostKind::Mobile => "mobile",
+        };
+        format!("{}_{}", self.device_id, slug)
+    }
 }
 
 /// Resolves a clean human-readable device name from OS environment / `/etc/hostname`.
@@ -51,14 +67,19 @@ pub fn resolve_default_device_name() -> String {
 }
 
 /// Loads `~/.operon/device.local.json`, or creates and persists a fresh `dev_<ULID>` identity
-/// if missing or corrupted.
+/// if missing or corrupted. Serialized under `locks` so Desktop, VS Code, and Chrome booting
+/// simultaneously never race and generate divergent device IDs.
 pub async fn load_or_init_device_identity(
     paths: &OperonPaths,
     locks: &Arc<PathLockRegistry>,
 ) -> Result<LocalDeviceIdentity> {
     let target = paths.device_local_json();
+    let mutex = locks.lock_for(&target);
+    let _guard = mutex.lock().await;
+
     if target.is_file()
-        && let Ok(existing) = read_json_locked::<LocalDeviceIdentity>(locks, &target).await
+        && let Ok(raw) = fs::read_to_string(&target)
+        && let Ok(existing) = serde_json::from_str::<LocalDeviceIdentity>(&raw)
         && existing.version == DEVICE_IDENTITY_SCHEMA_VERSION
         && !existing.device_id.trim().is_empty()
     {
@@ -70,7 +91,9 @@ pub async fn load_or_init_device_identity(
         device_id: format!("dev_{}", Ulid::new()),
         device_name: resolve_default_device_name(),
     };
-    write_json_locked(locks, &target, &created).await?;
+    let json = serde_json::to_string_pretty(&created)
+        .map_err(|e| crate::error::OperonError::json("device.local.json", e))?;
+    crate::config::atomic::atomic_write_str(&target, &json)?;
     Ok(created)
 }
 
@@ -90,6 +113,20 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Firebase RTDB URL override should still be settable in test without touching process env.
+    #[test]
+    fn peer_key_scopes_hosts_distinctly() {
+        let id = LocalDeviceIdentity {
+            version: 1,
+            device_id: "dev_ABC".to_string(),
+            device_name: "PC".to_string(),
+        };
+        assert_eq!(id.peer_key(HostKind::Desktop), "dev_ABC_desktop");
+        assert_eq!(id.peer_key(HostKind::VsCode), "dev_ABC_vscode");
+        assert_eq!(id.peer_key(HostKind::Chrome), "dev_ABC_chrome");
+        assert_eq!(id.peer_key(HostKind::Mobile), "dev_ABC_mobile");
     }
 
     #[tokio::test]

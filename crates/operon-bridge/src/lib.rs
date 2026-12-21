@@ -26,7 +26,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use operon_rs::config::schema::HostKind;
 use operon_rs::config::{ConfigStore, OperonPaths, OperonWatcher, bootstrap_operon_dir};
 use operon_rs::error::{OperonError, Result as EngineResult};
@@ -53,6 +52,7 @@ use crate::protocol::{
     ERR_INVALID_REQUEST, ERR_PARSE, InboundRpcEnvelope, RpcError, RpcResponse, rpc_id_key,
 };
 use crate::remote::client::RemoteClientManager;
+use crate::remote::protocol::RemoteUiState;
 use crate::transport::{BroadcastSink, RpcSink};
 
 /// Map of pending reverse-RPC calls (`rev_<ULID>`) awaiting host replies.
@@ -91,6 +91,10 @@ pub struct BridgeState {
     pub native_messaging: AtomicBool,
     /// Whether the parent Desktop host supports reverse-RPC `browser.call` against its built-in WebView browser.
     pub builtin_browser_host: AtomicBool,
+    /// Host shell identity advertised over P2P Remote Control (`desktop`, `vscode`, `chrome`, `mobile`).
+    host_kind: RwLock<HostKind>,
+    /// Latest UI navigation snapshot cached by host/client for instant AnyDesk initial sync.
+    cached_ui_state: RwLock<Option<RemoteUiState>>,
     /// Shared Desktop/VS Code Chromium CDP backend (omitted on Mobile).
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub desktop_cdp: Arc<DesktopCdpBrowserHost>,
@@ -176,6 +180,12 @@ impl BridgeState {
             builtin_browser_host: AtomicBool::new(
                 std::env::var("OPERON_HOST_CAPABILITY_BUILTIN_BROWSER").as_deref() == Ok("1"),
             ),
+            host_kind: RwLock::new(if cfg!(any(target_os = "android", target_os = "ios")) {
+                HostKind::Mobile
+            } else {
+                HostKind::Desktop
+            }),
+            cached_ui_state: RwLock::new(None),
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             desktop_cdp,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -196,6 +206,31 @@ impl BridgeState {
         } else {
             None
         }
+    }
+
+    /// Updates the host shell identity (`desktop`, `vscode`, `chrome`, `mobile`).
+    pub fn set_host_kind(&self, kind: HostKind) {
+        if let Ok(mut guard) = self.host_kind.try_write() {
+            *guard = kind;
+        }
+    }
+
+    /// Returns the active host shell identity.
+    #[must_use]
+    pub fn host_kind(&self) -> HostKind {
+        self.host_kind
+            .try_read()
+            .map_or(HostKind::Desktop, |g| *g)
+    }
+
+    /// Caches the latest [`RemoteUiState`] snapshot for instant initial Mobile mirroring.
+    pub async fn set_cached_ui_state(&self, state: RemoteUiState) {
+        *self.cached_ui_state.write().await = Some(state);
+    }
+
+    /// Returns the most recently cached [`RemoteUiState`], if any.
+    pub async fn get_cached_ui_state(&self) -> Option<RemoteUiState> {
+        self.cached_ui_state.read().await.clone()
     }
 
     /// Returns the [`Notify`] handle used to wake the background `remote::host` loop.
@@ -442,12 +477,7 @@ impl RpcRouter {
                 .await
         {
             return Some(
-                match self
-                    .state
-                    .remote_client
-                    .forward_rpc(&self.state.config, &self.state.auth, self.state.sink(), raw)
-                    .await
-                {
+                match self.state.remote_client.forward_rpc(raw).await {
                     Ok(reply) => reply,
                     Err(err) => RpcResponse::err(id, err).to_json_string(),
                 },

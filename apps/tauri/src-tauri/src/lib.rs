@@ -1183,6 +1183,7 @@ pub fn run() {
         #[cfg(not(mobile))]
         if let tauri::RunEvent::Exit = _event {
             _app_handle.state::<terminal::Terminals>().close_all();
+            _app_handle.state::<DaemonBridge>().shutdown_graceful();
             updater::schedule_staged_update_on_exit(_app_handle, false);
         }
     });

@@ -111,7 +111,7 @@ export class DaemonClient {
       return this.child;
     }
 
-    const proc = spawn(this.binaryPath, ["--stdio"], {
+    const proc = spawn(this.binaryPath, ["--stdio", "--host", "vscode"], {
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -209,8 +209,16 @@ export class DaemonClient {
       this.pending.delete(key);
       item.reject(new Error("DaemonClient disposed"));
     }
-    if (this.child && !this.child.killed) {
-      this.child.kill();
+    const proc = this.child;
+    if (proc && !proc.killed) {
+      // Close stdin first so `operon` runs graceful shutdown (Firebase `online: false`, P2P `Bye`).
+      proc.stdin.end();
+      const killTimer = setTimeout(() => {
+        if (!proc.killed) {
+          proc.kill();
+        }
+      }, 1500);
+      proc.once("close", () => clearTimeout(killTimer));
     }
     this.child = null;
   }

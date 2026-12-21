@@ -72,10 +72,17 @@ test("resolveHostDefaults and initHostDefaults configure surface-specific mode a
   assert.equal(appState.getSidebarOpen(), false);
   assert.equal(appState.getActiveMode(), "research");
 
-  // Switching to Work on Mobile enters the Remote Cockpit view.
-  assert.equal(canSwitchModeOnHost("mobile", "work"), true);
+  // Disconnected Mobile blocks Work mode until connected to a remote host.
+  assert.equal(canSwitchModeOnHost("mobile", "work", false), false);
+  assert.equal(appState.setActiveMode("work"), false);
+  assert.equal(appState.getActiveMode(), "research");
+
+  // Once connected over P2P WebRTC, Mobile unlocks Work mode.
+  appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
+  assert.equal(canSwitchModeOnHost("mobile", "work", true), true);
   assert.equal(appState.setActiveMode("work"), true);
   assert.equal(appState.getActiveMode(), "work");
+  appState.setRemoteStatus({ connected: false, deviceId: null });
 
   // Desktop can freely switch from default Research into Work and back.
   appState.initHostDefaults("desktop");
@@ -279,11 +286,12 @@ test("left-sidebar IPC covers Google sign-in/out dropup and all session context 
   }
 });
 
-test("mobile Work mode sidebar model preserves synced Drive projects identically to desktop", async () => {
+test("connected mobile Work mode sidebar model preserves host projects identically to desktop", async () => {
   const client = new RpcClient(createMockTransport("mobile"));
   resetRpcForTests(client);
   appState.resetForTests();
   appState.initHostDefaults("mobile");
+  appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
   appState.setActiveMode("work");
 
   try {

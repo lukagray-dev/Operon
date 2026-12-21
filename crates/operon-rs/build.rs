@@ -6,7 +6,12 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-const TRACKED_VARS: &[&str] = &["OPERON_GOOGLE_CLIENT_ID", "OPERON_GOOGLE_CLIENT_SECRET"];
+const TRACKED_VARS: &[&str] = &[
+    "OPERON_GOOGLE_CLIENT_ID",
+    "OPERON_GOOGLE_CLIENT_SECRET",
+    "OPERON_FIREBASE_API_KEY",
+    "OPERON_FIREBASE_DATABASE_URL",
+];
 
 fn main() {
     for var in TRACKED_VARS {

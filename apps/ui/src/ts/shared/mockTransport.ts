@@ -707,6 +707,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
               ? [
                   {
                     device_id: "dev_desktop_01",
+                    peer_key: "dev_desktop_01_desktop",
                     name: "Workstation",
                     host: "desktop",
                     workspace_dir: "D:\\Operon",
@@ -715,11 +716,21 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
                   },
                   {
                     device_id: "dev_vscode_02",
+                    peer_key: "dev_vscode_02_vscode",
                     name: "Laptop VS Code",
                     host: "vscode",
                     workspace_dir: "D:\\Projects\\api",
                     online: false,
                     last_seen_ms: Date.now() - 360_000,
+                  },
+                  {
+                    device_id: "dev_chrome_03",
+                    peer_key: "dev_chrome_03_chrome",
+                    name: "Workstation Chrome",
+                    host: "chrome",
+                    workspace_dir: null,
+                    online: true,
+                    last_seen_ms: Date.now(),
                   },
                 ]
               : [],
@@ -733,6 +744,7 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
             connectedRemoteId === "dev_desktop_01"
               ? {
                   device_id: "dev_desktop_01",
+                  peer_key: "dev_desktop_01_desktop",
                   name: "Workstation",
                   host: "desktop",
                   workspace_dir: "D:\\Operon",
@@ -746,9 +758,11 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "remote.connect": {
         const deviceId = typeof params.device_id === "string" ? params.device_id.trim() : "";
         if (!deviceId) return errReply(id, -32602, "Invalid device_id for remote.connect");
-        connectedRemoteId = deviceId;
+        const baseId = deviceId.replace(/_(desktop|vscode|chrome)$/, "");
+        connectedRemoteId = baseId;
         const device = {
-          device_id: deviceId,
+          device_id: baseId,
+          peer_key: deviceId,
           name: "Workstation",
           host: "desktop" as const,
           workspace_dir: "D:\\Operon",
@@ -760,6 +774,23 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "remote.disconnect":
         connectedRemoteId = null;
         return okReply(id, { connected: false, device_id: null });
+
+      case "remote.request_ui_snapshot":
+        return okReply(id, { state: null });
+
+      case "remote.ui_sync":
+        return okReply(id, { ok: true });
+
+      case "remote.host_info":
+        return okReply(id, {
+          device_id: "dev_desktop_01",
+          peer_key: "dev_desktop_01_desktop",
+          name: "Workstation",
+          host: "desktop",
+          os: "windows",
+          version: "0.1.0",
+          workspace_dir: "D:\\Operon",
+        });
 
       case "provider.list":
         return okReply(id, {

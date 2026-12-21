@@ -105,37 +105,8 @@ function syncPopoverClasses(): void {
 
 /** Reloads the session manifest (`session.list`) and Google auth state (`auth.status`). */
 export async function refreshSidebarContent(): Promise<void> {
-  const isRemoteMobile =
-    appState.getHostKind() === "mobile" && appState.getRemoteStatus().connected;
-
-  if (isRemoteMobile) {
-    const [researchRes, workRes, authResult] = await Promise.allSettled([
-      listSessionsIpc("research"),
-      listSessionsIpc("work"),
-      getAuthStatusIpc(),
-    ]);
-
-    const merged: SessionSummary[] = [];
-    const seen = new Set<string>();
-    for (const res of [workRes, researchRes]) {
-      if (res.status === "fulfilled") {
-        for (const item of res.value) {
-          if (!seen.has(item.id)) {
-            seen.add(item.id);
-            merged.push(item);
-          }
-        }
-      }
-    }
-    if (researchRes.status === "fulfilled" || workRes.status === "fulfilled") {
-      sidebarState.setSessions(merged);
-    }
-    if (authResult.status === "fulfilled") {
-      appState.setAuthAccount(authResult.value.signed_in ? authResult.value.account : null);
-    }
-    return;
-  }
-
+  // When connected over P2P WebRTC on Mobile, `session.list` transparently proxies
+  // both Work and Research sessions straight from the connected host.
   const [sessionsResult, authResult] = await Promise.allSettled([
     listSessionsIpc(),
     getAuthStatusIpc(),
@@ -195,8 +166,12 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
 
   const workOpt = document.getElementById("sidebar-mode-opt-work");
   const researchOpt = document.getElementById("sidebar-mode-opt-research");
-  workOpt?.classList.toggle("is-checked", snapshot.activeMode === "work");
-  workOpt?.setAttribute("aria-checked", String(snapshot.activeMode === "work"));
+  const allowWork = snapshot.hostKind !== "mobile" || snapshot.remoteStatus.connected;
+  if (workOpt) {
+    workOpt.hidden = !allowWork;
+    workOpt.classList.toggle("is-checked", snapshot.activeMode === "work");
+    workOpt.setAttribute("aria-checked", String(snapshot.activeMode === "work"));
+  }
   researchOpt?.classList.toggle("is-checked", snapshot.activeMode === "research");
   researchOpt?.setAttribute("aria-checked", String(snapshot.activeMode === "research"));
 
@@ -213,6 +188,16 @@ function syncSidebarWithAppState(snapshot: AppStateSnapshot, host: HostKind): vo
       "active",
       snapshot.settingsOpen && snapshot.activeSettingsTab === "connectors",
     );
+
+  const remoteBtn = document.getElementById("btn-sidebar-remote");
+  const remoteDot = document.getElementById("sidebar-remote-status-dot");
+  if (remoteBtn) {
+    remoteBtn.hidden = snapshot.hostKind !== "mobile";
+    remoteBtn.classList.toggle("active", snapshot.remotePageOpen);
+  }
+  if (remoteDot) {
+    remoteDot.hidden = !snapshot.remoteStatus.connected;
+  }
 
   // Sync Google Sign-In/Up button vs Signed-In Profile footer.
   const authBtn = document.getElementById("btn-sidebar-auth");
@@ -337,6 +322,14 @@ function setupTopActions(): void {
 
   document.getElementById("btn-sidebar-connectors")?.addEventListener("click", () => {
     appState.openSettings("connectors");
+    if (shouldAutoCloseSidebarDrawer()) {
+      appState.setSidebarOpen(false);
+      closeHoverOverlayImmediately();
+    }
+  });
+
+  document.getElementById("btn-sidebar-remote")?.addEventListener("click", () => {
+    appState.setRemotePageOpen(true);
     if (shouldAutoCloseSidebarDrawer()) {
       appState.setSidebarOpen(false);
       closeHoverOverlayImmediately();

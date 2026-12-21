@@ -153,9 +153,9 @@ test("buildTopbarDisplayModel keeps mobile titles hidden in idle and active sess
   assert.equal(active.canCopyWorkingDir, false);
   assert.equal(active.canMoveToProject, false);
 
-  // Connected Mobile Remote Cockpit in Work mode enables Summary inside `•••`.
-  appState.setActiveMode("work");
+  // Connected Mobile Remote Control in Work mode enables Summary inside `•••`.
   appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
+  appState.setActiveMode("work");
   appState.selectSession("wrk_01", "D:\\Operon");
   const mobileRemoteWork = buildTopbarDisplayModel(appState.getSnapshot(), SAMPLE_SESSIONS);
   assert.equal(mobileRemoteWork.showSummaryButton, false);
@@ -398,6 +398,9 @@ test("resolveTopbarNewChatTarget enforces VS Code project-first vs Desktop/Chrom
   for (const host of ["desktop", "chrome", "mobile"] as const) {
     appState.resetForTests();
     appState.initHostDefaults(host);
+    if (host === "mobile") {
+      appState.setRemoteStatus({ connected: true, deviceId: "dev_desk_1" });
+    }
     appState.setActiveMode("work");
     appState.selectSession("wrk_01", "D:\\Operon");
     assert.deepEqual(resolveTopbarNewChatTarget(appState.getSnapshot(), SAMPLE_SESSIONS), {

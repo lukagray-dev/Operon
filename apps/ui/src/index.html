@@ -475,6 +475,19 @@
                 <span class="sidebar-top-action-label">Connectors</span>
               </span>
             </button>
+
+            <button
+              id="btn-sidebar-remote"
+              class="sidebar-top-action-btn btn-sidebar-remote"
+              type="button"
+              hidden
+            >
+              <span class="sidebar-top-action-left">
+                <span class="ui-icon icon-remote-cloud" aria-hidden="true"></span>
+                <span class="sidebar-top-action-label">Remote</span>
+              </span>
+              <span id="sidebar-remote-status-dot" class="remote-sidebar-dot" hidden></span>
+            </button>
           </div>
 
           <!-- Scrollable Middle Section -->
@@ -710,6 +723,9 @@
             </div>
           </header>
 
+          <!-- Dedicated Full-Screen Mobile Remote Control Page -->
+          <div id="remote-page-view" class="remote-page-view" hidden></div>
+
           <!-- Central Workspace Stage (Conversation Column + Docked/Floating/Sheet Summary Panel) -->
           <div id="main-workspace-stage" class="main-workspace-stage">
             <div id="main-conversation-column" class="main-conversation-column">
@@ -720,7 +736,6 @@
                   <h2 id="empty-state-title" class="empty-state-title"></h2>
                   <p id="empty-state-body" class="empty-state-body"></p>
                 </div>
-                <div id="remote-cockpit-panel" class="remote-cockpit-panel" hidden></div>
               </div>
 
               <div

@@ -308,13 +308,13 @@ export function renderGeneralPanel(
     }),
   );
 
-  if (host === "desktop" || host === "vscode") {
+  if (host === "desktop" || host === "vscode" || host === "chrome") {
     appendSyncDiv();
     syncCard.appendChild(
       createSettingsRow({
         title: "Remote Control Host",
         description:
-          "Allow paired Operon Mobile devices sharing your Google account to control Work sessions over encrypted P2P WebRTC",
+          "Allow paired Operon Mobile devices sharing your Google account to control this host over encrypted P2P WebRTC",
         control: createToggleSwitch({
           id: "toggle-gen-remote-host",
           checked: app.sync.remote_enabled ?? true,

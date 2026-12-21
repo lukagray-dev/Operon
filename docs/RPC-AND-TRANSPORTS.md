@@ -258,40 +258,44 @@ Handled directly by the host shell (`apps/tauri/src-tauri`, `apps/vscode`, `apps
 
 ### 5.9 Remote Control (`remote/client.rs` & `handlers/remote.rs`)
 
-* `remote.devices` — Reads `/users/{uid}/devices.json` via stateless Firebase RTDB REST `GET` to return all known Desktop and VS Code instances (both `Online` and `Offline`) belonging to the same Google account.
-* `remote.connect` / `remote.disconnect` / `remote.status` — Runs the Non-Trickle ICE (`str0m`) SDP Offer/Answer handshake over Firebase RTDB, closes temporary RTDB signaling listeners immediately once `DataChannelOpen` fires, and manages the active P2P session (`transport: "webrtc"`).
+* `remote.devices` — Reads `/users/{uid}/devices.json` via stateless Firebase RTDB REST `GET` to return all known Desktop, VS Code, and Chrome instances (both `Online` and `Offline`) belonging to the same Google account. Presence keys are host-scoped (`{device_id}_{host}`).
+* `remote.connect` / `remote.disconnect` / `remote.status` — Runs the Non-Trickle ICE (`str0m`) SDP Offer/Answer handshake over Firebase RTDB, closes temporary RTDB signaling listeners immediately once `ChannelOpen` fires, cleans signaling nodes, and manages the active P2P session (`transport: "webrtc"`).
+* `remote.host_info` — Returns the connected host's `device_id`, `peer_key`, `name`, `host`, `os`, `version`, and `workspace_dir`.
+* `remote.request_ui_snapshot` / `remote.ui_sync` — Exchanges `RemoteUiState` (`active_mode`, `active_session_id`, `workspace_dir`, `settings_open`, `active_settings_tab`, `right_sidebar_open`, `right_sidebar_tab`, `origin`, `seq`) for full AnyDesk-style bidirectional UI mirroring with echo suppression.
 
 ---
 
 ## 6. Zero-Server P2P WebRTC Remote Control (`remote/`)
 
-Per [IDEA.md](file:///d:/Operon/docs/IDEA.md#L34-L42), **encrypted P2P WebRTC DataChannels (`str0m`)** connect **Mobile** directly to **Desktop** and **VS Code** with zero relay servers and zero open local ports:
+Per [IDEA.md](file:///d:/Operon/docs/IDEA.md#L34-L42), **encrypted P2P WebRTC DataChannels (`str0m` + `rust-crypto`)** connect **Mobile** directly to **Desktop**, **VS Code**, and **Chrome** with zero relay servers and zero open local ports:
 
 ```text
-Operon Mobile (`remote/client.rs`)     Firebase Auth/RTDB (/users/{uid})     Desktop / VS Code (`remote/host.rs`)
+Operon Mobile (`remote/client.rs`)     Firebase Auth/RTDB (/users/{uid})     Desktop / VS Code / Chrome (`remote/host.rs`)
         │                                          │                                       │
         │◄── 1. Exchange Google id_token (signInWithIdp) ─────────────────────────────────►│
         │                                          │                                       │
-        │                                          │◄── 2. REST PATCH /devices/{dev_id} ───┤ (online=true, host="desktop"|"vscode")
-        │                                          │◄──    Adaptive REST poll offers ──────┤ (0 persistent Spark connections)
+        │                                          │◄── 2. REST PATCH /devices/{dev_id}_{h}┤ (online=true, host, last_seen_ms)
+        │                                          │◄──    ETag REST poll /offer.json ─────┤ (0 persistent Spark connections)
         ├── 3. `remote.devices` (REST GET) ───────►│                                       │
-        │◄─ 4. Known Desktop & VS Code hosts ──────┤                                       │
+        │◄─ 4. Known Desktop/VS Code/Chrome hosts ─┤                                       │
         │                                          │                                       │
-        ├── 5. UDP + STUN gather (~600ms)          │                                       │
-        ├── 6. Temporary answer SSE + PUT offer ──►├───► Host detects Offer & gathers     ─┤
+        ├── 5. UDP + STUN gather (~900ms)          │                                       │
+        ├── 6. Short-lived SSE + PUT offer ───────►├───► Host detects Offer & gathers     ─┤
         │                                          │◄─── STUN/UPnP Answer SDP ─────────────┤
         │◄─ 7. Answer SDP via SSE ─────────────────┤                                       │
-        ├── 8. Close SSE & clean signaling node ──►│                                       │
+        ├── 8. Close SSE & DELETE signaling node ─►│                                       │
         │                                          │                                       │
-        │◄════════════ 9. Direct DTLS/SCTP P2P DataChannel (`str0m`) ════════════════════►│
-        │   • JSON-RPC requests (`session.*`, `approval.respond`, `workspace.*`)           │
-        │   • Streamed notifications (`session.event`, `storage.changed`) + P2P keepalives │
+        │◄════════════ 9. Direct DTLS/SCTP P2P DataChannel (`str0m` `"operon-rpc"`) ══════►│
+        │   • Initial `remote.ui_snapshot` -> Mobile lands on host's exact screen          │
+        │   • Full chunked JSON-RPC (Work + Research + Settings + Cron + MCP + Approvals)  │
+        │   • Bidirectional `remote.ui_sync` + 15s keepalives + `Bye` graceful close       │
 ```
 
-* **Zero Extra Login & Strict `$uid` Isolation:** Both devices exchange their existing Google `id_token` via `accounts:signInWithIdp`. RTDB rules enforce `auth.uid === $uid`, so every signed-in device sees only its own Desktop/VS Code instances—no manual pairing codes or accept/reject popups.
-* **Spark 100-Connection Protection:** Desktop/VS Code hosts use lightweight adaptive REST polling when idle (`0` open Spark sockets) and Mobile opens only a short-lived SSE stream during the `remote.connect` handshake, closing it immediately once `DataChannelOpen` fires.
-* **Non-Trickle ICE + UPnP (`remote/ice.rs`, `remote/webrtc.rs`):** Both peers embed local LAN IPv4/IPv6 host candidates, multi-STUN reflexive (`srflx`) candidates (`stun.l.google.com:19302`, `stun1.l.google.com:19302`, `stun.cloudflare.com:3478`), and Desktop UPnP (`igd-next`) UDP mappings inside a single self-contained SDP Offer/Answer—avoiding trickle races and surviving mobile 4G/5G Symmetric CGNAT without TURN servers.
-* **Remote Routing in `RpcRouter`:** Work-mode operations (`session.*`, `workspace.*`, `approval.respond`, `ask.respond`) route transparently over the active `str0m` DataChannel (`RemoteClientManager`), while AI Research (`res_<ULID>`), settings, auth, and Drive sync stay local on Mobile. P2P keepalives (`15s`) cleanly surface `-32004` (`Remote host offline`) if connectivity drops.
+* **Zero Extra Login & Strict `$uid` Isolation:** Both devices exchange their existing Google `id_token` via `accounts:signInWithIdp`. RTDB rules (`database.rules.json`) enforce `auth != null && auth.uid === $uid`, validating presence and SDP schemas with zero pairing codes.
+* **Multi-Host Presence Keys:** Desktop (`--host desktop`), VS Code (`--host vscode`), and Chrome (`--host chrome`) on one machine share `~/.operon/device.local.json` (`dev_<ULID>`) and register under `{device_id}_{host}` so they never overwrite each other.
+* **Spark 100-Connection Protection:** Hosts use REST `PATCH` heartbeats (`25s`) and ETag-cached REST polling (`2s` active / `5s` idle; `0` open Spark sockets while idle). Mobile opens only a short-lived SSE stream during `remote.connect`, closing it immediately on `ChannelOpen`.
+* **Non-Trickle ICE + UPnP (`remote/ice.rs`, `remote/webrtc.rs`):** Single self-contained SDP Offer/Answer embeds local host candidates, multi-STUN reflexive (`srflx`) candidates (`stun.l.google.com:19302`, `stun1.l.google.com:19302`, `stun.cloudflare.com:3478`), and Desktop-only UPnP (`igd-next`) UDP mappings. Large JSON-RPC frames are chunked safely along UTF-8 boundaries (`16 KiB` chunks, `8 MiB` cap) via `DcPacket`.
+* **Full AnyDesk Control & Routing:** While disconnected, Mobile hides `Work` and exposes a dedicated **`Remote`** sidebar page (below `Connectors`). Once connected, Mobile unlocks `Work`, displays a green border outline around **both** Mobile and Host UIs (`html[data-remote-active="true"]`), and routes `session.*` (Work + Research), `workspace.*`, `settings.*`, `provider.*`, `mcp.*`, `cron.*`, `side_chat.*`, `approval.respond`, `ask.respond`, and `remote.{ui_sync,request_ui_snapshot,host_info}` directly over the DataChannel (`viewer.*` remains blocked). `auth.*`, `sync.*`, `voice.*`, `system.{ping,info}`, and `remote.{devices,connect,disconnect,status}` stay local on Mobile.
 
 ---
 

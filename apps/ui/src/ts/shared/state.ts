@@ -62,6 +62,8 @@ export interface AppStateSnapshot {
   activeSettingsTab: SettingsTabId;
   libraryOpen: boolean;
   connectorsOpen: boolean;
+  remotePageOpen: boolean;
+  remoteControlled: boolean;
   activeMode: SessionMode;
   isMaximized: boolean;
   activeMenu: TitlebarMenuId | null;
@@ -216,6 +218,8 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
   activeSettingsTab: "general",
   libraryOpen: false,
   connectorsOpen: false,
+  remotePageOpen: false,
+  remoteControlled: false,
   activeMode: "research",
   isMaximized: false,
   activeMenu: null,
@@ -242,10 +246,17 @@ const DEFAULT_SNAPSHOT: AppStateSnapshot = {
 /**
  * Resolves whether `host` can currently switch into `targetMode`.
  *
- * Mobile runs AI Research locally and uses Work mode as the Remote Cockpit
- * controlling paired Desktop / VS Code hosts over WebSocket (`remote.*`).
+ * On Mobile, `Work` is completely unavailable unless actively connected to a
+ * Desktop / VS Code / Chrome host over P2P WebRTC (`remoteStatus.connected`).
  */
-export function canSwitchModeOnHost(_host: HostKind, _targetMode: SessionMode): boolean {
+export function canSwitchModeOnHost(
+  host: HostKind,
+  targetMode: SessionMode,
+  isRemoteConnected = false,
+): boolean {
+  if (host === "mobile" && targetMode === "work" && !isRemoteConnected) {
+    return false;
+  }
   return true;
 }
 
@@ -429,12 +440,13 @@ export class AppStateManager {
   }
 
   public setSettingsOpen(open: boolean): void {
-    this.update({ settingsOpen: open });
+    this.update(open ? { settingsOpen: true, remotePageOpen: false } : { settingsOpen: false });
   }
 
   public openSettings(tab?: SettingsTabId): void {
     this.update({
       settingsOpen: true,
+      remotePageOpen: false,
       activeSettingsTab: tab ?? this.state.activeSettingsTab,
     });
   }
@@ -556,8 +568,24 @@ export class AppStateManager {
    * Switches between `research` and `work` modes when permitted on the active surface.
    * Returns `true` if mode changed or already matched, or `false` if blocked (e.g., Mobile -> Work).
    */
+  public getRemotePageOpen(): boolean {
+    return this.state.remotePageOpen;
+  }
+
+  public setRemotePageOpen(open: boolean): void {
+    this.update(open ? { remotePageOpen: true, settingsOpen: false } : { remotePageOpen: false });
+  }
+
+  public getRemoteControlled(): boolean {
+    return this.state.remoteControlled;
+  }
+
+  public setRemoteControlled(controlled: boolean): void {
+    this.update({ remoteControlled: controlled });
+  }
+
   public setActiveMode(mode: SessionMode): boolean {
-    if (!canSwitchModeOnHost(this.state.hostKind, mode)) {
+    if (!canSwitchModeOnHost(this.state.hostKind, mode, this.state.remoteStatus.connected)) {
       return false;
     }
     const patch: Partial<AppStateSnapshot> = { activeMode: mode };
@@ -727,6 +755,11 @@ export class AppStateManager {
     };
     if (!next.connected && this.state.hostKind === "mobile") {
       patch.overviewOpen = false;
+      if (this.state.activeMode === "work") {
+        patch.activeMode = "research";
+        patch.activeSessionId = null;
+        patch.activeWorkspaceDir = null;
+      }
     }
     this.update(patch);
   }

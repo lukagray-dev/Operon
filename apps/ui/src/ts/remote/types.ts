@@ -1,5 +1,5 @@
 /**
- * Pure presentation types for the Mobile Remote Cockpit (`apps/ui/src/ts/remote/`).
+ * Pure presentation types for the dedicated Mobile Remote Control page (`apps/ui/src/ts/remote/`).
  */
 
 import type { RemoteDeviceInfo } from "../shared/types.js";
@@ -12,8 +12,10 @@ export type RemoteCockpitViewKind =
 
 export interface RemoteCockpitDisplayModel {
   viewKind: RemoteCockpitViewKind;
-  showPickerPanel: boolean;
+  showRemotePage: boolean;
   showConnectedBanner: boolean;
+  showWorkModeOption: boolean;
+  remoteBorderActive: boolean;
   connectedDevice: RemoteDeviceInfo | null;
   devices: RemoteDeviceInfo[];
 }
