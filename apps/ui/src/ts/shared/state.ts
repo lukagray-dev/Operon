@@ -576,6 +576,18 @@ export class AppStateManager {
     this.update(open ? { remotePageOpen: true, settingsOpen: false } : { remotePageOpen: false });
   }
 
+  /**
+   * Returns the effective host surface controlling feature availability:
+   * on connected Mobile, adopts the paired remote host (`desktop`, `vscode`, or `chrome`)
+   * so Right Sidebar tabs and Summary actions mirror the host accurately.
+   */
+  public getEffectiveHostKind(): HostKind {
+    if (this.state.hostKind === "mobile" && this.state.remoteStatus.connected) {
+      return this.state.remoteStatus.device?.host ?? "desktop";
+    }
+    return this.state.hostKind;
+  }
+
   public getRemoteControlled(): boolean {
     return this.state.remoteControlled;
   }

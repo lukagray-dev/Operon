@@ -275,6 +275,17 @@ impl RemoteClientManager {
                                     let _ = sink.send_frame(&payload).await;
                                 }
                             }
+                            P2pFrame::LiveEvent { payload } => {
+                                if let Some(sink) = local_sink.as_ref() {
+                                    let notif = json!({
+                                        "jsonrpc": "2.0",
+                                        "method": "remote.live_event",
+                                        "params": serde_json::from_str::<Value>(&payload).unwrap_or(Value::Null),
+                                    })
+                                    .to_string();
+                                    let _ = sink.send_frame(&notif).await;
+                                }
+                            }
                             P2pFrame::RpcRequest { .. } => {}
                         }
                     }
@@ -359,6 +370,7 @@ impl RemoteClientManager {
                 | "remote.connect"
                 | "remote.disconnect"
                 | "remote.status"
+                | "remote.live_event"
                 | "system.ping"
                 | "system.info"
         ) || method.starts_with("auth.")
@@ -382,6 +394,24 @@ impl RemoteClientManager {
             || method.starts_with("mcp.")
             || method.starts_with("cron.")
             || method.starts_with("side_chat.")
+    }
+
+    /// Sends a high-frequency fire-and-forget UI stroke (`draft_text`, `popover`, `click`)
+    /// directly across the DataChannel with zero RPC response wait.
+    pub async fn send_live_event(&self, event_json: &str) -> Result<(), RpcError> {
+        let peer = self
+            .active_peer
+            .read()
+            .await
+            .clone()
+            .filter(|p| !p.is_closed())
+            .ok_or_else(|| RpcError::new(ERR_REMOTE_OFFLINE, "no remote host connected"))?;
+        let encoded = serde_json::to_string(&P2pFrame::LiveEvent {
+            payload: event_json.to_string(),
+        })
+        .map_err(|e| RpcError::new(-32603, format!("serialize live_event failed: {e}")))?;
+        peer.send_text(encoded)
+            .map_err(|e| RpcError::new(ERR_REMOTE_OFFLINE, e))
     }
 
     /// Forwards a raw JSON-RPC 2.0 request over the active `str0m` DataChannel and awaits reply.

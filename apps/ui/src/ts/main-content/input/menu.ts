@@ -58,6 +58,11 @@ export function isInputPopoverOpen(): boolean {
   return activePopoverEl !== null;
 }
 
+/** Returns the currently open input popover kind, or `null` when none is open. */
+export function getActiveInputPopoverKind(): InputPopoverKind | null {
+  return activePopoverKind;
+}
+
 /** Returns whether a `/` or `@` trigger drop-up is currently open. */
 export function isTriggerPopoverOpen(): boolean {
   return activePopoverKind === "slash" || activePopoverKind === "mention";

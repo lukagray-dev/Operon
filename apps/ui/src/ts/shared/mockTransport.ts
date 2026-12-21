@@ -781,6 +781,9 @@ export function createMockTransport(host: HostKind): RawRpcTransport {
       case "remote.ui_sync":
         return okReply(id, { ok: true });
 
+      case "remote.live_event":
+        return okReply(id, { ok: true });
+
       case "remote.host_info":
         return okReply(id, {
           device_id: "dev_desktop_01",

@@ -111,7 +111,8 @@ pub enum DcPacket {
     Bye,
 }
 
-/// Mirrors the active screen & drawer state between host and Mobile for AnyDesk-style control.
+/// Mirrors the active screen, panel, model, and approval state between host and Mobile
+/// for full AnyDesk-style control.
 ///
 /// Matches `RemoteUiState` in `apps/ui/src/ts/shared/types.ts` 1:1.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,17 +123,41 @@ pub struct RemoteUiState {
     #[serde(default)]
     pub workspace_dir: Option<String>,
     #[serde(default)]
+    pub active_branch_name: Option<String>,
+    #[serde(default)]
     pub settings_open: bool,
     #[serde(default)]
     pub active_settings_tab: Option<String>,
     #[serde(default)]
+    pub overview_open: bool,
+    #[serde(default)]
     pub right_sidebar_open: bool,
     #[serde(default)]
     pub right_sidebar_tab: Option<String>,
+    #[serde(default)]
+    pub auto_approve: bool,
+    #[serde(default)]
+    pub selected_model_by_mode: Option<serde_json::Value>,
     /// `"host"` or `"client"` to prevent echo loops during bidirectional mirroring.
     pub origin: String,
     #[serde(default)]
     pub seq: u64,
+}
+
+/// High-frequency, fire-and-forget UI interaction event (live typing, popover toggles,
+/// sidebar search, button presses) streamed directly over the P2P DataChannel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteLiveEvent {
+    /// Event kind (`"draft_text"`, `"popover"`, `"sidebar_search"`, `"focus_composer"`, `"click"`, `"right_tab"`).
+    pub kind: String,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub value: Option<serde_json::Value>,
+    /// `"host"` or `"client"` to prevent echo loops.
+    pub origin: String,
 }
 
 /// Host metadata returned by `remote.host_info` when Mobile is connected.

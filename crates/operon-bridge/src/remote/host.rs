@@ -55,6 +55,8 @@ pub enum P2pFrame {
     RpcResponse { request_id: String, payload: String },
     /// Unsolicited notification pushed by Host (`session.event`, `storage.changed`, `remote.ui_sync`, `remote.ui_snapshot`).
     Notification { payload: String },
+    /// High-frequency fire-and-forget UI stroke (`draft_text`, `popover`, `click`, `sidebar_search`).
+    LiveEvent { payload: String },
 }
 
 /// Handle returned by [`spawn_remote_host_loop`] enabling graceful `online: false` shutdown.
@@ -97,6 +99,7 @@ pub fn is_allowed_remote_method(method: &str) -> bool {
             | "approval.respond"
             | "ask.respond"
             | "remote.ui_sync"
+            | "remote.live_event"
             | "remote.request_ui_snapshot"
             | "remote.host_info"
     ) || method.starts_with("session.")
@@ -396,10 +399,14 @@ fn spawn_offer_handler(
                             active_mode: operon_rs::config::schema::SessionMode::Research,
                             active_session_id: None,
                             workspace_dir: Some(app_cfg.workspace.default_dir).filter(|s| !s.is_empty()),
+                            active_branch_name: None,
                             settings_open: false,
                             active_settings_tab: None,
+                            overview_open: false,
                             right_sidebar_open: false,
                             right_sidebar_tab: None,
+                            auto_approve: false,
+                            selected_model_by_mode: None,
                             origin: "host".to_string(),
                             seq: 0,
                         };
@@ -411,24 +418,37 @@ fn spawn_offer_handler(
                     let Ok(frame) = serde_json::from_str::<P2pFrame>(&raw) else {
                         continue;
                     };
-                    if let P2pFrame::RpcRequest {
-                        request_id,
-                        payload,
-                    } = frame
-                    {
-                        let router_cloned = router.clone();
-                        let peer_cloned = peer.clone();
-                        tokio::spawn(async move {
-                            if let Some(reply_str) =
-                                execute_remote_rpc(&router_cloned, &payload).await
-                                && let Ok(enc) = serde_json::to_string(&P2pFrame::RpcResponse {
-                                    request_id,
-                                    payload: reply_str,
+                    match frame {
+                        P2pFrame::RpcRequest {
+                            request_id,
+                            payload,
+                        } => {
+                            let router_cloned = router.clone();
+                            let peer_cloned = peer.clone();
+                            tokio::spawn(async move {
+                                if let Some(reply_str) =
+                                    execute_remote_rpc(&router_cloned, &payload).await
+                                    && let Ok(enc) = serde_json::to_string(&P2pFrame::RpcResponse {
+                                        request_id,
+                                        payload: reply_str,
+                                    })
+                                {
+                                    let _ = peer_cloned.send_text(enc);
+                                }
+                            });
+                        }
+                        P2pFrame::LiveEvent { payload } => {
+                            if let Some(primary) = router.state().broadcast_sink.primary() {
+                                let notif = json!({
+                                    "jsonrpc": "2.0",
+                                    "method": "remote.live_event",
+                                    "params": serde_json::from_str::<Value>(&payload).unwrap_or(Value::Null),
                                 })
-                            {
-                                let _ = peer_cloned.send_text(enc);
+                                .to_string();
+                                let _ = primary.send_frame(&notif).await;
                             }
-                        });
+                        }
+                        _ => {}
                     }
                 }
                 PeerEvent::Closed(reason) => {

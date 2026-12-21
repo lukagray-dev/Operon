@@ -26,18 +26,22 @@ html[data-remote-active="true"] #app::after {
 }
 
 .remote-status-bar {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 12px;
-  margin: 4px 12px 6px;
-  border-radius: var(--radius-md);
-  background: rgba(34, 197, 94, 0.1);
-  border: 1px solid rgba(34, 197, 94, 0.38);
-  box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  min-width: 0;
+  max-width: calc(100% - 110px);
+  padding: 0 5px 0 11px;
+  margin: 0 auto;
+  border-radius: var(--radius-pill);
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.42);
+  box-shadow: var(--glass-specular-top);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  flex: 0 1 auto;
 }
 
 .remote-status-bar[hidden] {
@@ -45,10 +49,22 @@ html[data-remote-active="true"] #app::after {
 }
 
 .remote-banner-left {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.remote-banner-left .ui-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .remote-status-dot {
@@ -62,15 +78,31 @@ html[data-remote-active="true"] #app::after {
 .remote-status-dot.is-connected {
   color: #4ade80;
   background: #22c55e;
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.75);
 }
 
 .remote-banner-title {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.remote-banner-disconnect-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(248, 113, 113, 0.14);
+  color: #f87171;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
 }
 
 .remote-disconnect-btn {

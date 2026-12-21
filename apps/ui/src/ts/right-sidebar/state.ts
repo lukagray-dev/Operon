@@ -52,6 +52,12 @@ function fileKey(path: string): string {
   return windows ? key.toLowerCase() : key;
 }
 
+function effectiveHostFor(snapshot: AppStateSnapshot): HostKind {
+  return snapshot.hostKind === "mobile" && snapshot.remoteStatus.connected
+    ? (snapshot.remoteStatus.device?.host ?? "desktop")
+    : snapshot.hostKind;
+}
+
 /** A host may receive a stale tab request during startup. Guard both the
  * tab operation and its display model so unsupported panels cannot render.
  */
@@ -152,7 +158,7 @@ class RightSidebarStateManager {
     sideChatId?: string;
     forceNew?: boolean;
   }): RightSidebarTab {
-    if (!allowsTab(appState.getHostKind(), opts.kind)) {
+    if (!allowsTab(appState.getEffectiveHostKind(), opts.kind)) {
       throw new Error("Unsupported sidebar tab on this host: " + opts.kind);
     }
     const normalizedFile = opts.filePath
@@ -310,7 +316,7 @@ class RightSidebarStateManager {
 
   /** Opens a file from the Explorer tree inside the active `"explorer"` tab. */
   public openFileInActiveTab(filePath: string): RightSidebarTab {
-    if (!allowsTab(appState.getHostKind(), "explorer")) {
+    if (!allowsTab(appState.getEffectiveHostKind(), "explorer")) {
       throw new Error("Use the native VS Code editor for files.");
     }
     const normalized = normalizePath(filePath);
@@ -345,7 +351,7 @@ class RightSidebarStateManager {
     if (this.activeTabId === tabId) {
       return;
     }
-    if (!this.tabs.some((t) => t.id === tabId && allowsTab(appState.getHostKind(), t.kind))) {
+    if (!this.tabs.some((t) => t.id === tabId && allowsTab(appState.getEffectiveHostKind(), t.kind))) {
       return;
     }
     this.activeTabId = tabId;
@@ -470,7 +476,7 @@ export function buildRightSidebarDisplayModel(
     .getTabs()
     .filter(
       (tab) =>
-        allowsTab(snapshot.hostKind, tab.kind) &&
+        allowsTab(effectiveHostFor(snapshot), tab.kind) &&
         (snapshot.activeMode !== "research" ||
           !["explorer", "review", "terminal"].includes(tab.kind)),
     );

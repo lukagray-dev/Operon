@@ -142,12 +142,44 @@ test("mockTransport exposes desktop/vscode/chrome with peer_key and full remote 
   const uiSync = await client.call<{ ok: boolean }>("remote.ui_sync", {
     active_mode: "work",
     settings_open: false,
-    right_sidebar_open: false,
+    overview_open: true,
+    right_sidebar_open: true,
+    right_sidebar_tab: "review",
+    auto_approve: true,
     origin: "client",
     seq: 1,
   });
   assert.equal(uiSync.ok, true);
 
+  const liveEvent = await client.call<{ ok: boolean }>("remote.live_event", {
+    kind: "draft_text",
+    text: "hello desktop",
+    origin: "client",
+  });
+  assert.equal(liveEvent.ok, true);
+
   const disconnected = await client.call<RemoteStatusResult>("remote.disconnect", {});
   assert.equal(disconnected.connected, false);
+});
+
+test("connected Mobile adopts remote host kind for Right Sidebar and Summary actions", () => {
+  appState.resetForTests();
+  appState.initHostDefaults("mobile");
+  assert.equal(appState.getEffectiveHostKind(), "mobile");
+
+  appState.setRemoteStatus({
+    connected: true,
+    deviceId: "dev_desk_1",
+    device: {
+      device_id: "dev_desk_1",
+      peer_key: "dev_desk_1_desktop",
+      name: "Workstation",
+      host: "desktop",
+      online: true,
+    },
+  });
+  assert.equal(appState.getEffectiveHostKind(), "desktop");
+
+  appState.setRemoteStatus({ connected: false, deviceId: null, device: null });
+  assert.equal(appState.getEffectiveHostKind(), "mobile");
 });

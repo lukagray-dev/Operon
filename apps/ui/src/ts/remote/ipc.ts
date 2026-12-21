@@ -9,6 +9,7 @@ import type {
   RemoteConnectResult,
   RemoteDeviceInfo,
   RemoteDevicesResult,
+  RemoteLiveEvent,
   RemoteStatusResult,
   RemoteUiState,
 } from "../shared/types.js";
@@ -48,6 +49,14 @@ export async function sendRemoteUiSyncIpc(state: RemoteUiState): Promise<void> {
   await getRpc().call<{ ok: boolean }>(
     "remote.ui_sync",
     state as unknown as Record<string, unknown>,
+  );
+}
+
+/** Sends a high-frequency fire-and-forget UI interaction (`draft_text`, `popover`, `click`). */
+export async function sendRemoteLiveEventIpc(event: RemoteLiveEvent): Promise<void> {
+  await getRpc().call<{ ok: boolean }>(
+    "remote.live_event",
+    event as unknown as Record<string, unknown>,
   );
 }
 

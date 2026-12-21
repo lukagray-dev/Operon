@@ -19,15 +19,28 @@
  */
 
 import { refreshSidebarContent } from "../left-sidebar/sidebar.js";
+import {
+  applyRemoteDraftText,
+  applyRemoteInputPopover,
+  registerRemoteInputEmitter,
+} from "../main-content/input/input.js";
+import { mapTargetToTabKind, rightSidebarState } from "../right-sidebar/state.js";
 import { formatRpcErrorMessage } from "../shared/authError.js";
 import { getRpc } from "../shared/rpc.js";
-import { appState, type AppStateSnapshot, type RightSidebarTabId } from "../shared/state.js";
+import {
+  appState,
+  type AppStateSnapshot,
+  type RightSidebarTabId,
+  type SelectedModelConfig,
+} from "../shared/state.js";
 import type {
   HostKind,
   RemoteDeviceInfo,
   RemoteDisconnectedNotification,
   RemoteHostConnectionNotification,
+  RemoteLiveEvent,
   RemoteUiState,
+  SessionMode,
   SettingsTabId,
 } from "../shared/types.js";
 import {
@@ -36,6 +49,7 @@ import {
   getRemoteStatusIpc,
   listRemoteDevicesIpc,
   requestRemoteUiSnapshotIpc,
+  sendRemoteLiveEventIpc,
   sendRemoteUiSyncIpc,
   signInRemoteGoogleIpc,
 } from "./ipc.js";
@@ -70,10 +84,17 @@ function snapshotToUiState(snap: AppStateSnapshot, origin: "host" | "client"): R
     active_mode: snap.activeMode,
     active_session_id: snap.activeSessionId,
     workspace_dir: snap.activeWorkspaceDir,
+    active_branch_name: snap.activeBranchName,
     settings_open: snap.settingsOpen,
     active_settings_tab: snap.activeSettingsTab,
+    overview_open: snap.overviewOpen,
     right_sidebar_open: snap.rightSidebarOpen,
     right_sidebar_tab: snap.rightSidebarTab,
+    auto_approve: snap.autoApprove,
+    selected_model_by_mode: {
+      research: { ...snap.selectedModelByMode.research },
+      work: { ...snap.selectedModelByMode.work },
+    },
     origin,
     seq: ++uiSyncSeq,
   };
@@ -84,10 +105,15 @@ function uiStateKey(snap: AppStateSnapshot): string {
     snap.activeMode,
     snap.activeSessionId,
     snap.activeWorkspaceDir,
+    snap.activeBranchName,
     snap.settingsOpen,
     snap.activeSettingsTab,
+    snap.overviewOpen,
     snap.rightSidebarOpen,
     snap.rightSidebarTab,
+    snap.autoApprove,
+    snap.selectedModelByMode.research,
+    snap.selectedModelByMode.work,
   ]);
 }
 
@@ -108,17 +134,81 @@ function applyIncomingUiState(uiState: RemoteUiState): void {
         uiState.workspace_dir ?? null,
       );
     }
-    if (typeof uiState.right_sidebar_open === "boolean") {
-      appState.setRightSidebarOpen(uiState.right_sidebar_open);
-      if (uiState.right_sidebar_tab) {
-        appState.setRightSidebarTab(uiState.right_sidebar_tab as RightSidebarTabId);
+    if (uiState.active_branch_name !== undefined) {
+      appState.setActiveBranchName(uiState.active_branch_name ?? null);
+    }
+    // Apply `overview_open` AFTER `selectSession` so `selectSession`'s default doesn't clobber it.
+    if (typeof uiState.overview_open === "boolean") {
+      appState.setOverviewOpen(uiState.overview_open);
+    }
+    if (typeof uiState.auto_approve === "boolean") {
+      appState.setAutoApprove(uiState.auto_approve);
+    }
+    if (uiState.selected_model_by_mode) {
+      for (const mode of ["research", "work"] as SessionMode[]) {
+        const raw = uiState.selected_model_by_mode[mode] as Partial<SelectedModelConfig> | undefined;
+        if (raw && typeof raw.provider === "string" && typeof raw.model === "string") {
+          appState.setSelectedModel(mode, {
+            provider: raw.provider,
+            model: raw.model,
+            modelLabel: typeof raw.modelLabel === "string" ? raw.modelLabel : raw.model,
+            reasoning: raw.reasoning ?? "medium",
+            contextWindowLimit:
+              typeof raw.contextWindowLimit === "number" ? raw.contextWindowLimit : 0,
+          });
+        }
       }
+    }
+    if (typeof uiState.right_sidebar_open === "boolean") {
+      if (uiState.right_sidebar_open && uiState.right_sidebar_tab) {
+        const tabKey = uiState.right_sidebar_tab as RightSidebarTabId;
+        appState.setRightSidebarTab(tabKey);
+        try {
+          rightSidebarState.openTab({ kind: mapTargetToTabKind(tabKey) });
+        } catch {
+          // Host capability guard may reject an unavailable tab on this surface.
+        }
+      }
+      appState.setRightSidebarOpen(uiState.right_sidebar_open);
     }
     lastEmittedUiKey = uiStateKey(appState.getSnapshot());
   } finally {
     window.setTimeout(() => {
       suppressUiSync = false;
     }, 80);
+  }
+}
+
+function applyIncomingLiveEvent(ev: RemoteLiveEvent): void {
+  switch (ev.kind) {
+    case "draft_text":
+      applyRemoteDraftText(ev.text ?? "");
+      break;
+    case "popover":
+      applyRemoteInputPopover(ev.target ?? null);
+      break;
+    case "focus_composer": {
+      const el = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+      if (el && document.activeElement !== el) {
+        el.focus();
+      }
+      break;
+    }
+    case "sidebar_search": {
+      const searchInput = document.getElementById("sidebar-search-input") as HTMLInputElement | null;
+      if (searchInput && searchInput.value !== (ev.text ?? "")) {
+        suppressUiSync = true;
+        try {
+          searchInput.value = ev.text ?? "";
+          searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+        } finally {
+          suppressUiSync = false;
+        }
+      }
+      break;
+    }
+    default:
+      break;
   }
 }
 
@@ -228,8 +318,14 @@ function renderConnectedBanner(banner: HTMLElement, device: RemoteDeviceInfo): v
   banner.hidden = false;
   banner.replaceChildren();
 
-  const left = document.createElement("div");
+  const left = document.createElement("button");
+  left.type = "button";
   left.className = "remote-banner-left";
+  left.title = `Connected to ${device.name} (${hostLabel(device.host)}) via P2P WebRTC`;
+  left.setAttribute("aria-label", `Connected to ${device.name} (${hostLabel(device.host)})`);
+  left.addEventListener("click", () => {
+    appState.setRemotePageOpen(true);
+  });
 
   const dot = document.createElement("span");
   dot.className = "remote-status-dot is-connected";
@@ -243,20 +339,20 @@ function renderConnectedBanner(banner: HTMLElement, device: RemoteDeviceInfo): v
 
   const label = document.createElement("span");
   label.className = "remote-banner-title";
-  label.textContent = `${device.name} · ${hostLabel(device.host)} · P2P`;
+  label.textContent = device.name;
   left.appendChild(label);
 
   const disconnectBtn = document.createElement("button");
   disconnectBtn.type = "button";
-  disconnectBtn.className = "remote-disconnect-btn";
+  disconnectBtn.className = "remote-banner-disconnect-icon";
+  disconnectBtn.title = "Disconnect";
+  disconnectBtn.setAttribute("aria-label", "Disconnect");
   const powerIcon = document.createElement("span");
   powerIcon.className = "ui-icon icon-remote-power";
   powerIcon.setAttribute("aria-hidden", "true");
-  const btnText = document.createElement("span");
-  btnText.textContent = "Disconnect";
   disconnectBtn.appendChild(powerIcon);
-  disconnectBtn.appendChild(btnText);
-  disconnectBtn.addEventListener("click", () => {
+  disconnectBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
     void handleDisconnect();
   });
 
@@ -534,6 +630,49 @@ function scheduleUiSyncPush(host: HostKind, snap: AppStateSnapshot): void {
 export function initRemoteCockpit(host: HostKind): void {
   const rpc = getRpc();
 
+  registerRemoteInputEmitter((ev) => {
+    const snap = appState.getSnapshot();
+    if (host === "mobile" && !snap.remoteStatus.connected) return;
+    if (host !== "mobile" && !snap.remoteControlled) return;
+    void sendRemoteLiveEventIpc({
+      ...ev,
+      origin: host === "mobile" ? "client" : "host",
+    }).catch(() => {});
+  });
+
+  // Mirror closing input popovers on click-outside across Mobile <-> Host (only when one was open).
+  document.addEventListener("click", () => {
+    const snap = appState.getSnapshot();
+    if (suppressUiSync) return;
+    if (host === "mobile" && !snap.remoteStatus.connected) return;
+    if (host !== "mobile" && !snap.remoteControlled) return;
+    const hadPopover = Boolean(document.querySelector(".input-popover"));
+    if (!hadPopover) return;
+    window.setTimeout(() => {
+      if (!document.querySelector(".input-popover")) {
+        void sendRemoteLiveEventIpc({
+          kind: "popover",
+          target: null,
+          origin: host === "mobile" ? "client" : "host",
+        }).catch(() => {});
+      }
+    }, 0);
+  });
+
+  // Mirror sidebar search keystrokes live on both Mobile and Host.
+  const searchEl = document.getElementById("sidebar-search-input") as HTMLInputElement | null;
+  searchEl?.addEventListener("input", () => {
+    if (suppressUiSync) return;
+    const snap = appState.getSnapshot();
+    if (host === "mobile" && !snap.remoteStatus.connected) return;
+    if (host !== "mobile" && !snap.remoteControlled) return;
+    void sendRemoteLiveEventIpc({
+      kind: "sidebar_search",
+      text: searchEl.value,
+      origin: host === "mobile" ? "client" : "host",
+    }).catch(() => {});
+  });
+
   // Host side (Desktop / VS Code / Chrome): green border + bidirectional UI mirroring.
   if (host !== "mobile") {
     lastEmittedUiKey = uiStateKey(appState.getSnapshot());
@@ -552,6 +691,11 @@ export function initRemoteCockpit(host: HostKind): void {
     rpc.onNotification<RemoteUiState>("remote.ui_sync", (payload) => {
       if (payload.origin === "client") {
         applyIncomingUiState(payload);
+      }
+    });
+    rpc.onNotification<RemoteLiveEvent>("remote.live_event", (payload) => {
+      if (payload.origin === "client") {
+        applyIncomingLiveEvent(payload);
       }
     });
     appState.subscribe((snap) => {
@@ -584,6 +728,12 @@ export function initRemoteCockpit(host: HostKind): void {
   rpc.onNotification<RemoteUiState>("remote.ui_sync", (payload) => {
     if (payload.origin === "host" && appState.getRemoteStatus().connected) {
       applyIncomingUiState(payload);
+    }
+  });
+
+  rpc.onNotification<RemoteLiveEvent>("remote.live_event", (payload) => {
+    if (payload.origin === "host" && appState.getRemoteStatus().connected) {
+      applyIncomingLiveEvent(payload);
     }
   });
 

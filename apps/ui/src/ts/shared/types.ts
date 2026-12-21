@@ -794,17 +794,30 @@ export interface RemoteDeviceInfo {
   last_seen_ms?: number | null;
 }
 
-/** Mirrored UI navigation state exchanged between host and Mobile for AnyDesk control. */
+/** Mirrored UI navigation, panel, model, and approval state exchanged for full AnyDesk control. */
 export interface RemoteUiState {
   active_mode: SessionMode;
   active_session_id?: string | null;
   workspace_dir?: string | null;
+  active_branch_name?: string | null;
   settings_open: boolean;
   active_settings_tab?: string | null;
+  overview_open?: boolean;
   right_sidebar_open: boolean;
   right_sidebar_tab?: string | null;
+  auto_approve?: boolean;
+  selected_model_by_mode?: Record<SessionMode, unknown>;
   origin: "host" | "client";
   seq: number;
+}
+
+/** High-frequency fire-and-forget UI interaction streamed over the P2P DataChannel. */
+export interface RemoteLiveEvent {
+  kind: "draft_text" | "popover" | "sidebar_search" | "focus_composer" | "click" | "right_tab";
+  text?: string | null;
+  target?: string | null;
+  value?: unknown;
+  origin: "host" | "client";
 }
 
 /** Host descriptor returned by `remote.host_info`. */

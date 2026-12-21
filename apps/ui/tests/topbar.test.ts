@@ -118,7 +118,7 @@ test("the shared topbar places the two control sections side by side", async () 
   assert.ok(header);
   assert.match(
     header,
-    /class="topbar-left-section"[\s\S]*?<\/div>\s*(?:<!--[\s\S]*?-->\s*)?<div id="topbar-right-section"/,
+    /class="topbar-left-section"[\s\S]*?<\/div>\s*(?:<!--[\s\S]*?-->\s*|<div id="remote-status-bar"[^>]*><\/div>\s*)*<div id="topbar-right-section"/,
   );
 });
 

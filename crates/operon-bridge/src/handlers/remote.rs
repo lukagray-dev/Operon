@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::BridgeState;
 use crate::protocol::{ERR_INVALID_PARAMS, ERR_METHOD_NOT_FOUND, RpcError};
 use crate::remote::host::build_host_info;
-use crate::remote::protocol::RemoteUiState;
+use crate::remote::protocol::{RemoteLiveEvent, RemoteUiState};
 
 #[derive(Debug, Deserialize)]
 struct RemoteConnectParams {
@@ -103,6 +103,41 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                     "jsonrpc": "2.0",
                     "method": "remote.ui_sync",
                     "params": ui_state,
+                })
+                .to_string();
+                let _ = primary.send_frame(&notif).await;
+            }
+            Ok(json!({ "ok": true }))
+        }
+
+        "remote.live_event" => {
+            let ev: RemoteLiveEvent = serde_json::from_value(params).map_err(|err| {
+                RpcError::new(
+                    ERR_INVALID_PARAMS,
+                    format!("invalid params for remote.live_event: {err}"),
+                )
+            })?;
+            let encoded = serde_json::to_string(&ev)
+                .map_err(|e| RpcError::new(-32603, format!("serialize live_event failed: {e}")))?;
+            if ev.origin == "host" {
+                let notif = json!({
+                    "jsonrpc": "2.0",
+                    "method": "remote.live_event",
+                    "params": ev,
+                })
+                .to_string();
+                let _ = state.broadcast_sink.send_to_remotes_only(&notif).await;
+            } else if state
+                .remote_client
+                .send_live_event(&encoded)
+                .await
+                .is_err()
+                && let Some(primary) = state.broadcast_sink.primary()
+            {
+                let notif = json!({
+                    "jsonrpc": "2.0",
+                    "method": "remote.live_event",
+                    "params": ev,
                 })
                 .to_string();
                 let _ = primary.send_frame(&notif).await;

@@ -14,7 +14,6 @@
 
 import { refreshSidebarContent } from "../../left-sidebar/sidebar.js";
 import { sidebarState } from "../../left-sidebar/state.js";
-import { isMobileRemoteDisconnected } from "../../remote/state.js";
 import { openSideQuestion } from "../../right-sidebar/main-content/side-question/actions.js";
 import { readActiveTerminalTail } from "../../right-sidebar/main-content/terminal/main-content/terminalMain.js";
 import { getRpc } from "../../shared/rpc.js";
@@ -50,6 +49,7 @@ import {
 } from "./ipc.js";
 import {
   dismissInputPopovers,
+  getActiveInputPopoverKind,
   handleInputPopoverKeydown,
   handleTriggerPopoverKeydown,
   isTriggerPopoverOpen,
@@ -96,6 +96,105 @@ let currentModel: InputDisplayModel | null = null;
 let voiceErrorTooltip: string | null = null;
 let providerCatalogPromise: Promise<void> | null = null;
 let isSubmittingPrompt = false;
+
+type LiveInputEmitter = (event: {
+  kind: "draft_text" | "popover" | "focus_composer";
+  text?: string | null;
+  target?: string | null;
+}) => void;
+
+let remoteInputEmitter: LiveInputEmitter | null = null;
+let suppressRemoteInputEmit = false;
+let draftSyncTimer: number | undefined;
+
+/** Registers the P2P Remote Control live-input callback (decouples `input.ts` from `remote/`). */
+export function registerRemoteInputEmitter(emitter: LiveInputEmitter | null): void {
+  remoteInputEmitter = emitter;
+}
+
+function emitLiveDraft(text: string, immediate = false): void {
+  if (suppressRemoteInputEmit || !remoteInputEmitter) return;
+  if (draftSyncTimer !== undefined) {
+    window.clearTimeout(draftSyncTimer);
+    draftSyncTimer = undefined;
+  }
+  if (immediate) {
+    remoteInputEmitter({ kind: "draft_text", text });
+    return;
+  }
+  draftSyncTimer = window.setTimeout(() => {
+    draftSyncTimer = undefined;
+    remoteInputEmitter?.({ kind: "draft_text", text: localState.draftText });
+  }, 40);
+}
+
+function emitLivePopoverState(): void {
+  if (suppressRemoteInputEmit || !remoteInputEmitter) return;
+  remoteInputEmitter({ kind: "popover", target: getActiveInputPopoverKind() });
+}
+
+/** Applies live draft text mirrored from the paired remote peer without echoing back. */
+export function applyRemoteDraftText(text: string): void {
+  const textarea = document.getElementById("prompt-textarea") as HTMLTextAreaElement | null;
+  suppressRemoteInputEmit = true;
+  try {
+    localState.draftText = text;
+    if (textarea && textarea.value !== text) {
+      textarea.value = text;
+      resizeTextarea(textarea);
+    }
+    renderInputPanel();
+  } finally {
+    suppressRemoteInputEmit = false;
+  }
+}
+
+/** Opens or closes an input popover mirrored from the paired remote peer without echoing back. */
+export function applyRemoteInputPopover(target: string | null): void {
+  suppressRemoteInputEmit = true;
+  try {
+    if (!target) {
+      dismissInputPopovers();
+      return;
+    }
+    if (getActiveInputPopoverKind() === target) {
+      return;
+    }
+    const anchorId =
+      target === "model"
+        ? "btn-input-model"
+        : target === "project"
+          ? "btn-input-project"
+          : target === "branch"
+            ? "btn-input-branch"
+            : target === "attach"
+              ? "btn-input-attach"
+              : null;
+    const anchor = anchorId ? document.getElementById(anchorId) : null;
+    if (!anchor) return;
+    if (target === "model" || target === "project" || target === "branch" || target === "attach") {
+      const ready = localState.providers.length > 0 ? Promise.resolve() : loadProviderCatalog();
+      void ready.then(() => {
+        if (getActiveInputPopoverKind() === target) return;
+        suppressRemoteInputEmit = true;
+        try {
+          toggleInputPopover(
+            target,
+            anchor,
+            getDisplayModel(),
+            localState.availableBranches,
+            localState.providers,
+            getPopoverCallbacks(),
+          );
+        } finally {
+          suppressRemoteInputEmit = false;
+        }
+      });
+    }
+  } finally {
+    suppressRemoteInputEmit = false;
+  }
+}
 
 function getDisplayModel(): InputDisplayModel {
   currentModel = buildInputDisplayModel(
@@ -159,7 +258,9 @@ function renderInputPanel(): void {
 
   const inputRegion = document.getElementById("main-input-region");
   if (inputRegion) {
-    inputRegion.hidden = isMobileRemoteDisconnected(appState.getSnapshot());
+    // Keep the composer visible for local Research mode on disconnected Mobile;
+    // hide it only while the dedicated full-screen Remote Connection page is open.
+    inputRegion.hidden = appState.getRemotePageOpen();
   }
 
   const shell = document.getElementById("input-shell");
@@ -695,6 +796,7 @@ async function submitPrompt(): Promise<void> {
 
       voiceController.stop();
       localState.draftText = "";
+      emitLiveDraft("", true);
       localState.attachments = [];
       localState.draftHasUserMessage = true;
       localState.isVoiceListening = false;
@@ -707,6 +809,7 @@ async function submitPrompt(): Promise<void> {
     } else {
       voiceController.stop();
       localState.draftText = "";
+      emitLiveDraft("", true);
       localState.attachments = [];
       localState.draftHasUserMessage = true;
       localState.isVoiceListening = false;
@@ -922,6 +1025,13 @@ function setupInputControls(host: HostKind): void {
     localState.draftText = textarea.value;
     renderInputPanel();
     syncTriggerPopoverFromTextarea(textarea);
+    emitLiveDraft(textarea.value, textarea.value.length === 0);
+  });
+
+  textarea?.addEventListener("focus", () => {
+    if (!suppressRemoteInputEmit && remoteInputEmitter) {
+      remoteInputEmitter({ kind: "focus_composer" });
+    }
   });
 
   textarea?.addEventListener("click", (event) => {
@@ -1019,6 +1129,7 @@ function setupInputControls(host: HostKind): void {
       localState.providers,
       getPopoverCallbacks(),
     );
+    emitLivePopoverState();
   });
 
   projectBtn?.addEventListener("click", (event) => {
@@ -1032,6 +1143,7 @@ function setupInputControls(host: HostKind): void {
       localState.providers,
       getPopoverCallbacks(),
     );
+    emitLivePopoverState();
   });
 
   branchBtn?.addEventListener("click", (event) => {
@@ -1048,6 +1160,7 @@ function setupInputControls(host: HostKind): void {
       localState.providers,
       getPopoverCallbacks(),
     );
+    emitLivePopoverState();
   });
 
   if (voiceBtn) {
@@ -1121,6 +1234,7 @@ function setupInputControls(host: HostKind): void {
       localState.providers,
       getPopoverCallbacks(),
     );
+    emitLivePopoverState();
   });
 }
 
