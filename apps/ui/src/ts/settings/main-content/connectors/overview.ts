@@ -1,7 +1,7 @@
 /** Shared directory rows and connector overview for Browse and Installed. */
 
 import type { McpPresentation } from "../../../shared/types.js";
-import { openExternalUrlIpc } from "../../ipc.js";
+import { openHostLink } from "../../../shared/links.js";
 import { createConnectorArtwork } from "./artwork.js";
 
 export function connectorTitle(id: string, presentation?: McpPresentation): string {
@@ -134,7 +134,7 @@ export function createConnectorOverview(options: {
     link.onclick = (event) => {
       event.preventDefault();
       linkError.textContent = "";
-      void openExternalUrlIpc(url.href).catch(() => {
+      void openHostLink(url.href).catch(() => {
         linkError.textContent = `Couldn’t open ${url.hostname}.`;
       });
     };
