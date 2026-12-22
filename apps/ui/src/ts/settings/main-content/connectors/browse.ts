@@ -258,12 +258,20 @@ export function renderCatalogSetup(
   marketplace?: McpMarketplaceSource,
   onInstall?: (listing: McpCatalogServer, pkg: McpCatalogPackage) => Promise<void>,
   onResolved?: (listing: McpCatalogServer) => void,
+  onInstallMarketplace?: (listing: McpCatalogServer) => Promise<void>,
 ): HTMLElement {
   const card = document.createElement("section");
   card.className = "connector-catalog-setup settings-card";
   const title = document.createElement("h3");
   title.textContent = "Setup";
   card.append(title);
+
+  if (listing.skills?.length) {
+    const skillsHeading = document.createElement("p");
+    skillsHeading.className = "connector-catalog-id";
+    skillsHeading.textContent = `Includes ${listing.skills.length} skill${listing.skills.length === 1 ? "" : "s"}: ${listing.skills.map((skill) => skill.name).join(", ")}`;
+    card.append(skillsHeading);
+  }
 
   const remotes = listing.remotes.filter(isImportableRemote);
   const hasRetiredEndpoint = listing.remotes.some((remote) => isRetiredMcpEndpoint(remote.url));
@@ -332,6 +340,27 @@ export function renderCatalogSetup(
     }
   }
   if (!remotes.length) {
+    if (marketplace && listing.skills?.length && onInstallMarketplace) {
+      setup.textContent = "Skills-only plugin";
+      const installBtn = document.createElement("button");
+      installBtn.type = "button";
+      installBtn.className = "settings-btn-secondary";
+      installBtn.textContent = "Install Skills";
+      installBtn.onclick = async () => {
+        installBtn.disabled = true;
+        installBtn.textContent = "Installing…";
+        try {
+          await onInstallMarketplace(listing);
+        } catch (error) {
+          setup.textContent =
+            error instanceof Error ? error.message : "Couldn’t install plugin skills.";
+          installBtn.disabled = false;
+          installBtn.textContent = "Install Skills";
+        }
+      };
+      card.append(installBtn);
+      return card;
+    }
     setup.textContent = listing.packages.length
       ? `Local package: ${listing.packages.map((pkg) => pkg.identifier).join(", ")}`
       : (listing.setup ?? (hasRetiredEndpoint ? "" : "Manual setup required"));
@@ -368,9 +397,14 @@ export function renderCatalogSetup(
   action.onclick = async () => {
     action.disabled = true;
     try {
-      await onAdd(listing, selected);
-    } catch {
-      setup.textContent = "Couldn’t save this connector. Try again.";
+      if (marketplace && listing.skills?.length && onInstallMarketplace) {
+        await onInstallMarketplace(listing);
+      } else {
+        await onAdd(listing, selected);
+      }
+    } catch (error) {
+      setup.textContent =
+        error instanceof Error ? error.message : "Couldn’t save this connector. Try again.";
       action.disabled = false;
     }
   };

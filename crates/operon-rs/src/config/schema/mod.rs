@@ -25,7 +25,8 @@ pub use index::{
     compute_content_hash,
 };
 pub use mcp::{
-    MCP_SCHEMA_VERSION, McpConfig, McpInboundConfig, McpPresentation, McpServerConfig, McpTransport,
+    MCP_SCHEMA_VERSION, McpConfig, McpInboundConfig, McpPresentation, McpServerConfig,
+    McpSkillConfig, McpTransport,
 };
 pub use permissions::{
     BROWSER_TOOL_NAMES, DEFAULT_ALLOWED_WORKSPACE, FS_TOOL_NAMES, GLOBAL_TOOL_NAMES,

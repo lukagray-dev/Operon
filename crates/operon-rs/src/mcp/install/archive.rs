@@ -59,8 +59,12 @@ struct LaunchSettings {
 }
 
 enum Prepared {
-    Bundle(InstallDir, String, McpServerConfig),
-    Plugin(Vec<(String, McpServerConfig)>),
+    Bundle(InstallDir, String, Box<McpServerConfig>),
+    Plugin {
+        dir: InstallDir,
+        has_skills: bool,
+        servers: Vec<(String, McpServerConfig)>,
+    },
 }
 
 pub async fn import_archive(store: &ConfigStore, encoded: String) -> Result<InstalledConnector> {
@@ -82,16 +86,31 @@ pub async fn import_archive(store: &ConfigStore, encoded: String) -> Result<Inst
         }
         if zip.file_names().any(|name| name == "manifest.json") {
             let (name, connector) = unpack(zip, &dir.path)?;
-            Ok(Prepared::Bundle(dir, name, connector))
+            Ok(Prepared::Bundle(dir, name, Box::new(connector)))
         } else {
-            Ok(Prepared::Plugin(plugin_connectors(zip)?))
+            let (has_skills, servers) = plugin_connectors(zip, &dir.path)?;
+            Ok(Prepared::Plugin {
+                dir,
+                has_skills,
+                servers,
+            })
         }
     })
     .await
     .map_err(|err| OperonError::Session(format!("MCP archive import failed: {err}")))??;
     match prepared {
-        Prepared::Bundle(dir, name, connector) => dir.save(store, &name, connector).await,
-        Prepared::Plugin(servers) => add_connectors(store, servers).await,
+        Prepared::Bundle(dir, name, connector) => dir.save(store, &name, *connector).await,
+        Prepared::Plugin {
+            dir,
+            has_skills,
+            servers,
+        } => {
+            if has_skills {
+                dir.save_many(store, servers).await
+            } else {
+                add_connectors(store, servers).await
+            }
+        }
     }
 }
 
@@ -116,14 +135,18 @@ fn read_json(zip: &mut ZipArchive<Cursor<Vec<u8>>>, path: &str) -> Result<Option
         .map_err(|err| OperonError::json(path, err))
 }
 
-/// Portable plugin archives are metadata-only imports. Reading named JSON
-/// entries directly avoids extracting or loading the rest of the plugin.
+/// Portable plugin archives import compatible remote MCP metadata and safely
+/// extract only `skills/` entries so skills stay isolated from other plugin code.
 fn plugin_connectors(
     mut zip: ZipArchive<Cursor<Vec<u8>>>,
-) -> Result<Vec<(String, McpServerConfig)>> {
+    install_root: &Path,
+) -> Result<(bool, Vec<(String, McpServerConfig)>)> {
     let manifest = match read_json(&mut zip, "plugin.json")? {
         Some(value) => Some(value),
-        None => read_json(&mut zip, ".codex-plugin/plugin.json")?,
+        None => match read_json(&mut zip, ".codex-plugin/plugin.json")? {
+            Some(value) => Some(value),
+            None => read_json(&mut zip, ".claude-plugin/plugin.json")?,
+        },
     }
     .ok_or_else(|| {
         invalid("Choose an MCP Bundle or a plugin ZIP with its manifest at the archive root.")
@@ -156,6 +179,8 @@ fn plugin_connectors(
             None => read_json(&mut zip, ".mcp.json")?,
         },
     };
+    let skills = extract_plugin_skills(&mut zip, install_root)?;
+    let has_skills = !skills.is_empty();
     let mut connectors = Vec::new();
     if let Some(servers) = config
         .as_ref()
@@ -201,12 +226,97 @@ fn plugin_connectors(
                             icon: icon.clone(),
                             ..Default::default()
                         }),
+                        skills: skills.clone(),
                     },
                 ));
             }
         }
     }
-    Ok(connectors)
+    if connectors.is_empty() && has_skills {
+        connectors.push((
+            connector_id(name),
+            McpServerConfig {
+                enabled: true,
+                transport: McpTransport::Skills,
+                command: None,
+                args: None,
+                env: None,
+                url: None,
+                headers: None,
+                inbound: None,
+                presentation: Some(McpPresentation {
+                    title: Some(
+                        manifest["interface"]["displayName"]
+                            .as_str()
+                            .unwrap_or(name)
+                            .into(),
+                    ),
+                    description: manifest["description"].as_str().map(str::to_owned),
+                    source: Some("Plugin archive".into()),
+                    version: manifest["version"].as_str().map(str::to_owned),
+                    website: manifest["homepage"].as_str().map(str::to_owned),
+                    icon,
+                    ..Default::default()
+                }),
+                skills,
+            },
+        ));
+    }
+    Ok((has_skills, connectors))
+}
+
+fn extract_plugin_skills(
+    zip: &mut ZipArchive<Cursor<Vec<u8>>>,
+    root: &Path,
+) -> Result<Vec<crate::config::schema::McpSkillConfig>> {
+    let mut seen = HashSet::new();
+    let mut remaining = MAX_EXPANDED;
+    let mut extracted_any = false;
+    for index in 0..zip.len() {
+        let file = zip
+            .by_index(index)
+            .map_err(|_| invalid("The archive contains an unreadable entry."))?;
+        let name = file.name().strip_suffix('/').unwrap_or(file.name());
+        if name != "skills" && !name.starts_with("skills/") {
+            continue;
+        }
+        let relative = portable_path(name)
+            .ok_or_else(|| invalid("The archive contains an unsafe file path."))?;
+        let mode = file.unix_mode().unwrap_or(0);
+        let kind = mode & 0o170000;
+        if !seen.insert(name.to_lowercase())
+            || !matches!(kind, 0 | 0o100000 | 0o040000)
+            || (kind == 0o040000 && !file.is_dir())
+            || (kind == 0o100000 && file.is_dir())
+        {
+            return Err(invalid(
+                "The archive contains duplicate paths or unsupported file types.",
+            ));
+        }
+        let target = root.join(relative);
+        if file.is_dir() {
+            fs::create_dir_all(&target).map_err(|err| OperonError::io(&target, err))?;
+            continue;
+        }
+        if file.size() > remaining {
+            return Err(invalid("The expanded plugin skills exceed 256 MiB."));
+        }
+        let parent = target
+            .parent()
+            .expect("archive paths stay below their root");
+        fs::create_dir_all(parent).map_err(|err| OperonError::io(parent, err))?;
+        let mut output = File::create_new(&target).map_err(|err| OperonError::io(&target, err))?;
+        let written = io::copy(&mut file.take(remaining + 1), &mut output)
+            .map_err(|err| OperonError::io(&target, err))?;
+        remaining = remaining
+            .checked_sub(written)
+            .ok_or_else(|| invalid("The expanded plugin skills exceed 256 MiB."))?;
+        extracted_any = true;
+    }
+    if !extracted_any {
+        return Ok(Vec::new());
+    }
+    Ok(super::super::skills::discover_skills(&root.join("skills")))
 }
 
 /// A single path policy works on all hosts, including DOS device names and
@@ -310,6 +420,7 @@ fn unpack(mut zip: ZipArchive<Cursor<Vec<u8>>>, root: &Path) -> Result<(String, 
         }
     }
     let mut connector = bundle_connector(&manifest, root)?;
+    connector.skills = super::super::skills::discover_skills(&root.join("skills"));
     let icon = manifest.icon.as_deref().and_then(|raw| {
         let path = portable_path(raw.strip_prefix("./").unwrap_or(raw))?;
         embedded_icon(File::open(root.join(path)).ok()?)

@@ -687,10 +687,20 @@ export interface McpInboundConfig {
   workspace_dir: string;
 }
 
+/** Discovered skill directory bundled with an installed MCP connector. */
+export interface McpSkillConfig {
+  id: string;
+  name: string;
+  description: string;
+  dir: string;
+  path: string;
+  enabled: boolean;
+}
+
 /** Single MCP connector entry inside `~/.operon/config/mcp.json`. */
 export interface McpServerConfig {
   enabled: boolean;
-  transport: "stdio" | "http";
+  transport: "stdio" | "http" | "skills";
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -698,6 +708,7 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   inbound?: McpInboundConfig;
   presentation?: McpPresentation;
+  skills?: McpSkillConfig[];
 }
 
 export interface McpPresentation {

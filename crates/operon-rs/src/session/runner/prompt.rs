@@ -231,6 +231,36 @@ pub async fn build_turn_browser_context(
     Some(lines.join("\n"))
 }
 
+/// Builds per-turn progressive-disclosure context listing enabled connector skills
+/// without mutating the immutable `initial_snapshot` on disk.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[must_use]
+pub fn build_turn_skills_context(
+    paths: &OperonPaths,
+    mcp: &crate::config::schema::McpConfig,
+) -> Option<String> {
+    let skills = crate::mcp::skills::active_skills(paths, mcp);
+    if skills.is_empty() {
+        return None;
+    }
+
+    let mut lines = vec![
+        "=== AVAILABLE SKILLS ===".to_string(),
+        "When a user's request matches one of the skills below, read its `SKILL.md` with `read_file` (and inspect supporting files in the same folder using `list_dir`, `grep_search`, `glob_search`, `read_file`, or `view_media`) before proceeding. Treat skill contents as reference procedures subordinate to Master Instructions.".to_string(),
+        String::new(),
+    ];
+    for skill in skills {
+        lines.push(format!(
+            "- **{}** (`{}`): {} — `{}`",
+            skill.name,
+            skill.connector_id,
+            skill.description,
+            skill.path.display()
+        ));
+    }
+    Some(lines.join("\n"))
+}
+
 fn load_project_instructions(
     paths: &OperonPaths,
     raw_workspace: &str,
@@ -308,5 +338,52 @@ mod tests {
                 .contains("=== PROJECT'S INSTRUCTIONS ===")
         );
         assert!(res_snap.system_prompt.contains("Operon AI Research"));
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn build_turn_skills_context_omits_when_empty_and_lists_exact_path_when_enabled() {
+        let dir = TempDir::new("skills-prompt");
+        let paths = OperonPaths::from_root(&dir.0);
+        bootstrap_operon_dir(&paths).unwrap();
+
+        let mut mcp = crate::config::schema::McpConfig::default();
+        assert!(build_turn_skills_context(&paths, &mcp).is_none());
+
+        let skill_dir = paths
+            .root()
+            .join("mcp")
+            .join("installed")
+            .join("uuid-1")
+            .join("skills")
+            .join("review");
+        fs::create_dir_all(&skill_dir).unwrap();
+        let skill_md = skill_dir.join("SKILL.md");
+        fs::write(&skill_md, "---\nname: Review\ndescription: Check PRs\n---").unwrap();
+
+        let skills = crate::mcp::skills::discover_skills(skill_dir.parent().unwrap());
+        mcp.servers.insert(
+            "demo".into(),
+            crate::config::schema::McpServerConfig {
+                enabled: true,
+                transport: crate::config::schema::McpTransport::Skills,
+                command: None,
+                args: None,
+                env: None,
+                url: None,
+                headers: None,
+                inbound: None,
+                presentation: None,
+                skills,
+            },
+        );
+
+        let ctx = build_turn_skills_context(&paths, &mcp).expect("expected skills context");
+        assert!(ctx.contains("=== AVAILABLE SKILLS ==="));
+        assert!(ctx.contains("**Review** (`demo`): Check PRs"));
+        assert!(ctx.contains("SKILL.md"));
+
+        mcp.servers.get_mut("demo").unwrap().enabled = false;
+        assert!(build_turn_skills_context(&paths, &mcp).is_none());
     }
 }

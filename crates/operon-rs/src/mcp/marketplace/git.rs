@@ -85,6 +85,24 @@ impl GitTree {
         Ok(tree)
     }
 
+    pub(super) fn list_prefix(&self, prefix: &str) -> Vec<String> {
+        let normalized = prefix.trim_matches('/');
+        let mut matches: Vec<String> = self
+            .files
+            .keys()
+            .filter(|path| {
+                if normalized.is_empty() {
+                    true
+                } else {
+                    path.starts_with(&format!("{normalized}/"))
+                }
+            })
+            .cloned()
+            .collect();
+        matches.sort();
+        matches
+    }
+
     pub(super) async fn read(&self, path: &str) -> Result<Option<Vec<u8>>> {
         let Some(hash) = self.files.get(path) else {
             return Ok(None);

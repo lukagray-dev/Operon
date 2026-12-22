@@ -206,7 +206,9 @@ async fn get_enabled_server(store: &ConfigStore, id: &str) -> Result<McpServerCo
         .map_err(|err| err.to_string())?
         .servers
         .remove(id)
-        .filter(|server| server.enabled)
+        .filter(|server| {
+            server.enabled && server.transport != crate::config::schema::McpTransport::Skills
+        })
         .ok_or_else(|| {
             format!(
                 "MCP server '{id}' is unknown or disabled. Check list_mcp or Connector Settings."

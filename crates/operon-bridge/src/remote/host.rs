@@ -96,6 +96,8 @@ pub fn is_allowed_remote_method(method: &str) -> bool {
             | "mcp.browse"
             | "mcp.marketplace"
             | "mcp.install_npm"
+            | "mcp.install_marketplace"
+            | "mcp.discover_skills"
             | "mcp.import_archive"
             | "mcp.signin"
             | "mcp.icon"

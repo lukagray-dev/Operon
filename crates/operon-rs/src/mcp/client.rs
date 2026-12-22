@@ -100,6 +100,9 @@ pub(super) async fn connect_with<H: rmcp::ClientHandler>(
                 .await
             }
         }
+        McpTransport::Skills => {
+            Err("This connector provides skills only and has no MCP server connection.".into())
+        }
     }
 }
 

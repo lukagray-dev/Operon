@@ -14,7 +14,7 @@ use crate::config::schema::{PermissionPolicyDecision, SessionMode};
 use crate::context::types::{ContentBlock, PermissionRecord, ReasoningEffort, SessionBundle};
 use crate::events::{SessionCommand, SessionEvent};
 use crate::policy::{
-    PolicyEvaluation, evaluate_step_3_and_4, evaluate_tool_call, format_policy_denied,
+    PolicyEvaluation, evaluate_step_3_and_4, format_policy_denied,
     format_user_declined, persist_allowed_root,
 };
 use crate::providers::{ApiCredentials, ModelConfig, Provider, ProviderHttpClient};
@@ -549,12 +549,27 @@ where
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let browser_host_available = false;
 
-    let eval = evaluate_tool_call(
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let readonly_skill_dirs = if bundle.mode == SessionMode::Work
+        && crate::policy::evaluator::is_read_only_fs_tool(tool_name)
+    {
+        match ctx.store.config().load_mcp().await {
+            Ok(mcp) => crate::mcp::skills::enabled_skill_dirs(ctx.store.paths(), &mcp),
+            Err(_) => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let readonly_skill_dirs: Vec<std::path::PathBuf> = Vec::new();
+
+    let eval = crate::policy::evaluator::evaluate_tool_call_with_skills(
         ctx.store.paths(),
         &perms,
         bundle.workspace_dir.as_deref(),
         ctx.plan_mode,
         browser_host_available,
+        &readonly_skill_dirs,
         tool_name,
         input,
     );

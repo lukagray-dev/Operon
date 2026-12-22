@@ -74,6 +74,15 @@ pub struct CatalogServer {
     pub(super) setup: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) external_git: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) skills: Vec<CatalogSkill>,
+}
+
+/// Preview metadata for a skill bundled inside a marketplace plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub(super) struct CatalogSkill {
+    pub(super) name: String,
+    pub(super) description: String,
 }
 
 /// Only the public repository link is used by the connector overview.

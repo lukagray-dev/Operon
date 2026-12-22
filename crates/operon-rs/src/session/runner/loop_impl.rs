@@ -410,6 +410,17 @@ async fn execute_turn_inner(
             Some(ctx) => ctx,
             None => base_system_prompt.to_string(),
         };
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if bundle.mode == SessionMode::Work
+            && let Ok(mcp_cfg) = store.config().load_mcp().await
+            && let Some(skills_ctx) =
+                super::prompt::build_turn_skills_context(store.paths(), &mcp_cfg)
+        {
+            if !effective_system_prompt.is_empty() {
+                effective_system_prompt.push_str("\n\n");
+            }
+            effective_system_prompt.push_str(&skills_ctx);
+        }
         if effective_grill_mode {
             if !effective_system_prompt.is_empty() {
                 effective_system_prompt.push_str("\n\n");

@@ -229,6 +229,58 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                 "Install this MCP server from the desktop host.",
             ))
         }
+        "mcp.discover_skills" => {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                #[derive(Deserialize)]
+                struct DiscoverSkillsParams {
+                    server_id: String,
+                }
+                let req: DiscoverSkillsParams = parse_params(method, params)?;
+                let (mcp, count) = operon_rs::mcp::skills_remote::sync_connector_skills(
+                    &state.config,
+                    state.provider_http.client(),
+                    &req.server_id,
+                )
+                .await
+                .map_err(|err| RpcError::from_operon(&err))?;
+                return Ok(json!({ "ok": true, "mcp": mcp, "count": count }));
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            Err(RpcError::new(
+                ERR_INVALID_PARAMS,
+                "Discover connector skills from the desktop host.",
+            ))
+        }
+        "mcp.install_marketplace" => {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                #[derive(Deserialize)]
+                struct InstallMarketplaceParams {
+                    source: String,
+                    #[serde(rename = "ref")]
+                    git_ref: Option<String>,
+                    name: String,
+                    url: Option<String>,
+                }
+                let req: InstallMarketplaceParams = parse_params(method, params)?;
+                let installed = operon_rs::mcp::marketplace::install_plugin(
+                    &state.config,
+                    &req.source,
+                    req.git_ref.as_deref(),
+                    &req.name,
+                    req.url.as_deref(),
+                )
+                .await
+                .map_err(|err| RpcError::from_operon(&err))?;
+                return Ok(json!(installed));
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            Err(RpcError::new(
+                ERR_INVALID_PARAMS,
+                "Install marketplace plugins from the desktop host.",
+            ))
+        }
         "mcp.marketplace" => {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {

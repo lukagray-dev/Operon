@@ -60,6 +60,19 @@ impl CatalogSource {
             Self::Local(root) => read_inside(root, path).await,
         }
     }
+
+    pub(super) async fn list_prefix(&self, prefix: &str) -> Result<Vec<String>> {
+        match self {
+            Self::Git(tree) => Ok(tree.list_prefix(prefix)),
+            Self::Local(root) => {
+                let root = root.clone();
+                let prefix = prefix.trim_matches('/').to_string();
+                tokio::task::spawn_blocking(move || list_local_prefix(&root, &prefix))
+                    .await
+                    .map_err(|err| OperonError::Session(format!("Marketplace scan failed: {err}")))?
+            }
+        }
+    }
 }
 
 /// Normalize separators but reject paths that can escape either a checkout or
@@ -159,6 +172,61 @@ async fn read_inside(root: &Path, path: &str) -> Result<Option<Vec<u8>>> {
         return Err(invalid("Marketplace metadata file is too large."));
     }
     Ok(Some(bytes))
+}
+
+const MAX_PREFIX_FILES: usize = 512;
+
+fn list_local_prefix(root: &Path, prefix: &str) -> Result<Vec<String>> {
+    let base = if prefix.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(prefix)
+    };
+    let Ok(canon_base) = std::fs::canonicalize(&base) else {
+        return Ok(Vec::new());
+    };
+    if !canon_base.starts_with(root) || !canon_base.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut stack = vec![canon_base];
+    let mut files = Vec::new();
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if files.len() >= MAX_PREFIX_FILES {
+                break;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            // Ignore symlinks so local marketplace scans cannot escape root.
+            if ft.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if ft.is_dir() {
+                stack.push(path);
+            } else if ft.is_file()
+                && let Ok(rel) = path.strip_prefix(root)
+            {
+                let normalized = rel
+                    .components()
+                    .filter_map(|c| match c {
+                        std::path::Component::Normal(s) => s.to_str(),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if !normalized.is_empty() {
+                    files.push(normalized);
+                }
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 pub(super) fn invalid(message: &str) -> OperonError {

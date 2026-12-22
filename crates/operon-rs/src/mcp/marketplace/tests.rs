@@ -202,3 +202,58 @@ async fn git_catalog_honors_saved_ref_and_sparse_paths_without_checkout() {
             .contains("sparse paths")
     );
 }
+
+#[tokio::test]
+async fn local_marketplace_discovers_and_installs_plugin_skills() {
+    let home = Fixture::new();
+    let root = Fixture::new();
+    root.write(
+        ".agents/plugins/marketplace.json",
+        json!({
+            "name": "local-market",
+            "plugins": [
+                { "name": "skills-only", "source": "./plugins/skills-only", "description": "Pure skills" }
+            ]
+        }),
+    );
+    root.write(
+        "plugins/skills-only/plugin.json",
+        json!({ "name": "skills-only", "description": "Pure skills" }),
+    );
+    std::fs::create_dir_all(root.0.join("plugins/skills-only/skills/triage/templates")).unwrap();
+    std::fs::write(
+        root.0.join("plugins/skills-only/skills/triage/SKILL.md"),
+        "---\nname: Triage\ndescription: Triage incoming issues.\n---\n# Triage\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.0
+            .join("plugins/skills-only/skills/triage/templates/note.md"),
+        "# Note template",
+    )
+    .unwrap();
+
+    let store = store_source(&home, &root.0, None, Vec::new()).await;
+    let source = root.0.display().to_string();
+    let page = browse(&store, &source, None).await.unwrap();
+    assert_eq!(page.servers.len(), 1);
+    assert_eq!(page.servers[0].skills.len(), 1);
+    assert_eq!(page.servers[0].skills[0].name, "Triage");
+    assert_eq!(page.servers[0].setup.as_deref(), Some("Skills-only plugin"));
+
+    let installed = install_plugin(&store, &source, None, "local-market/skills-only", None)
+        .await
+        .unwrap();
+    let server = &installed.mcp.servers[&installed.id];
+    assert_eq!(
+        server.transport,
+        crate::config::schema::McpTransport::Skills
+    );
+    assert_eq!(server.skills.len(), 1);
+    assert!(
+        std::path::Path::new(&server.skills[0].dir)
+            .join("templates")
+            .join("note.md")
+            .is_file()
+    );
+}

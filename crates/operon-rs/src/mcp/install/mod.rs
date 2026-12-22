@@ -19,15 +19,15 @@ pub(super) use npm::is_compatible_npm;
 
 #[derive(Serialize)]
 pub struct InstalledConnector {
-    id: String,
-    mcp: McpConfig,
+    pub(in crate::mcp) id: String,
+    pub(in crate::mcp) mcp: McpConfig,
 }
 
-fn invalid(message: &str) -> OperonError {
+pub(super) fn invalid(message: &str) -> OperonError {
     OperonError::Validation(message.into())
 }
 
-fn connector_id(name: &str) -> String {
+pub(in crate::mcp) fn connector_id(name: &str) -> String {
     let id = name
         .chars()
         .map(|c| {
@@ -58,6 +58,7 @@ fn stdio(command: String, args: Vec<String>, env: BTreeMap<String, String>) -> M
         headers: None,
         inbound: None,
         presentation: None,
+        skills: Vec::new(),
     }
 }
 
@@ -67,7 +68,7 @@ async fn add_connectors(
 ) -> Result<InstalledConnector> {
     if servers.is_empty() {
         return Err(invalid(
-            "This archive contains no compatible MCP connectors.",
+            "This archive contains no compatible MCP connectors or skills.",
         ));
     }
     let (mcp, ids) = store.add_mcp_servers(servers).await?;
@@ -82,13 +83,13 @@ async fn add_connectors(
 
 /// Each installer gets a fresh directory. Failed installs drop only their own
 /// files. A successful config save transfers ownership to the user profile.
-struct InstallDir {
-    path: PathBuf,
+pub(in crate::mcp) struct InstallDir {
+    pub(in crate::mcp) path: PathBuf,
     committed: bool,
 }
 
 impl InstallDir {
-    async fn create(store: &ConfigStore) -> Result<Self> {
+    pub(in crate::mcp) async fn create(store: &ConfigStore) -> Result<Self> {
         let parent = store.paths().root().join("mcp").join("installed");
         tokio::fs::create_dir_all(&parent)
             .await
@@ -107,18 +108,30 @@ impl InstallDir {
         })
     }
 
-    async fn save(
+    pub(in crate::mcp) async fn save(
         self,
         store: &ConfigStore,
         name: &str,
         connector: McpServerConfig,
     ) -> Result<InstalledConnector> {
+        self.save_many(store, vec![(connector_id(name), connector)])
+            .await
+    }
+
+    pub(in crate::mcp) fn commit(&mut self) {
+        self.committed = true;
+    }
+
+    pub(in crate::mcp) async fn save_many(
+        self,
+        store: &ConfigStore,
+        servers: Vec<(String, McpServerConfig)>,
+    ) -> Result<InstalledConnector> {
         // Keep config commit and cleanup together even if the RPC disconnects.
         let store = store.clone();
-        let id = connector_id(name);
         tokio::spawn(async move {
             let mut dir = self;
-            let result = add_connectors(&store, vec![(id, connector)]).await?;
+            let result = add_connectors(&store, servers).await?;
             dir.committed = true;
             Ok(result)
         })

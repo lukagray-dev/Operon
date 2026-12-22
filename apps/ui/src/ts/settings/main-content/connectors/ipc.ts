@@ -22,6 +22,11 @@ export interface McpCatalogRemote {
   headers: { name: string; required: boolean }[];
 }
 
+export interface McpCatalogSkill {
+  name: string;
+  description: string;
+}
+
 export interface McpCatalogServer {
   name: string;
   title: string | null;
@@ -35,6 +40,7 @@ export interface McpCatalogServer {
   packages: McpCatalogPackage[];
   setup?: string;
   external_git?: string;
+  skills?: McpCatalogSkill[];
 }
 
 export interface McpCatalogPackage {
@@ -92,6 +98,19 @@ export function importMcpArchiveIpc(data: string): Promise<InstalledMcpConnector
   return getRpc().call<InstalledMcpConnector>("mcp.import_archive", { data });
 }
 
+export function installMcpMarketplaceIpc(
+  source: McpMarketplaceSource,
+  name: string,
+  url?: string,
+): Promise<InstalledMcpConnector> {
+  return getRpc().call<InstalledMcpConnector>("mcp.install_marketplace", {
+    source: source.source,
+    ref: source.ref,
+    name,
+    url,
+  });
+}
+
 /** Persists `config/mcp.json` atomically via `settings.save_mcp`. */
 export function persistMcpConfigIpc(mcp: McpConfig): Promise<{ ok: boolean; mcp: McpConfig }> {
   return saveMcpConfigIpc(mcp);
@@ -105,4 +124,12 @@ export function testMcpConnectionIpc(serverId: string): Promise<McpTestResult> {
 /** The desktop daemon opens the browser and completes the loopback callback. */
 export function signInMcpIpc(serverId: string): Promise<{ ok: boolean }> {
   return getRpc().call<{ ok: boolean }>("mcp.signin", { server_id: serverId });
+}
+
+export function discoverMcpSkillsIpc(
+  serverId: string,
+): Promise<{ ok: boolean; mcp: McpConfig; count: number }> {
+  return getRpc().call<{ ok: boolean; mcp: McpConfig; count: number }>("mcp.discover_skills", {
+    server_id: serverId,
+  });
 }

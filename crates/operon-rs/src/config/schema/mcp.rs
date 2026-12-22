@@ -19,6 +19,30 @@ pub enum McpTransport {
     Stdio,
     /// Remote or local HTTP MCP endpoint.
     Http,
+    /// Skills-only connector with no MCP server connection.
+    Skills,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Discovered skill directory bundled with an installed MCP connector.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpSkillConfig {
+    /// Stable identifier within the connector (normalized skill folder name).
+    pub id: String,
+    /// Display name parsed from `SKILL.md` frontmatter (or folder name).
+    pub name: String,
+    /// Short summary parsed from `SKILL.md` frontmatter.
+    pub description: String,
+    /// Absolute path to the skill directory (`<install>/skills/<skill-name>`).
+    pub dir: String,
+    /// Absolute path to `SKILL.md`.
+    pub path: String,
+    /// Whether this skill is exposed to the model and readable via `fs_tools`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 /// Optional inbound listener & sender allowlist for an MCP connector in `config/mcp.json`.
@@ -60,6 +84,9 @@ pub struct McpServerConfig {
     /// Optional publisher metadata used by Settings when showing this connector.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub presentation: Option<McpPresentation>,
+    /// Skills discovered inside this connector's installed bundle or package.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<McpSkillConfig>,
 }
 
 /// Display information saved with an imported connector. Older and custom
@@ -158,6 +185,7 @@ mod tests {
                     title: Some("GitHub".into()),
                     ..Default::default()
                 }),
+                skills: Vec::new(),
             },
         );
         let json = serde_json::to_value(&cfg).expect("serialize mcp");

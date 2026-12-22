@@ -47,6 +47,7 @@ impl InboundMessage {
     pub fn allowed(&self, config: &McpServerConfig) -> bool {
         self.valid()
             && config.enabled
+            && config.transport != crate::config::schema::McpTransport::Skills
             && config.inbound.as_ref().is_some_and(|inbound| {
                 inbound.enabled
                     && inbound

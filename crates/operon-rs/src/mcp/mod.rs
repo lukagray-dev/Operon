@@ -20,4 +20,8 @@ pub mod oauth;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod registry;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod skills;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod skills_remote;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod transport;

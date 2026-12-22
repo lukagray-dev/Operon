@@ -181,3 +181,69 @@ async fn plugin_zip_imports_https_endpoints_without_extracting_commands_or_crede
     assert_eq!(installed.mcp, repeated.mcp);
     assert_eq!(profile.installed_count(), 0);
 }
+
+#[tokio::test]
+async fn skills_only_plugin_zip_extracts_only_skills_and_registers_skills_transport() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (profile, store) = Profile::new();
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default();
+    for (path, data) in [
+        (
+            "plugin.json",
+            r#"{"name":"workflow-pack","description":"Bundled workflows"}"#,
+        ),
+        (
+            "skills/review/SKILL.md",
+            "---\nname: Code Review\ndescription: Review diffs carefully.\n---\n# Body\n",
+        ),
+        ("skills/review/templates/checklist.md", "- [ ] Tests"),
+        ("scripts/should-not-extract.sh", "echo nope"),
+    ] {
+        zip.start_file(path, options).unwrap();
+        zip.write_all(data.as_bytes()).unwrap();
+    }
+    let encoded = STANDARD.encode(zip.finish().unwrap().into_inner());
+    let installed = import_archive(&store, encoded).await.unwrap();
+    let server = &installed.mcp.servers["workflow_pack"];
+    assert_eq!(
+        server.transport,
+        crate::config::schema::McpTransport::Skills
+    );
+    assert!(server.enabled);
+    assert_eq!(server.skills.len(), 1);
+    assert_eq!(server.skills[0].name, "Code Review");
+    assert_eq!(server.skills[0].description, "Review diffs carefully.");
+    let skill_dir = PathBuf::from(&server.skills[0].dir);
+    assert!(skill_dir.join("SKILL.md").is_file());
+    assert!(skill_dir.join("templates").join("checklist.md").is_file());
+    // Non-skills plugin payload must not be extracted.
+    let install_root = skill_dir.parent().unwrap().parent().unwrap();
+    assert!(!install_root.join("scripts").exists());
+    assert_eq!(profile.installed_count(), 1);
+}
+
+#[tokio::test]
+async fn mcp_bundle_discovers_bundled_skills() {
+    let (_profile, store) = Profile::new();
+    let encoded = archive(
+        &[
+            (
+                "skills/helper/SKILL.md",
+                "---\nname: Helper\ndescription: Assist with tasks.\n---\n# Help\n",
+            ),
+            ("skills/helper/references/guide.md", "Reference text"),
+        ],
+        false,
+    );
+    let installed = import_archive(&store, encoded).await.unwrap();
+    let server = &installed.mcp.servers[&installed.id];
+    assert_eq!(server.skills.len(), 1);
+    assert_eq!(server.skills[0].name, "Helper");
+    assert!(
+        PathBuf::from(&server.skills[0].dir)
+            .join("references")
+            .join("guide.md")
+            .is_file()
+    );
+}

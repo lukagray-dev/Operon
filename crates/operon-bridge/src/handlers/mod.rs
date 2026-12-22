@@ -73,6 +73,8 @@ pub async fn dispatch_method(
                     | "mcp.marketplace"
                     | "mcp.signin"
                     | "mcp.install_npm"
+                    | "mcp.install_marketplace"
+                    | "mcp.discover_skills"
                     | "mcp.import_archive"
                     | "mcp.icon"
             ) =>

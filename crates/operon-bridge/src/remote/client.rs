@@ -48,7 +48,12 @@ fn rpc_timeout_for(raw_json: &str) -> Duration {
         .and_then(|v| v.get("method").and_then(Value::as_str).map(str::to_string));
     match method.as_deref() {
         Some(
-            "viewer.git_commit" | "mcp.install_npm" | "mcp.import_archive" | "mcp.signin"
+            "viewer.git_commit"
+            | "mcp.install_npm"
+            | "mcp.install_marketplace"
+            | "mcp.discover_skills"
+            | "mcp.import_archive"
+            | "mcp.signin"
             | "provider.discover",
         ) => LONG_RPC_TIMEOUT,
         _ => DEFAULT_RPC_TIMEOUT,

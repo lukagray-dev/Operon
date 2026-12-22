@@ -604,6 +604,7 @@ mod tests {
                 headers: None,
                 inbound: None,
                 presentation: None,
+                skills: Vec::new(),
             },
         );
         ctx.store.save_mcp(mcp).await.expect("save mcp");

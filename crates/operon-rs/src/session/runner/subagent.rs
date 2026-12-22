@@ -203,11 +203,28 @@ pub async fn run_subagent_turn(params: SubagentRunParams<'_>) -> SubagentRunOutc
             }
         };
 
-        let system_prompt = sub_bundle
+        let base_system_prompt = sub_bundle
             .initial_snapshot
             .as_ref()
             .map(|s| s.system_prompt.as_str())
             .unwrap_or("");
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let effective_system_prompt = if sub_bundle.mode == crate::config::schema::SessionMode::Work
+            && let Ok(mcp_cfg) = params.store.config().load_mcp().await
+            && let Some(skills_ctx) =
+                super::prompt::build_turn_skills_context(params.store.paths(), &mcp_cfg)
+        {
+            if base_system_prompt.is_empty() {
+                skills_ctx
+            } else {
+                format!("{base_system_prompt}\n\n{skills_ctx}")
+            }
+        } else {
+            base_system_prompt.to_string()
+        };
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let effective_system_prompt = base_system_prompt.to_string();
+        let system_prompt = effective_system_prompt.as_str();
         let base_tools = sub_bundle
             .initial_snapshot
             .as_ref()

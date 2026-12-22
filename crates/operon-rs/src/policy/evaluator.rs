@@ -27,8 +27,17 @@ use crate::config::schema::{
 };
 
 use super::path_guard::{
-    PathBoundaryStatus, check_fs_path_boundary, extract_fs_tool_targets, resolve_fs_target_path,
+    PathBoundaryStatus, check_fs_path_boundary_with_extra_roots, extract_fs_tool_targets,
+    resolve_fs_target_path,
 };
+
+const READ_ONLY_FS_TOOL_NAMES: &[&str] = &[
+    "read_file",
+    "grep_search",
+    "glob_search",
+    "list_dir",
+    "view_media",
+];
 
 /// Result of running the 5-step `PermissionEvaluator` on a single tool invocation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +143,32 @@ pub fn evaluate_tool_call(
     tool_name: &str,
     input: &Value,
 ) -> PolicyEvaluation {
+    evaluate_tool_call_with_skills(
+        paths,
+        permissions,
+        workspace_dir,
+        plan_mode,
+        browser_host_available,
+        &[],
+        tool_name,
+        input,
+    )
+}
+
+/// Runs the complete 5-step `PermissionEvaluator` gate while allowing **read-only**
+/// `fs_tools` inside verified enabled connector skill directories.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn evaluate_tool_call_with_skills(
+    paths: &OperonPaths,
+    permissions: &PermissionsConfig,
+    workspace_dir: Option<&str>,
+    plan_mode: bool,
+    browser_host_available: bool,
+    readonly_skill_dirs: &[PathBuf],
+    tool_name: &str,
+    input: &Value,
+) -> PolicyEvaluation {
     // Step 0: Built-in Exemptions & Host Scope
     if tool_name == "ask_question" {
         return PolicyEvaluation::Allow {
@@ -224,10 +259,16 @@ pub fn evaluate_tool_call(
                 primary_display_path = Some(resolved.display().to_string());
             }
 
-            match check_fs_path_boundary(
+            let extra_roots = if is_read_only_fs_tool(tool_name) {
+                readonly_skill_dirs
+            } else {
+                &[]
+            };
+            match check_fs_path_boundary_with_extra_roots(
                 paths,
                 &resolved,
                 &permissions.allowed_directories,
+                extra_roots,
                 is_dir_tool,
             ) {
                 Ok(PathBoundaryStatus::Allowed) => {}
@@ -348,6 +389,13 @@ fn evaluate_decision(
 #[must_use]
 pub fn is_fs_tool(tool_name: &str) -> bool {
     FS_TOOL_NAMES.contains(&tool_name)
+}
+
+/// Returns `true` if `tool_name` is a non-mutating `fs_tools` operation permitted
+/// inside enabled connector skill directories.
+#[must_use]
+pub fn is_read_only_fs_tool(tool_name: &str) -> bool {
+    READ_ONLY_FS_TOOL_NAMES.contains(&tool_name)
 }
 
 /// Returns `true` if `tool_name` belongs to `global_tools`.
@@ -533,5 +581,101 @@ mod tests {
         assert!(matches!(mem_cmd, PolicyEvaluation::Deny { .. }));
 
         let _ = std::fs::remove_dir_all(&ext);
+    }
+
+    #[test]
+    fn readonly_skill_roots_allow_read_tools_only_and_preserve_parent_and_write_blocks() {
+        let env = TempEnv::new("skills-policy");
+        let mut perms = PermissionsConfig::default();
+        perms.fs_tools.mode = PermissionGroupMode::AllowAll;
+
+        let install_root = env.1.root().join("mcp").join("installed").join("bundle-1");
+        let skill_dir = install_root.join("skills").join("demo");
+        std::fs::create_dir_all(skill_dir.join("templates")).unwrap();
+        let skill_md = skill_dir.join("SKILL.md");
+        std::fs::write(&skill_md, "# Demo").unwrap();
+        let secret_env = install_root.join(".env");
+        std::fs::write(&secret_env, "KEY=SECRET").unwrap();
+
+        let canon_skill_dir =
+            crate::policy::path_guard::canonicalize_with_ancestor(&skill_dir).unwrap();
+        let extra = vec![canon_skill_dir];
+
+        for tool in [
+            "read_file",
+            "grep_search",
+            "glob_search",
+            "list_dir",
+            "view_media",
+        ] {
+            let target = if matches!(tool, "list_dir" | "glob_search" | "grep_search") {
+                skill_dir.to_string_lossy().into_owned()
+            } else {
+                skill_md.to_string_lossy().into_owned()
+            };
+            let res = evaluate_tool_call_with_skills(
+                &env.1,
+                &perms,
+                None,
+                false,
+                false,
+                &extra,
+                tool,
+                &json!({ "path": target }),
+            );
+            assert!(
+                matches!(res, PolicyEvaluation::Allow { .. }),
+                "{tool} should be allowed inside skill dir, got {res:?}"
+            );
+        }
+
+        // Mutating tools stay OutOfBounds inside skill directories.
+        for tool in ["write_file", "edit_file"] {
+            let res = evaluate_tool_call_with_skills(
+                &env.1,
+                &perms,
+                None,
+                false,
+                false,
+                &extra,
+                tool,
+                &json!({ "path": skill_md.to_string_lossy() }),
+            );
+            assert!(
+                matches!(res, PolicyEvaluation::OutOfBounds { .. }),
+                "{tool} must remain OutOfBounds inside skill dir, got {res:?}"
+            );
+        }
+
+        // Traversal out of skill dir into parent bundle `.env` stays OutOfBounds.
+        let escape = evaluate_tool_call_with_skills(
+            &env.1,
+            &perms,
+            None,
+            false,
+            false,
+            &extra,
+            "read_file",
+            &json!({ "path": format!("{}/../../.env", skill_dir.display()) }),
+        );
+        assert!(matches!(escape, PolicyEvaluation::OutOfBounds { .. }));
+
+        // Explicit `deny` in permissions.fs_tools still wins.
+        perms.fs_tools.mode = PermissionGroupMode::Custom;
+        perms
+            .fs_tools
+            .tools
+            .insert("read_file".into(), PermissionPolicyDecision::Deny);
+        let denied = evaluate_tool_call_with_skills(
+            &env.1,
+            &perms,
+            None,
+            false,
+            false,
+            &extra,
+            "read_file",
+            &json!({ "path": skill_md.to_string_lossy() }),
+        );
+        assert!(matches!(denied, PolicyEvaluation::Deny { .. }));
     }
 }

@@ -36,6 +36,8 @@ import {
 } from "./browse.js";
 import { importConnectorArchive, installCatalogPackage } from "./install.js";
 import {
+  discoverMcpSkillsIpc,
+  installMcpMarketplaceIpc,
   persistMcpConfigIpc,
   signInMcpIpc,
   testMcpConnectionIpc,
@@ -87,6 +89,11 @@ export function resetConnectorsSubView(): void {
 
 /** Formats a short one-line summary of transport + endpoint/command for list cards. */
 function summarizeServer(server: McpServerConfig): string {
+  if (server.transport === "skills") {
+    if (server.presentation?.description?.trim()) return server.presentation.description;
+    const count = server.skills?.length ?? 0;
+    return `${count} skill${count === 1 ? "" : "s"}`;
+  }
   if (server.transport === "http") {
     if (isRetiredMcpEndpoint(server.url)) return "This Smithery endpoint has been retired.";
     if (server.presentation?.description?.trim()) return server.presentation.description;
@@ -217,8 +224,18 @@ function renderConnectorDetailView(opts: {
   const statusBadge = connectorStatus(server.enabled ? "Enabled" : "Disabled", server.enabled);
   const facts: [string, string][] = [
     ["Connector ID", serverId],
-    ["Transport", server.transport === "http" ? "Streamable HTTP" : "Local stdio"],
+    [
+      "Transport",
+      server.transport === "skills"
+        ? "Skills only"
+        : server.transport === "http"
+          ? "Streamable HTTP"
+          : "Local stdio",
+    ],
   ];
+  if (server.skills?.length) {
+    facts.push(["Skills", String(server.skills.length)]);
+  }
   const tools = Object.keys(bundle.permissions.mcp_tools.servers[serverId] ?? {})
     .filter((name) => name !== "mode")
     .map((name) => (name.startsWith("mcp:") ? name.slice(4) : name))
@@ -256,26 +273,29 @@ function renderConnectorDetailView(opts: {
     }),
   );
 
-  // Transport Switcher (`stdio` | `http`)
-  appendDivider();
-  card.appendChild(
-    createSettingsRow({
-      title: "Transport",
-      description: "Local subprocess (`stdio`) or remote/local Streamable HTTP endpoint",
-      control: createSegmentedControl<"stdio" | "http">({
-        ariaLabel: "MCP transport",
-        selectedValue: server.transport,
-        options: [
-          { value: "stdio", label: "stdio" },
-          { value: "http", label: "HTTP" },
-        ],
-        onSelect: (nextTransport) => {
-          server.transport = nextTransport;
-          onRerender();
-        },
+  const isSkillsOnly = server.transport === "skills";
+  if (!isSkillsOnly) {
+    // Transport Switcher (`stdio` | `http`)
+    appendDivider();
+    card.appendChild(
+      createSettingsRow({
+        title: "Transport",
+        description: "Local subprocess (`stdio`) or remote/local Streamable HTTP endpoint",
+        control: createSegmentedControl<"stdio" | "http">({
+          ariaLabel: "MCP transport",
+          selectedValue: server.transport === "http" ? "http" : "stdio",
+          options: [
+            { value: "stdio", label: "stdio" },
+            { value: "http", label: "HTTP" },
+          ],
+          onSelect: (nextTransport) => {
+            server.transport = nextTransport;
+            onRerender();
+          },
+        }),
       }),
-    }),
-  );
+    );
+  }
 
   if (server.transport === "stdio") {
     appendDivider();
@@ -331,7 +351,8 @@ function renderConnectorDetailView(opts: {
         alignStart: true,
       }),
     );
-  } else {
+  }
+  if (server.transport === "http") {
     appendDivider();
     const describeEndpoint = () =>
       isRetiredMcpEndpoint(server.url)
@@ -375,29 +396,31 @@ function renderConnectorDetailView(opts: {
   }
 
   // Optional Inbound Messages Allowlist Section
-  appendDivider();
-  const inboundEnabled = Boolean(server.inbound?.enabled);
-  card.appendChild(
-    createSettingsRow({
-      title: "Listen for Inbound Messages",
-      description:
-        "Route incoming connector push events from allowlisted senders into Work sessions",
-      control: createToggleSwitch({
-        checked: inboundEnabled,
-        ariaLabel: `Listen for inbound messages from ${serverId}`,
-        onChange: (checked) => {
-          server.inbound = {
-            enabled: checked,
-            allowlist: server.inbound?.allowlist ?? [],
-            workspace_dir: server.inbound?.workspace_dir ?? bundle.app.workspace.default_dir,
-          };
-          onRerender();
-        },
+  if (!isSkillsOnly) {
+    appendDivider();
+    const inboundEnabled = Boolean(server.inbound?.enabled);
+    card.appendChild(
+      createSettingsRow({
+        title: "Listen for Inbound Messages",
+        description:
+          "Route incoming connector push events from allowlisted senders into Work sessions",
+        control: createToggleSwitch({
+          checked: inboundEnabled,
+          ariaLabel: `Listen for inbound messages from ${serverId}`,
+          onChange: (checked) => {
+            server.inbound = {
+              enabled: checked,
+              allowlist: server.inbound?.allowlist ?? [],
+              workspace_dir: server.inbound?.workspace_dir ?? bundle.app.workspace.default_dir,
+            };
+            onRerender();
+          },
+        }),
       }),
-    }),
-  );
+    );
+  }
 
-  if (server.inbound?.enabled) {
+  if (!isSkillsOnly && server.inbound?.enabled) {
     const inboundCfg = server.inbound;
 
     appendDivider();
@@ -654,14 +677,90 @@ function renderConnectorDetailView(opts: {
   });
 
   actionsRow.appendChild(deleteBtn);
-  actionsRow.appendChild(testBtn);
+  if (!isSkillsOnly) {
+    actionsRow.appendChild(testBtn);
+  }
   if (host !== "mobile" && server.transport === "http" && server.url?.startsWith("https://")) {
     actionsRow.appendChild(signInBtn);
+    const checkSkillsBtn = document.createElement("button");
+    checkSkillsBtn.type = "button";
+    checkSkillsBtn.className = "settings-btn-secondary";
+    checkSkillsBtn.textContent = "Check Skills";
+    checkSkillsBtn.onclick = () => {
+      checkSkillsBtn.disabled = true;
+      checkSkillsBtn.textContent = "Checking…";
+      void discoverMcpSkillsIpc(serverId)
+        .then((res) => {
+          const current = settingsState.getBundle();
+          if (current) {
+            settingsState.setBundle({ ...current, mcp: res.mcp });
+          }
+          statusMsg.textContent =
+            res.count > 0
+              ? `Found ${res.count} skill${res.count === 1 ? "" : "s"}.`
+              : "No skills published by this connector.";
+          onRerender();
+        })
+        .catch((err) => {
+          statusMsg.textContent = `Skill check failed: ${formatRpcErrorMessage(err)}`;
+        })
+        .finally(() => {
+          checkSkillsBtn.disabled = false;
+          checkSkillsBtn.textContent = "Check Skills";
+        });
+    };
+    actionsRow.appendChild(checkSkillsBtn);
   }
   actionsRow.appendChild(saveBtn);
   card.appendChild(actionsRow);
 
   container.appendChild(card);
+
+  if (server.skills?.length) {
+    const skillsCard = createSettingsCard(
+      "Skills",
+      `${server.skills.filter((skill) => skill.enabled).length} of ${server.skills.length} enabled`,
+    );
+    server.skills.forEach((skill, idx) => {
+      if (idx > 0) skillsCard.appendDivider();
+      skillsCard.card.appendChild(
+        createSettingsRow({
+          title: skill.name,
+          description: `${skill.description} — ${skill.path}`,
+          control: createToggleSwitch({
+            checked: skill.enabled,
+            ariaLabel: `Enable skill ${skill.name}`,
+            onChange: (checked) => {
+              skill.enabled = checked;
+            },
+          }),
+        }),
+      );
+    });
+    const skillsActions = document.createElement("div");
+    skillsActions.className = "settings-form-actions";
+    const saveSkillsBtn = document.createElement("button");
+    saveSkillsBtn.type = "button";
+    saveSkillsBtn.className = "settings-btn-primary";
+    saveSkillsBtn.textContent = "Save Skills";
+    saveSkillsBtn.addEventListener("click", () => {
+      void persistMcpConfigIpc(mcp)
+        .then((res) => {
+          const current = settingsState.getBundle();
+          if (current) {
+            settingsState.setBundle({ ...current, mcp: res.mcp });
+          }
+          statusMsg.textContent = `${serverId} skills saved.`;
+        })
+        .catch((err) => {
+          statusMsg.textContent = `Save failed: ${err instanceof Error ? err.message : String(err)}`;
+        });
+    });
+    skillsActions.appendChild(saveSkillsBtn);
+    skillsCard.appendDivider();
+    skillsCard.card.appendChild(skillsActions);
+    container.appendChild(skillsCard.card);
+  }
 }
 
 /** Renders the Unified MCP Connectors list or detail editor into `container`. */
@@ -928,12 +1027,16 @@ export function renderConnectorsPanel(
         page.hidden = true;
         container.append(detail);
 
+        let resolvedGitUrl = listing.external_git;
+
         function showDetails(entry: McpCatalogServer): void {
+          if (entry.external_git) resolvedGitUrl = entry.external_git;
           const presentation = catalogPresentation(entry);
           const facts: [string, string][] = [["Listing", entry.name]];
           const choices = [
             entry.remotes.some(isImportableRemote) ? "Streamable HTTP" : "",
             entry.packages.length ? "Local package" : "",
+            entry.skills?.length ? `${entry.skills.length} skill${entry.skills.length === 1 ? "" : "s"}` : "",
           ].filter(Boolean);
           if (choices.length) facts.push(["Connection options", choices.join(" · ")]);
           detail.replaceChildren(
@@ -949,13 +1052,23 @@ export function renderConnectorsPanel(
               async (item, remote) => {
                 const current = settingsState.getBundle() ?? bundle;
                 const { id, config } = catalogConnector(current.mcp, item, remote);
-                const updated = config
-                  ? await persistMcpConfigIpc({
-                      ...current.mcp,
-                      servers: { ...current.mcp.servers, [id]: config },
-                    })
-                  : { mcp: current.mcp };
-                showInstalled({ id, mcp: updated.mcp }, detail);
+                let nextMcp = current.mcp;
+                if (config) {
+                  const updated = await persistMcpConfigIpc({
+                    ...current.mcp,
+                    servers: { ...current.mcp.servers, [id]: config },
+                  });
+                  nextMcp = updated.mcp;
+                  if (host !== "mobile" && remote.url.startsWith("https://")) {
+                    try {
+                      const skillRes = await discoverMcpSkillsIpc(id);
+                      nextMcp = skillRes.mcp;
+                    } catch {
+                      // Best-effort discovery; connector itself is already saved.
+                    }
+                  }
+                }
+                showInstalled({ id, mcp: nextMcp }, detail);
               },
               selected,
               canInstall
@@ -965,6 +1078,16 @@ export function renderConnectorsPanel(
                   }
                 : undefined,
               showDetails,
+              canInstall && selected
+                ? async (item) => {
+                    const result = await installMcpMarketplaceIpc(
+                      selected,
+                      item.name,
+                      resolvedGitUrl,
+                    );
+                    showInstalled(result, detail);
+                  }
+                : undefined,
             ),
           );
           if (scrollHost) scrollHost.scrollTop = 0;

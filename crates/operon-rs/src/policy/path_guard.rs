@@ -216,6 +216,25 @@ pub fn check_fs_path_boundary(
     allowed_directories: &[String],
     is_dir_tool: bool,
 ) -> Result<PathBoundaryStatus> {
+    check_fs_path_boundary_with_extra_roots(
+        paths,
+        canonical_target,
+        allowed_directories,
+        &[],
+        is_dir_tool,
+    )
+}
+
+/// Evaluates whether `canonical_target` is permitted under `allowed_directories`
+/// or an additional read-only root list (used for enabled connector skill directories),
+/// while still enforcing `~/.operon/memory/` isolation first.
+pub fn check_fs_path_boundary_with_extra_roots(
+    paths: &OperonPaths,
+    canonical_target: &Path,
+    allowed_directories: &[String],
+    extra_allowed_roots: &[PathBuf],
+    is_dir_tool: bool,
+) -> Result<PathBoundaryStatus> {
     let allowed_roots = canonicalize_allowed_directories(paths, allowed_directories);
     let memory_root = canonicalize_with_ancestor(&paths.memory_dir())?;
 
@@ -233,6 +252,7 @@ pub fn check_fs_path_boundary(
 
     if allowed_roots
         .iter()
+        .chain(extra_allowed_roots.iter())
         .any(|root| canonical_target.starts_with(root))
     {
         return Ok(PathBoundaryStatus::Allowed);

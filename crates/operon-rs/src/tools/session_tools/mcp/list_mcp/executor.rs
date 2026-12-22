@@ -20,7 +20,11 @@ pub async fn catalog(store: &ConfigStore) -> crate::error::Result<Vec<ServerEntr
         config
             .servers
             .iter()
-            .filter(|(id, server)| server.enabled && !entries.contains_key(*id))
+            .filter(|(id, server)| {
+                server.enabled
+                    && server.transport != crate::config::schema::McpTransport::Skills
+                    && !entries.contains_key(*id)
+            })
             .map(|(id, server)| (id.clone(), server.clone()))
             .collect::<Vec<_>>()
     } else {
@@ -46,7 +50,9 @@ pub async fn catalog(store: &ConfigStore) -> crate::error::Result<Vec<ServerEntr
     Ok(config
         .servers
         .into_iter()
-        .filter(|(_, server)| server.enabled)
+        .filter(|(_, server)| {
+            server.enabled && server.transport != crate::config::schema::McpTransport::Skills
+        })
         .map(|(server_id, _)| {
             let description = descriptions
                 .as_ref()

@@ -164,10 +164,12 @@ pub async fn install_npm(
             "npm could not install this package with lifecycle scripts disabled.",
         ));
     }
-    let bin = entry_point(&dir.path.join("node_modules").join(identifier)).await?;
+    let package_dir = dir.path.join("node_modules").join(identifier);
+    let bin = entry_point(&package_dir).await?;
     let mut args = vec![bin];
     args.extend(launch.args);
     let mut connector = stdio("node".into(), args, launch.env);
+    connector.skills = super::super::skills::discover_skills(&package_dir.join("skills"));
     connector.presentation = Some(crate::config::schema::McpPresentation {
         title: listing.title,
         description: Some(listing.description),
