@@ -82,7 +82,7 @@ Different tools make different architectural bets:
 
 - **Lightweight CLI/gateway clones (OpenClaw, PicoClaw, ZeroClaw, etc.):** Great if you want a headless terminal/server daemon, embedded hardware support, or to manage Node.js/config files and reverse proxies yourself. Operon instead focuses on an install-and-go native GUI across Desktop, Mobile, VS Code, and Chrome with zero persistent local control ports.
 - **Hosted cross-device agents:** Convenient when someone else hosts your sync and relay layer, usually for a monthly subscription. Operon stores no user profiles, sessions, or API keys on any backend database—sync runs directly through your own Google Drive `appDataFolder` and remote control uses encrypted P2P WebRTC.
-- **MCP ecosystem:** Operon works with existing `stdio`/HTTP MCP servers via `config/mcp.json`, and is planning **O-Hub** (under `O-Hub/`) for free, local, zero-toolchain Rust MCP connectors and skills.
+- **MCP ecosystem:** Operon works with existing `stdio`/HTTP MCP servers via `config/mcp.json`, and uses **O-Hub** (a separate marketplace catalog repo) to link standalone, free, local Rust MCP connector repos and their skills so other agents can use them too.
 
 </details>
 
@@ -162,7 +162,6 @@ Operon/
 │   └── ui/                         # Shared static TypeScript + HTML + CSS bundle (Liquid Glass)
 ├── assets/                         # Brand assets (logo.svg, screenshots/)
 ├── docs/                           # Architecture, storage, RPC, UI & security specs
-├── O-Hub/                          # Planned marketplace for free, local Rust MCP connectors & skills
 ├── scripts/                        # Cross-surface build, runners & Native Messaging setup
 └── tests/                          # E2E RPC daemon & script tests
 

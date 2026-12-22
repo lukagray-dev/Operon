@@ -30,6 +30,8 @@ Select a connector in **Browse** to review its description, source, available co
 
 Saved marketplace locations live under `marketplaces` in `~/.operon/config/mcp.json`. The catalog itself lives in the selected repo or folder. Git-backed browsing uses Git on the desktop host and reads a temporary shallow tree without checking it out. An external HTTPS Git plugin is fetched only when you select **Find connectors**. Connector setup copies header names and leaves their values for you to fill in.
 
+**O-Hub ecosystem layout:** Operon itself stays focused on the core engine, bridge, UI, and host shells. First-party and community MCP connectors live in their own separate repositories (each with its own releases, `.mcpb`/`.zip` bundles, and `skills/` so other agents can use them directly). A single separate **`O-Hub`** repository serves as the lightweight marketplace catalog (`.agents/plugins/marketplace.json`) linking those connector repositories.
+
 ## Install a Package or Archive
 
 1. In the official MCP Registry, select **Install** on a compatible npm package. Review the package name and version. Operon needs Node.js and npm on the desktop host and downloads that exact version with npm lifecycle scripts disabled. Packages that require custom runtime flags or unresolved command arguments need manual setup. [Registry package types](https://github.com/modelcontextprotocol/registry/blob/main/docs/modelcontextprotocol-io/package-types.mdx)
