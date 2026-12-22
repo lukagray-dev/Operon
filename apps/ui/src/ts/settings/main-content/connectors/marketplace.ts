@@ -1,7 +1,7 @@
 /** Register a marketplace source through the existing Connector Settings store. */
 
 import type { McpMarketplaceSource } from "../../../shared/types.js";
-import { openExternalUrlIpc } from "../../ipc.js";
+import { openHostLink } from "../../../shared/links.js";
 
 const GUIDE = "https://developers.openai.com/plugins/build/plugins#marketplace-metadata";
 
@@ -70,7 +70,7 @@ export function showMarketplaceDialog(save: (source: McpMarketplaceSource) => Pr
   learn.textContent = "Learn more";
   learn.onclick = (event) => {
     event.preventDefault();
-    void openExternalUrlIpc(GUIDE).catch(() => {
+    void openHostLink(GUIDE).catch(() => {
       status.textContent = "Could not open the guide.";
     });
   };

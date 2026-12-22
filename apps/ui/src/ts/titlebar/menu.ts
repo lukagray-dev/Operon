@@ -10,12 +10,12 @@ import { refreshSidebarContent } from "../left-sidebar/sidebar.js";
 import { openBrowser } from "../right-sidebar/main-content/browser/browser.js";
 import { mapTargetToTabKind, rightSidebarState } from "../right-sidebar/state.js";
 import { pickDirectoryWithFallback } from "../shared/directoryPicker.js";
+import { openHostLink } from "../shared/links.js";
 import { appState, type AppStateSnapshot, type TitlebarMenuId } from "../shared/state.js";
 import {
   closeWindowIpc,
   createNewSessionIpc,
   exitApplicationIpc,
-  openExternalUrlIpc,
 } from "./ipc.js";
 import { runManualUpdateCheck } from "./updater-ui.js";
 
@@ -220,14 +220,22 @@ function setupWindowMenuActions(): void {
 }
 
 function setupHelpMenuActions(): void {
-  bindMenuAction("menu-item-documentation", () => openExternalUrlIpc(DOCUMENTATION_URL));
+  bindMenuAction("menu-item-documentation", () => {
+    void openHostLink(DOCUMENTATION_URL);
+  });
   bindMenuAction("menu-item-check-update", () => {
     void runManualUpdateCheck();
   });
-  bindMenuAction("menu-item-report-bug", () => openExternalUrlIpc(REPORT_BUG_URL));
+  bindMenuAction("menu-item-report-bug", () => {
+    void openHostLink(REPORT_BUG_URL);
+  });
   bindMenuAction("menu-item-about", () => {
     appState.openSettings("about");
   });
-  bindMenuAction("menu-item-follow-creator", () => openExternalUrlIpc(FOLLOW_CREATOR_URL));
-  bindMenuAction("menu-item-see-repo", () => openExternalUrlIpc(REPOSITORY_URL));
+  bindMenuAction("menu-item-follow-creator", () => {
+    void openHostLink(FOLLOW_CREATOR_URL);
+  });
+  bindMenuAction("menu-item-see-repo", () => {
+    void openHostLink(REPOSITORY_URL);
+  });
 }

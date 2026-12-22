@@ -12,7 +12,8 @@
 import { renderMarkdownIntoElement } from "../../../main-content/messages/markdown/markdown.js";
 import type { HostKind, SettingsBundle, SystemInfoResult } from "../../../shared/types.js";
 import { createSettingsCard, createSettingsPageHeading } from "../../dom.js";
-import { getSystemInfoIpc, openExternalUrlIpc } from "./ipc.js";
+import { openHostLink } from "../../../shared/links.js";
+import { getSystemInfoIpc } from "./ipc.js";
 import bundledReadmeMarkdown from "./readmeData.js";
 import { OPERON_DOCS_URL, OPERON_GITHUB_URL, OPERON_ISSUES_URL } from "./types.js";
 
@@ -198,7 +199,7 @@ export function renderAboutPanel(
     btn.appendChild(text);
     btn.appendChild(extIcon);
     btn.addEventListener("click", () => {
-      void openExternalUrlIpc(link.url).catch((err) => {
+      void openHostLink(link.url).catch((err) => {
         console.warn("[AboutSettings] openExternalUrl failed:", err);
       });
     });
