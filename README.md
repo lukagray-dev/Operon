@@ -9,7 +9,8 @@
 [![WebRTC](https://img.shields.io/badge/WebRTC-str0m_P2P-red?style=flat-square)](https://github.com/algesten/str0m)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green?style=flat-square)](./LICENSE)
 
-*Local-first, zero-bloat AI web research, autonomous agent workstation, IDE agent & browser co-pilot.*
+*Local-first, zero-bloat AI web research, autonomous agent workstation, IDE agent & browser co-pilot.*  
+*Autonomous AI without feeling like you're administering a Linux server—no Node.js runtime, no persistent local control ports, and no paid cloud relays.*
 
 </div>
 
@@ -47,7 +48,7 @@
 
 ## **What is Operon?**
 
-**Operon** unifies AI web research, autonomous desktop/IDE agent workflows, remote mobile control, and browser automation into one cohesive ecosystem—built without heavy backend servers, bloated frameworks, or vendor lock-in.
+**Operon** unifies AI web research, autonomous desktop/IDE agent workflows, remote mobile control, and browser automation into one cohesive ecosystem built without heavy backend servers, bloated frameworks, or vendor lock-in.
 
 All four surfaces share a single Rust core engine (`operon-rs`), a thin JSON-RPC 2.0 bridge (`operon-bridge`), one pure static TypeScript UI bundle (`apps/ui/`), and your local `~/.operon/` profile, memory, and session history.
 
@@ -58,14 +59,32 @@ All four surfaces share a single Rust core engine (`operon-rs`), a thin JSON-RPC
 
 ## **Why Operon?**
 
-Hi, I'm **Luka Gray (aka Soumo Mukherjee)**.
-
-Most AI agent suites split your workflow across heavy Electron wrappers, fragmented Python/Node servers, and cloud-hosted sandboxes that lock up your history and eat hundreds of megabytes of RAM sitting idle.
+Most AI agent suites split your workflow across heavy Electron wrappers, fragmented Python/Node servers, and cloud hosted sandboxes that lock up your history and eat hundreds of megabytes of RAM sitting idle.
 
 When designing Operon, two architectural goals became non-negotiable:
 
-1. **Zero Bloat & Instant Performance**: By building the engine in **Rust** (`operon-rs`), hosting UIs in **Tauri v2** native OS WebViews, and compiling the shared frontend (`apps/ui/`) as pure static TypeScript, HTML, and CSS, Operon stays fast, lightweight, and dependency-lean.
-2. **Local-First Privacy & Single-Owner Control**: Your `~/.operon/` workspace, memory (`SOUL.md`, `MEMORY.md`), and session transcripts live on disk using atomic `.tmp-<uuid>` → `sync_all()` → `rename` writes. Cross-device sync goes straight to your private Google Drive `appDataFolder`, and remote mobile control uses zero-server P2P WebRTC (`str0m`) where Firebase RTDB strictly for ephemeral SDP signaling.
+1. **Zero Bloat & Instant Performance**: By building the engine in **Rust** (`operon-rs`), hosting UIs in **Tauri v2** native OS WebViews, and compiling the shared frontend (`apps/ui/`) as pure static WebUI, Operon stays fast, lightweight, and dependency-lean.
+2. **Local-First Privacy & Single-Owner Control**: Your `~/.operon/` workspace, memory (`SOUL.md`, `MEMORY.md`), and session transcripts live on disk using atomic `.tmp-<uuid>` → `sync_all()` → `rename` writes. Cross-device sync is optional and goes straight to your private Google Drive `appDataFolder`, and remote mobile control uses zero-server P2P WebRTC (`str0m`) where Firebase RTDB is used strictly for ephemeral SDP signaling.
+
+| Common Agent Friction | How Operon Handles It |
+| --- | --- |
+| **CLI-only setup & runtime bloat** (Node.js/Python required just to launch) | **Install-and-go native apps** powered by a single compiled Rust core (`operon-rs`), Tauri v2 native OS WebViews, and a zero-framework static UI. |
+| **Exposed localhost WebSockets** | **No persistent local HTTP/WebSocket control port.** Desktop & VS Code use `stdin`/`stdout` JSON-RPC (`--stdio`), Mobile runs in-process, and Chrome uses Native Messaging. |
+| **Update breakage & fragile migrations** | **Atomic plain-JSON & Markdown storage** (`.tmp-<uuid>` → `sync_all()` → `rename`) with per-file locks and `.conflict-<ts>` Drive sync backups. |
+| **Unvetted tools & broad filesystem access** | **5-step centralized `PermissionEvaluator`** with canonical path containment, `memory/` isolation, fail-closed unknown tools, and 3-choice out-of-bounds directory prompts. |
+| **Single-machine lock-in or paid cloud relays** | **Zero-server ecosystem.** Optional Google Drive `appDataFolder` sync and encrypted peer-to-peer `str0m` WebRTC DataChannels for Mobile remote control. |
+| **Context bloat & vendor lock-in** | **Token-disciplined by default.** Raw-text tool outputs, 1,000-line `read_files` cap, 10k-char shell truncation, on-demand MCP loading, isolated `sub_<ULID>.json` subagents, and 13 built-in BYOK providers (including local Ollama & custom endpoints). |
+
+<details>
+<summary><b>How does Operon compare to OpenClaw, PicoClaw, and hosted agents?</b></summary>
+
+Different tools make different architectural bets:
+
+- **Lightweight CLI/gateway clones (OpenClaw, PicoClaw, ZeroClaw, etc.):** Great if you want a headless terminal/server daemon, embedded hardware support, or to manage Node.js/config files and reverse proxies yourself. Operon instead focuses on an install-and-go native GUI across Desktop, Mobile, VS Code, and Chrome with zero persistent local control ports.
+- **Hosted cross-device agents:** Convenient when someone else hosts your sync and relay layer, usually for a monthly subscription. Operon stores no user profiles, sessions, or API keys on any backend database—sync runs directly through your own Google Drive `appDataFolder` and remote control uses encrypted P2P WebRTC.
+- **MCP ecosystem:** Operon works with existing `stdio`/HTTP MCP servers via `config/mcp.json`, and is planning **O-Hub** (under `O-Hub/`) for free, local, zero-toolchain Rust MCP connectors and skills.
+
+</details>
 
 ## **System Architecture**
 
@@ -143,6 +162,7 @@ Operon/
 │   └── ui/                         # Shared static TypeScript + HTML + CSS bundle (Liquid Glass)
 ├── assets/                         # Brand assets (logo.svg, screenshots/)
 ├── docs/                           # Architecture, storage, RPC, UI & security specs
+├── O-Hub/                          # Planned marketplace for free, local Rust MCP connectors & skills
 ├── scripts/                        # Cross-surface build, runners & Native Messaging setup
 └── tests/                          # E2E RPC daemon & script tests
 
@@ -208,22 +228,22 @@ node scripts/tools/register-chrome-host.mjs
 ### Verification & Test Suite
 
 ```bash
-# Rust lint & tests (72/72 passing across workspace)
+# Rust lint & tests across workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --all-targets
-# Shared UI (apps/ui — 49/49 tests)
+# Shared UI (apps/ui)
 npm run typecheck && npm test && npm run build
-# VS Code Extension (apps/vscode — 3/3 tests)
+# VS Code Extension (apps/vscode)
 npm run typecheck && npm test && npm run build
-# E2E RPC & script smoke tests (8/8 tests)
+# E2E RPC & script smoke tests
 node --test tests/e2e-rpc.mjs tests/scripts.test.mjs
 ```
 
 ## **License & Contributing**
 
-Operon is licensed under the **GNU Affero General Public License v3.0 (AGPLv3)**. See [LICENSE](https://www.google.com/search?q=./LICENSE) for full terms.
+Operon is licensed under the **GNU Affero General Public License v3.0 (AGPLv3)**. See [LICENSE](./LICENSE) for full terms.
 
-Contributions are welcome! Before submitting major architectural changes, new RPC methods, or tool additions, please review the specifications in [`docs/`](https://www.google.com/search?q=./docs) and open an issue for alignment.
+Contributions are welcome! Before submitting major architectural changes, new RPC methods, or tool additions, please review the specifications in [`docs/`](./docs) and open an issue for alignment.
 
 ---
 

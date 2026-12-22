@@ -43,7 +43,7 @@
       <div class="wrap hero-inner">
         <div class="hero-copy">
           <h1 id="hero-title">Research deeply.<br><em>Work locally.</em></h1>
-          <p class="intro">Follow live sources on the web, then work with an autonomous AI agent directly inside your projects. Operon brings both into one local-first workspace.</p>
+          <p class="intro">Search the live web with inline citations, then work with an autonomous AI agent directly inside your projects. No Node.js toolchains, no CLI setup, no config-file debugging, and no cloud relay servers.</p>
           <div class="actions">
             <a class="button primary" href="https://github.com/lukagray-dev/Operon/releases">
               <span>Explore releases</span>
@@ -195,7 +195,7 @@
             <p class="section-index">02 · Guardrails &amp; Core</p>
             <h2 id="control-title">Built for speed.<br><em>Governed by you.</em></h2>
           </div>
-          <p class="section-lead">Every file edit, shell command, and browser action passes through explicit local permissions—powered by a lightweight native engine.</p>
+          <p class="section-lead">Every file edit, shell command, and browser action passes through canonical path containment, fail-closed unknown-tool blocking, and explicit local permissions—powered by a lightweight native Rust engine.</p>
         </div>
 
         <div class="control-grid">
@@ -299,11 +299,98 @@
       </div>
     </section>
 
+    <section class="section" id="why" aria-labelledby="why-title">
+      <div class="wrap">
+        <div class="section-heading">
+          <div>
+            <p class="section-index">03 · Why Operon</p>
+            <h2 id="why-title">Agent power.<br><em>Without the server setup.</em></h2>
+          </div>
+          <p class="section-lead">Autonomous agents shouldn't break after an update, eat gigabytes of RAM, or require administering a local daemon just to get started.</p>
+        </div>
+
+        <div class="mode-grid">
+          <article class="glass-card mode-card">
+            <div class="icon-well" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M13 2.5L4.5 13H11.5L10.5 21.5L19.5 11H12.5L13 2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>Install and go</h3>
+            <p>Native Desktop, Mobile, VS Code, and Chrome apps powered by a compiled Rust core. No Node.js, Python, or CLI wizards required to launch.</p>
+            <span class="card-meta">Rust core · Tauri v2 · Static UI</span>
+          </article>
+
+          <article class="glass-card mode-card">
+            <div class="icon-well" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M12 3L5 6V11.5C5 16.2 8 20.1 12 21.5C16 20.1 19 16.2 19 11.5V6L12 3Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M9.2 12L11.2 14L15 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>No exposed gateway port</h3>
+            <p>Desktop and VS Code communicate over <code class="inline-code">--stdio</code>, Mobile runs in-process, and Chrome uses Native Messaging—leaving no persistent local WebSocket server to hijack.</p>
+            <span class="card-meta">stdio · In-process IPC · Native Messaging</span>
+          </article>
+
+          <article class="glass-card mode-card">
+            <div class="icon-well" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M6 4.5H15L19 8.5V19.5H6V4.5Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M14.5 4.5V9H19M9 13.5H15M9 16.5H13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>Crash-safe plain files</h3>
+            <p>JSON configs and Markdown memory use atomic write-temp-rename operations with conflict backups on sync—no fragile database migrations breaking working setups.</p>
+            <span class="card-meta">Atomic writes · .conflict backups</span>
+          </article>
+
+          <article class="glass-card mode-card">
+            <div class="icon-well" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M4.5 7H19.5M4.5 12H15M4.5 17H11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                <circle cx="17.5" cy="16.5" r="2.5" stroke="currentColor" stroke-width="1.6"/>
+              </svg>
+            </div>
+            <h3>Built for token discipline</h3>
+            <p>Raw-text tool outputs, capped file reads and shell output, on-demand MCP loading, and isolated child subagents keep context tight and API costs predictable.</p>
+            <span class="card-meta">1,000-line read cap · 10k-char shell cap</span>
+          </article>
+
+          <article class="glass-card mode-card">
+            <div class="icon-well" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <circle cx="6.5" cy="12" r="2.5" stroke="currentColor" stroke-width="1.6"/>
+                <circle cx="17.5" cy="6.5" r="2.5" stroke="currentColor" stroke-width="1.6"/>
+                <circle cx="17.5" cy="17.5" r="2.5" stroke="currentColor" stroke-width="1.6"/>
+                <path d="M8.8 10.9L15.2 7.6M8.8 13.1L15.2 16.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h3>Zero-server sync &amp; P2P</h3>
+            <p>Optional Google Drive <code class="inline-code">appDataFolder</code> sync keeps devices aligned with no custom backend, and Mobile connects straight to Desktop over encrypted WebRTC.</p>
+            <span class="card-meta">Drive sync · str0m WebRTC DataChannels</span>
+          </article>
+
+          <article class="glass-card mode-card">
+            <div class="icon-well" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M4.5 8.5L12 4.5L19.5 8.5L12 12.5L4.5 8.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                <path d="M4.5 12.5L12 16.5L19.5 12.5M4.5 16L12 20L19.5 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <h3>Provider-independent</h3>
+            <p>Switch freely across 13 built-in BYOK providers—including Anthropic, Gemini, OpenAI-compatible APIs, local Ollama, and custom endpoints—with zero vendor lock-in.</p>
+            <span class="card-meta">13 providers · Live /models discovery</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="platforms" aria-labelledby="platform-title">
       <div class="wrap">
         <div class="section-heading">
           <div>
-            <p class="section-index">03 · Platforms</p>
+            <p class="section-index">04 · Platforms</p>
             <h2 id="platform-title">One core.<br><em>Four ways to work.</em></h2>
           </div>
           <div class="section-lead-stack">
