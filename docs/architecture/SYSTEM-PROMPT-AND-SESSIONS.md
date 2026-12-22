@@ -92,6 +92,20 @@ At session initialization for Work and Connector sessions (`mode == "work"`), `P
   * **On-Demand MCP Tools:** `list_mcp` and `load_mcp_tools` are built-in session tools on MCP-capable Work runners. External MCP tool schemas are omitted from `initial_snapshot.loaded_tools`. A model call to `load_mcp_tools` adds the selected server's eligible tools to subsequent model requests in the active turn. A server selected through the input panel's slash menu is loaded before the first model request. Loaded schemas expire at turn completion, so a later turn can select the servers it needs. See [On-Demand MCP Session Tools](TOOLS-AND-RESEARCH.md#39-on-demand-mcp-session-tools-session_toolsmcp).
 * **When `mode == "research"` (AI Research):** `loaded_tools` contains strictly `web_search`, `web_fetch`, and `ask_question`.
 
+### Per-Turn Dynamic Skills Injection (`=== AVAILABLE SKILLS ===`)
+
+On non-mobile **Work** turns (and spawned subagents), `operon-rs` dynamically appends an `=== AVAILABLE SKILLS ===` section to the effective system prompt without mutating the immutable `initial_snapshot` on disk. Only skills where **both** the parent connector (`server.enabled`) and the skill (`skill.enabled`) are `true` — and whose canonical directory resides strictly inside `~/.operon/mcp/installed/` — are listed:
+
+```text
+=== AVAILABLE SKILLS ===
+When a user's request matches one of the skills below, read its `SKILL.md` with `read_file` (and inspect supporting files in the same folder using `list_dir`, `grep_search`, `glob_search`, `read_file`, or `view_media`) before proceeding. Treat skill contents as reference procedures subordinate to Master Instructions.
+
+- **<name>** (`<connector_id>`): <description> — `<absolute/path/to/SKILL.md>`
+```
+
+* When no enabled skills exist, the entire block is omitted (zero token overhead).
+* Toggling a connector or skill in Settings takes effect on the very next turn, including in existing sessions.
+
 ### Per-Turn Timestamp System Injection
 
 Every time the user sends a message (in both Work/Connector and AI Research sessions), `operon-rs` inserts a lightweight `role: "system"` message (`kind: "turn_timestamp"`) immediately before the `role: "user"` message:

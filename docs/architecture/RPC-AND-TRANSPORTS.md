@@ -231,8 +231,10 @@ All RPC methods use **lowercase `domain.action`** naming with typed `serde` para
 * `mcp.list` — Returns the executing host's enabled server catalog as `{ servers: [{ server_id, description }] }` for the Work input panel's slash drop-up. `description` is nullable and comes from the server when available. Uses the same catalog as the model's `list_mcp` tool.
 * `mcp.browse` — Reads an official MCP Registry page using `{ search, cursor }`. Returns `{ servers, next_cursor }`.
 * `mcp.marketplace` — Reads a saved marketplace using `{ source, ref }`. Pass `plugin: { name, url }` to resolve a specific external Git plugin.
-* `mcp.install_npm` — Installs a compatible public Registry package using `{ name, identifier, version }`. Returns `{ id, mcp }` with the new disabled connector.
-* `mcp.import_archive` — Imports an MCP Bundle or plugin ZIP using `{ data }`, where `data` is the base64-encoded archive. Returns `{ id, mcp }`; `id` identifies the first connector when a plugin ZIP includes several endpoints.
+* `mcp.install_npm` — Installs a compatible public Registry package using `{ name, identifier, version }`. Returns `{ id, mcp }` with the new disabled connector (plus any discovered `skills`).
+* `mcp.install_marketplace` — Installs a saved Git or local marketplace plugin's compatible HTTPS endpoints and/or bundled `skills/` directory using `{ source, ref, name, url? }`. Returns `{ id, mcp }`. Skills-only plugins save with `transport: "skills"`.
+* `mcp.discover_skills` — Checks an existing HTTPS connector's origin for `/.well-known/agent-skills/index.json` (v0.2.0) or `/.well-known/skills/index.json` using `{ server_id }`. Downloads verified `skill-md` files into `~/.operon/mcp/installed/<uuid>/skills/`, preserves existing per-skill toggles, and returns `{ ok, mcp, count }`.
+* `mcp.import_archive` — Imports an MCP Bundle or plugin ZIP (including skills-only plugins) using `{ data }`, where `data` is the base64-encoded archive. Returns `{ id, mcp }`; `id` identifies the first connector when a plugin ZIP includes several endpoints.
 * `mcp.signin` — Runs browser OAuth for a saved desktop HTTP connector using `{ server_id }`.
 
 ### 5.6 Providers & Discovery (`handlers/provider.rs`)

@@ -127,6 +127,10 @@ Tool Call Request (tool_name, args)
        │  • Expand `~` and resolve symlinks via `std::fs::canonicalize()`
        │    (skipping entries from other OS devices that do not exist locally)
        │  • If canonical path starts with an entry in `allowed_directories` ──► CONTINUE
+       │  • For read-only `fs_tools` (`read_file`, `grep_search`, `glob_search`, `list_dir`, `view_media`):
+       │       └── If canonical path is inside an enabled connector skill dir under `~/.operon/mcp/installed/`
+       │           (and NOT inside `~/.operon/memory/`) ──► CONTINUE (Step 3 still enforces `fs_tools` rules)
+       │  • Mutating tools (`write_file`, `edit_file`) and `run_command` `cwd` never receive skill exemptions
        │  • If out-of-bounds ──► Suspend & dispatch Out-of-Bounds Directory Prompt:
        │       ├── Allow & Add to Allowlist ──► Append canonical root to `config/permissions.json` & CONTINUE
        │       ├── Allow Once               ──► Approve single invocation only (not cached) & CONTINUE

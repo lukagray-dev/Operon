@@ -172,10 +172,11 @@ Unified **MCP Connectors** manager backed directly by `config/mcp.json` (`settin
 
 - **Connectors List View:**
   - **Add** opens options for a marketplace, an archive, or a custom MCP connector. **Connect archive** imports an MCP Bundle or compatible plugin ZIP on Desktop.
-  - **Browse** shows the official MCP Registry and saved Git or local marketplaces. Install compatible npm servers from the registry or use **Find connectors** to inspect an external Git plugin. **Installed** shows the configured connectors. [MCP connector features](../MCP-CONNECTORS.md)
-  - Lists every configured entry in `mcp.servers` with status (`Enabled` / `Disabled`), transport badge (`stdio` / `http`), and an `Inbound` badge when `inbound.enabled` is active.
+  - **Browse** shows the official MCP Registry and saved Git or local marketplaces. Install compatible npm servers from the registry, preview and install marketplace plugins (including bundled `skills/` and skills-only plugins), or use **Find connectors** to inspect an external Git plugin. Adding an HTTPS connector from Browse also checks its origin for `/.well-known/agent-skills/index.json` (or `/.well-known/skills/index.json`). **Installed** shows the configured connectors. [MCP connector features](../architecture/MCP-CONNECTORS.md)
+  - Lists every configured entry in `mcp.servers` with status (`Enabled` / `Disabled`), transport badge (`stdio` / `http` / `skills`), and an `Inbound` badge when `inbound.enabled` is active.
 - **Connector Subview Controls:**
-  - `<- Back` navigation button, `Enabled` toggle, transport switcher (`stdio` command/args/env vs. `http` endpoint/headers), optional **Inbound Allowlist** toggle + sender ID chip editor + workspace path picker, `Test Connection` (`mcp.test`), `Delete Connector`, and explicit `Save Connector` (`settings.save_mcp`).
+  - `<- Back` navigation button, `Enabled` toggle, transport switcher (`stdio` command/args/env vs. `http` endpoint/headers — hidden for skills-only connectors), optional **Inbound Allowlist** toggle + sender ID chip editor + workspace path picker, `Test Connection` (`mcp.test`), `Sign in` / `Check Skills` (`mcp.discover_skills`) on HTTPS connectors, `Delete Connector`, and explicit `Save Connector` (`settings.save_mcp`).
+  - **Skills Card:** When `server.skills` is non-empty, displays each discovered skill's name, description, `SKILL.md` path, and an enable/disable toggle with **Save Skills**.
   - Non-desktop surfaces (`mobile`, `vscode`, `chrome`) retain inspect/edit access to synced configuration while displaying a `Desktop only` badge and banner clarifying that MCP connector processes execute on Desktop.
 
 ### 4.6 Memory (`main-content/memory/memory.ts`)
