@@ -120,18 +120,37 @@ pub async fn resolve(
     browse_or_resolve(store, source, git_ref, Some((name, expected_url))).await
 }
 
+async fn find_marketplace_source(
+    store: &ConfigStore,
+    source: &str,
+    git_ref: Option<&str>,
+) -> Result<crate::config::schema::mcp::McpMarketplaceSource> {
+    let settings = store.load_mcp().await?;
+    if let Some(saved) = settings
+        .marketplaces
+        .into_iter()
+        .find(|item| item.source == source && item.git_ref.as_deref() == git_ref)
+    {
+        return Ok(saved);
+    }
+    if source == crate::config::schema::mcp::DEFAULT_MARKETPLACE_SOURCE && git_ref.is_none() {
+        return Ok(crate::config::schema::mcp::McpMarketplaceSource {
+            source: source.to_owned(),
+            kind: Some(crate::config::schema::mcp::McpMarketplaceKind::Git),
+            git_ref: None,
+            sparse_paths: Vec::new(),
+        });
+    }
+    Err(invalid("Save this marketplace before browsing it."))
+}
+
 async fn browse_or_resolve(
     store: &ConfigStore,
     source: &str,
     git_ref: Option<&str>,
     selected: Option<(&str, &str)>,
 ) -> Result<CatalogPage> {
-    let settings = store.load_mcp().await?;
-    let saved = settings
-        .marketplaces
-        .iter()
-        .find(|item| item.source == source && item.git_ref.as_deref() == git_ref)
-        .ok_or_else(|| invalid("Save this marketplace before browsing it."))?;
+    let saved = find_marketplace_source(store, source, git_ref).await?;
     let sparse = saved
         .sparse_paths
         .iter()
@@ -141,7 +160,7 @@ async fn browse_or_resolve(
         })
         .collect::<Result<Vec<_>>>()?;
     tokio::time::timeout(Duration::from_secs(75), async {
-        let source = CatalogSource::open(store.paths(), saved).await?;
+        let source = CatalogSource::open(store.paths(), &saved).await?;
         let metadata = first_json(&source, "", CATALOG_PATHS)
             .await?
             .ok_or_else(|| {
@@ -287,12 +306,7 @@ pub async fn install_plugin(
     name: &str,
     expected_url: Option<&str>,
 ) -> Result<InstalledConnector> {
-    let settings = store.load_mcp().await?;
-    let saved = settings
-        .marketplaces
-        .iter()
-        .find(|item| item.source == source && item.git_ref.as_deref() == git_ref)
-        .ok_or_else(|| invalid("Save this marketplace before installing from it."))?;
+    let saved = find_marketplace_source(store, source, git_ref).await?;
     let sparse = saved
         .sparse_paths
         .iter()
@@ -303,7 +317,7 @@ pub async fn install_plugin(
         .collect::<Result<Vec<_>>>()?;
 
     let (tree, root, listing) = tokio::time::timeout(Duration::from_secs(90), async {
-        let catalog_source = CatalogSource::open(store.paths(), saved).await?;
+        let catalog_source = CatalogSource::open(store.paths(), &saved).await?;
         let metadata = first_json(&catalog_source, "", CATALOG_PATHS)
             .await?
             .ok_or_else(|| {

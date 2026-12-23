@@ -32,6 +32,7 @@ import {
   catalogPresentation,
   isImportableRemote,
   OFFICIAL_REGISTRY_URL,
+  OHUB_MARKETPLACE_SOURCE,
   OHUB_REGISTRY_URL,
   registrySourceLabel,
   renderCatalogSetup,
@@ -1050,6 +1051,12 @@ export function renderConnectorsPanel(
 
         let resolvedGitUrl = listing.external_git;
 
+        const detailMarketplace =
+          selectedGit ??
+          (host !== "mobile" && activeRegistryUrl === OHUB_REGISTRY_URL && listing.external_git
+            ? OHUB_MARKETPLACE_SOURCE
+            : undefined);
+
         function showDetails(entry: McpCatalogServer): void {
           if (entry.external_git) resolvedGitUrl = entry.external_git;
           const presentation = catalogPresentation(entry, activeSourceLabel);
@@ -1096,7 +1103,7 @@ export function renderConnectorsPanel(
                 }
                 showInstalled({ id, mcp: nextMcp }, detail);
               },
-              selectedGit,
+              detailMarketplace,
               canInstall
                 ? async (item, pkg) => {
                     const result = await installCatalogPackage(item, pkg, activeRegistryUrl);
@@ -1104,10 +1111,10 @@ export function renderConnectorsPanel(
                   }
                 : undefined,
               showDetails,
-              canInstall && selectedGit
+              canInstall && detailMarketplace
                 ? async (item) => {
                     const result = await installMcpMarketplaceIpc(
-                      selectedGit,
+                      detailMarketplace,
                       item.name,
                       resolvedGitUrl,
                     );

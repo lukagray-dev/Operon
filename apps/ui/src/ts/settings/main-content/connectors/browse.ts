@@ -20,6 +20,12 @@ import { connectorStatus, connectorTitle, createConnectorRow } from "./overview.
 /** Built-in O-Hub filtered Registry v0.1 manifest hosted on GitHub Pages. */
 export const OHUB_REGISTRY_URL = "https://lukagray-dev.github.io/O-Hub/v0.1/meta.json";
 
+/** Built-in O-Hub Git marketplace used to resolve/install skill & plugin repos. */
+export const OHUB_MARKETPLACE_SOURCE: McpMarketplaceSource = {
+  source: "lukagray-dev/O-Hub",
+  kind: "git",
+};
+
 /** Built-in upstream Official MCP Registry v0.1 API endpoint. */
 export const OFFICIAL_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0.1/servers";
 
@@ -222,11 +228,13 @@ export function renderMcpCatalog(
           server.remotes.some((remote) => isRetiredMcpEndpoint(remote.url)) &&
           !server.remotes.some(isImportableRemote);
         const healthBadge =
-          server.health === "healthy"
-            ? "Verified"
-            : server.health === "auth_required"
-              ? "Sign-in required"
-              : "";
+          server.health === "skills"
+            ? "Skills"
+            : server.health === "healthy"
+              ? "Verified"
+              : server.health === "auth_required"
+                ? "Sign-in required"
+                : "";
         const badge = retired ? "Retired endpoint" : alreadyInstalled ? "Installed" : healthBadge;
         const subtitle = server.description.trim() || server.setup || server.name;
         list.append(

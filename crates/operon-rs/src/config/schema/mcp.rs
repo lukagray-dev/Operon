@@ -14,6 +14,9 @@ pub const MCP_SCHEMA_VERSION: u32 = 1;
 /// Default filtered MCP Registry catalog (O-Hub static GitHub Pages index).
 pub const DEFAULT_REGISTRY_URL: &str = "https://lukagray-dev.github.io/O-Hub/v0.1/meta.json";
 
+/// Default Git marketplace backing O-Hub skill/plugin repository inspection.
+pub const DEFAULT_MARKETPLACE_SOURCE: &str = "lukagray-dev/O-Hub";
+
 /// Official upstream MCP Registry v0.1 endpoint (selectable as a built-in source).
 pub const OFFICIAL_REGISTRY_URL: &str = "https://registry.modelcontextprotocol.io/v0.1/servers";
 
