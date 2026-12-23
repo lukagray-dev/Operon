@@ -202,11 +202,15 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                         name: String,
                         identifier: String,
                         version: String,
+                        registry_url: Option<String>,
                     }
                     let req: PackageParams = parse_params(method, params)?;
+                    let registry_url =
+                        resolve_registry_url(&state.config, req.registry_url.as_deref()).await?;
                     operon_rs::mcp::install::install_npm(
                         &state.config,
                         state.provider_http.client(),
+                        &registry_url,
                         &req.name,
                         &req.identifier,
                         &req.version,
@@ -342,10 +346,14 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
                 #[serde(default)]
                 search: String,
                 cursor: Option<String>,
+                registry_url: Option<String>,
             }
             let req: BrowseParams = parse_params(method, params)?;
+            let registry_url =
+                resolve_registry_url(&state.config, req.registry_url.as_deref()).await?;
             let page = operon_rs::mcp::catalog::browse(
                 state.provider_http.client(),
+                &registry_url,
                 &req.search,
                 req.cursor.as_deref(),
             )
@@ -444,6 +452,39 @@ pub async fn handle(state: &BridgeState, method: &str, params: Value) -> Result<
 
         _ => Err(RpcError::new(-32601, format!("method not found: {method}"))),
     }
+}
+
+async fn resolve_registry_url(
+    store: &operon_rs::config::ConfigStore,
+    requested: Option<&str>,
+) -> Result<String, RpcError> {
+    use operon_rs::config::schema::mcp::{
+        DEFAULT_REGISTRY_URL, McpMarketplaceKind, OFFICIAL_REGISTRY_URL,
+    };
+    let candidate = requested
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_REGISTRY_URL);
+    if candidate == DEFAULT_REGISTRY_URL || candidate == OFFICIAL_REGISTRY_URL {
+        return Ok(candidate.to_owned());
+    }
+    let mcp = store
+        .load_mcp()
+        .await
+        .map_err(|err| RpcError::from_operon(&err))?;
+    let allowed = mcp.marketplaces.iter().any(|entry| {
+        entry.source.trim() == candidate
+            && entry.kind != Some(McpMarketplaceKind::Git)
+    });
+    if !allowed {
+        return Err(RpcError::new(
+            ERR_INVALID_PARAMS,
+            "Save this MCP Registry source before browsing or installing from it.",
+        ));
+    }
+    operon_rs::mcp::catalog::validate_registry_url(candidate)
+        .map(|url| url.to_string())
+        .map_err(|err| RpcError::from_operon(&err))
 }
 
 fn parse_params<T: for<'de> Deserialize<'de>>(method: &str, params: Value) -> Result<T, RpcError> {

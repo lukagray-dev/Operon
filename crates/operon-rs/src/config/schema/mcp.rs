@@ -11,6 +11,22 @@ use serde::{Deserialize, Serialize};
 /// Current schema version for `config/mcp.json`.
 pub const MCP_SCHEMA_VERSION: u32 = 1;
 
+/// Default filtered MCP Registry catalog (O-Hub static GitHub Pages index).
+pub const DEFAULT_REGISTRY_URL: &str = "https://lukagray-dev.github.io/O-Hub/v0.1/meta.json";
+
+/// Official upstream MCP Registry v0.1 endpoint (selectable as a built-in source).
+pub const OFFICIAL_REGISTRY_URL: &str = "https://registry.modelcontextprotocol.io/v0.1/servers";
+
+/// Backing format for a saved marketplace or registry source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum McpMarketplaceKind {
+    /// Git repository or local folder containing `marketplace.json`.
+    Git,
+    /// HTTP MCP Registry API (`/v0.1/servers`) or O-Hub static registry (`meta.json`).
+    Registry,
+}
+
 /// Transport mechanism used to connect to an MCP server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -110,11 +126,14 @@ pub struct McpPresentation {
     pub icon: Option<String>,
 }
 
-/// A configured plugin catalog source. This records preferences only.
+/// A configured plugin catalog or MCP Registry source. This records preferences only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpMarketplaceSource {
-    /// GitHub shorthand, a Git URL, or a local marketplace root.
+    /// GitHub shorthand, a Git URL, a local marketplace root, or an HTTPS Registry URL.
     pub source: String,
+    /// Explicit source kind; omitted legacy entries default to Git/local resolution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<McpMarketplaceKind>,
     /// Optional branch, tag, or commit for a Git-backed source.
     #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
     pub git_ref: Option<String>,
@@ -156,12 +175,23 @@ mod tests {
         assert!(config.marketplaces.is_empty());
         config.marketplaces.push(McpMarketplaceSource {
             source: "owner/repo".into(),
+            kind: None,
             git_ref: Some("main".into()),
             sparse_paths: vec![".agents/plugins".into(), "plugins/example".into()],
         });
         let json = serde_json::to_value(&config).unwrap();
         assert_eq!(json["marketplaces"][0]["ref"], "main");
+        assert!(json["marketplaces"][0].get("kind").is_none());
         assert_eq!(serde_json::from_value::<McpConfig>(json).unwrap(), config);
+
+        let reg: McpMarketplaceSource = serde_json::from_value(serde_json::json!({
+            "source": DEFAULT_REGISTRY_URL,
+            "kind": "registry"
+        }))
+        .unwrap();
+        assert_eq!(reg.kind, Some(McpMarketplaceKind::Registry));
+        assert!(reg.git_ref.is_none());
+        assert!(reg.sparse_paths.is_empty());
     }
 
     #[test]

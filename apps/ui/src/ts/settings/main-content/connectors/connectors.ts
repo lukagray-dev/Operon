@@ -31,6 +31,9 @@ import {
   catalogConnector,
   catalogPresentation,
   isImportableRemote,
+  OFFICIAL_REGISTRY_URL,
+  OHUB_REGISTRY_URL,
+  registrySourceLabel,
   renderCatalogSetup,
   renderMcpCatalog,
 } from "./browse.js";
@@ -63,7 +66,7 @@ import {
 
 let activeConnectorId: string | null = null;
 let connectorTab: "browse" | "installed" | null = null;
-let marketplaceView = "registry";
+let marketplaceView = "ohub";
 let browseQuery = "";
 let installedQuery = "";
 let catalogBack: (() => void) | undefined;
@@ -815,11 +818,20 @@ export function renderConnectorsPanel(
   const toolbar = document.createElement("div");
   toolbar.className = "connectors-toolbar";
   const tab = connectorTab ?? (Object.keys(mcp.servers).length ? "installed" : "browse");
-  const sources = mcp.marketplaces ?? [];
-  const selected =
-    host !== "mobile"
-      ? sources.find((source) => marketplaceKey(source) === marketplaceView)
-      : undefined;
+  const sources = (mcp.marketplaces ?? []).filter(
+    (source) => host !== "mobile" || source.kind === "registry",
+  );
+  const selectedSource = sources.find((source) => marketplaceKey(source) === marketplaceView);
+  const selectedGit =
+    selectedSource && selectedSource.kind !== "registry" ? selectedSource : undefined;
+  const activeRegistryUrl = selectedGit
+    ? undefined
+    : selectedSource?.kind === "registry"
+      ? selectedSource.source
+      : marketplaceView === "official"
+        ? OFFICIAL_REGISTRY_URL
+        : OHUB_REGISTRY_URL;
+  const activeSourceLabel = selectedGit ? undefined : registrySourceLabel(activeRegistryUrl);
   toolbar.append(
     createSegmentedControl<"browse" | "installed">({
       options: [
@@ -839,7 +851,7 @@ export function renderConnectorsPanel(
   const searchLabel =
     tab === "installed"
       ? "Search installed"
-      : selected
+      : selectedGit
         ? "Search marketplace"
         : "Search connectors";
   const { wrapper: searchWrap, input: search } = createSettingsSearch(
@@ -884,7 +896,9 @@ export function renderConnectorsPanel(
       });
       connectorTab = "browse";
       browseQuery = "";
-      if (host !== "mobile") marketplaceView = marketplaceKey(source);
+      if (host !== "mobile" || source.kind === "registry") {
+        marketplaceView = marketplaceKey(source);
+      }
       settingsState.setBundle({ ...(settingsState.getBundle() ?? current), mcp: result.mcp });
     });
   };
@@ -988,24 +1002,31 @@ export function renderConnectorsPanel(
   page.appendChild(toolbar);
 
   if (tab === "browse") {
-    if (sources.length && host !== "mobile") {
-      const sourcePicker = document.createElement("select");
-      sourcePicker.className = "settings-input connector-source-picker";
-      sourcePicker.setAttribute("aria-label", "Marketplace source");
-      sourcePicker.add(new Option("Official MCP Registry", "registry"));
-      for (const source of sources) {
-        const title = source.ref ? `${source.source} (${source.ref})` : source.source;
-        sourcePicker.add(new Option(title, marketplaceKey(source)));
-      }
-      sourcePicker.value = selected ? marketplaceView : "registry";
-      sourcePicker.onchange = () => {
-        marketplaceView = sourcePicker.value;
-        browseQuery = "";
-        renderConnectorsPanel(container, settingsState.getBundle() ?? bundle, host);
-        container.querySelector<HTMLSelectElement>('[aria-label="Marketplace source"]')?.focus();
-      };
-      page.append(sourcePicker);
+    const sourcePicker = document.createElement("select");
+    sourcePicker.className = "settings-input connector-source-picker";
+    sourcePicker.setAttribute("aria-label", "Marketplace source");
+    sourcePicker.add(new Option("O-Hub", "ohub"));
+    sourcePicker.add(new Option("Official MCP Registry", "official"));
+    for (const source of sources) {
+      const title = source.ref
+        ? `${source.source} (${source.ref})`
+        : source.kind === "registry"
+          ? `${registrySourceLabel(source.source)} (${source.source})`
+          : source.source;
+      sourcePicker.add(new Option(title, marketplaceKey(source)));
     }
+    sourcePicker.value = selectedSource
+      ? marketplaceView
+      : marketplaceView === "official"
+        ? "official"
+        : "ohub";
+    sourcePicker.onchange = () => {
+      marketplaceView = sourcePicker.value;
+      browseQuery = "";
+      renderConnectorsPanel(container, settingsState.getBundle() ?? bundle, host);
+      container.querySelector<HTMLSelectElement>('[aria-label="Marketplace source"]')?.focus();
+    };
+    page.append(sourcePicker);
 
     disposeCatalog = renderMcpCatalog(
       page,
@@ -1031,7 +1052,7 @@ export function renderConnectorsPanel(
 
         function showDetails(entry: McpCatalogServer): void {
           if (entry.external_git) resolvedGitUrl = entry.external_git;
-          const presentation = catalogPresentation(entry);
+          const presentation = catalogPresentation(entry, activeSourceLabel);
           const facts: [string, string][] = [["Listing", entry.name]];
           const choices = [
             entry.remotes.some(isImportableRemote) ? "Streamable HTTP" : "",
@@ -1051,7 +1072,12 @@ export function renderConnectorsPanel(
               settingsState.getBundle()?.mcp ?? mcp,
               async (item, remote) => {
                 const current = settingsState.getBundle() ?? bundle;
-                const { id, config } = catalogConnector(current.mcp, item, remote);
+                const { id, config } = catalogConnector(
+                  current.mcp,
+                  item,
+                  remote,
+                  activeSourceLabel,
+                );
                 let nextMcp = current.mcp;
                 if (config) {
                   const updated = await persistMcpConfigIpc({
@@ -1070,18 +1096,18 @@ export function renderConnectorsPanel(
                 }
                 showInstalled({ id, mcp: nextMcp }, detail);
               },
-              selected,
+              selectedGit,
               canInstall
                 ? async (item, pkg) => {
-                    const result = await installCatalogPackage(item, pkg);
+                    const result = await installCatalogPackage(item, pkg, activeRegistryUrl);
                     if (result) showInstalled(result, detail);
                   }
                 : undefined,
               showDetails,
-              canInstall && selected
+              canInstall && selectedGit
                 ? async (item) => {
                     const result = await installMcpMarketplaceIpc(
-                      selected,
+                      selectedGit,
                       item.name,
                       resolvedGitUrl,
                     );
@@ -1098,7 +1124,8 @@ export function renderConnectorsPanel(
 
         showDetails(listing);
       },
-      selected,
+      selectedGit,
+      activeRegistryUrl,
     );
     return;
   }

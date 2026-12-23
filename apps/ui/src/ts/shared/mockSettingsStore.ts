@@ -975,12 +975,15 @@ export class MockSettingsStore {
         };
       }
       case "mcp.browse": {
-        // Mock previews exercise pagination without calling the public Registry.
+        // Mock previews exercise pagination without calling external registries.
+        const isOhub =
+          typeof params.registry_url !== "string" || params.registry_url.includes("O-Hub");
         const fixtures = [
           {
             name: "example/calendar",
             title: "Calendar",
             description: "Look up calendar events.",
+            ...(isOhub ? { health: "healthy" } : {}),
             remotes: [
               { type: "streamable-http", url: "https://calendar.example.com/mcp", headers: [] },
             ],

@@ -36,6 +36,7 @@ export interface McpCatalogServer {
   icon?: string;
   repository?: { url: string };
   marketplace?: string;
+  health?: string;
   remotes: McpCatalogRemote[];
   packages: McpCatalogPackage[];
   setup?: string;
@@ -66,9 +67,17 @@ export interface McpCatalogPage {
   next_cursor: string | null;
 }
 
-/** Search the public Registry with the same filter for each subsequent page. */
-export function browseMcpCatalogIpc(search: string, cursor?: string): Promise<McpCatalogPage> {
-  return getRpc().call<McpCatalogPage>("mcp.browse", { search, cursor });
+/** Search a built-in or saved MCP Registry with the same filter for each page. */
+export function browseMcpCatalogIpc(
+  search: string,
+  cursor?: string,
+  registryUrl?: string,
+): Promise<McpCatalogPage> {
+  return getRpc().call<McpCatalogPage>("mcp.browse", {
+    search,
+    cursor,
+    ...(registryUrl ? { registry_url: registryUrl } : {}),
+  });
 }
 
 /** Resolve a saved catalog by identity. Checkout options come from the daemon's settings. */
@@ -86,11 +95,13 @@ export function browseMcpMarketplaceIpc(
 export function installMcpNpmIpc(
   name: string,
   pkg: McpCatalogPackage,
+  registryUrl?: string,
 ): Promise<InstalledMcpConnector> {
   return getRpc().call<InstalledMcpConnector>("mcp.install_npm", {
     name,
     identifier: pkg.identifier,
     version: pkg.version,
+    ...(registryUrl ? { registry_url: registryUrl } : {}),
   });
 }
 

@@ -30,7 +30,12 @@ import {
 } from "../src/ts/settings/main-content/connectors/ipc.js";
 import {
   catalogConnector,
+  catalogPresentation,
   isImportableRemote,
+  isStaticRegistryUrl,
+  OFFICIAL_REGISTRY_URL,
+  OHUB_REGISTRY_URL,
+  registrySourceLabel,
 } from "../src/ts/settings/main-content/connectors/browse.js";
 import {
   connectorLink,
@@ -202,6 +207,19 @@ test("marketplace sources preserve refs and deduplicate repository paths", () =>
     },
   );
   assert.deepEqual(parseMarketplaceSource("D:\\My Catalog", "", ""), { source: "D:\\My Catalog" });
+  assert.deepEqual(parseMarketplaceSource(OHUB_REGISTRY_URL, "ignored", "ignored"), {
+    source: OHUB_REGISTRY_URL,
+    kind: "registry",
+  });
+  assert.deepEqual(parseMarketplaceSource(OFFICIAL_REGISTRY_URL, "", ""), {
+    source: OFFICIAL_REGISTRY_URL,
+    kind: "registry",
+  });
+  assert.equal(isStaticRegistryUrl(OHUB_REGISTRY_URL), true);
+  assert.equal(isStaticRegistryUrl(OFFICIAL_REGISTRY_URL), false);
+  assert.equal(registrySourceLabel(OHUB_REGISTRY_URL), "O-Hub");
+  assert.equal(registrySourceLabel(OFFICIAL_REGISTRY_URL), "Official MCP Registry");
+  assert.equal(registrySourceLabel("https://mcp.acme.dev/v0.1/servers"), "mcp.acme.dev");
   assert.throws(() => parseMarketplaceSource(" ", "", ""), /source/);
   assert.throws(() => parseMarketplaceSource("owner/repo", "", "plugins/../outside"), /relative/);
 });
@@ -289,7 +307,14 @@ test("Settings IPC integrates end-to-end with mockTransport across config, conne
       /Save this marketplace/,
     );
     const firstPage = await browseMcpCatalogIpc("");
+    assert.equal(firstPage.servers[0]?.health, "healthy");
     assert.ok(firstPage.next_cursor);
+    const officialPage = await browseMcpCatalogIpc("", undefined, OFFICIAL_REGISTRY_URL);
+    assert.equal(officialPage.servers[0]?.health, undefined);
+    assert.equal(
+      catalogPresentation(officialPage.servers[0]!, "Official MCP Registry").source,
+      "Official MCP Registry",
+    );
     const secondPage = await browseMcpCatalogIpc("", firstPage.next_cursor);
     assert.equal(secondPage.servers[0]?.packages[0]?.identifier, "@example/files");
     const local = secondPage.servers[0]!;

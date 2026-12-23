@@ -14,13 +14,14 @@ const MAX_ARCHIVE = 32 * 1024 * 1024;
 export async function installCatalogPackage(
   listing: McpCatalogServer,
   pkg: McpCatalogPackage,
+  registryUrl?: string,
 ): Promise<InstalledMcpConnector | undefined> {
   const confirmed = await showConfirmDialog({
     title: "Install MCP package",
     message: `Install ${pkg.identifier}@${pkg.version} from the public npm registry? Review its settings in Operon before running it on this computer.`,
     confirmText: "Install package",
   });
-  return confirmed ? installMcpNpmIpc(listing.name, pkg) : undefined;
+  return confirmed ? installMcpNpmIpc(listing.name, pkg, registryUrl) : undefined;
 }
 
 export async function importConnectorArchive(

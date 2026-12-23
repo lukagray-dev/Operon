@@ -497,6 +497,7 @@ fn listing_metadata(marketplace: &str, plugin: Plugin) -> CatalogServer {
         icon: None,
         repository: None,
         marketplace: Some(marketplace.into()),
+        health: None,
         remotes: Vec::new(),
         packages: Vec::new(),
         setup: None,

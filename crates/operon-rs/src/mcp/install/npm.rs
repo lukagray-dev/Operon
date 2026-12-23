@@ -105,13 +105,17 @@ pub(in crate::mcp) fn is_compatible_npm(package: &CatalogPackage) -> bool {
 pub async fn install_npm(
     store: &ConfigStore,
     client: &reqwest::Client,
+    registry_url: &str,
     name: &str,
     identifier: &str,
     version: &str,
 ) -> Result<InstalledConnector> {
-    let listing = tokio::time::timeout(Duration::from_secs(23), catalog::npm_listing(client, name))
-        .await
-        .map_err(|_| invalid("The MCP Registry took too long to confirm this package."))??;
+    let listing = tokio::time::timeout(
+        Duration::from_secs(23),
+        catalog::npm_listing(client, registry_url, name),
+    )
+    .await
+    .map_err(|_| invalid("The MCP Registry took too long to confirm this package."))??;
     let package = listing.packages.iter().find(|entry| {
         entry.identifier == identifier && entry.version.as_deref() == Some(version)
             && is_compatible_npm(entry)
@@ -173,7 +177,7 @@ pub async fn install_npm(
     connector.presentation = Some(crate::config::schema::McpPresentation {
         title: listing.title,
         description: Some(listing.description),
-        source: Some("Official MCP Registry".into()),
+        source: Some(catalog::registry_source_label(registry_url)),
         version: Some(version.into()),
         website: listing.website,
         repository: listing.repository.map(|entry| entry.url),

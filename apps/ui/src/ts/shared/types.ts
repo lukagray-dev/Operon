@@ -722,9 +722,10 @@ export interface McpPresentation {
 }
 
 /** Root `~/.operon/config/mcp.json` schema. */
-/** Saved marketplace source metadata used by Connector Settings. */
+/** Saved marketplace or MCP Registry source metadata used by Connector Settings. */
 export interface McpMarketplaceSource {
   source: string;
+  kind?: "git" | "registry";
   ref?: string;
   sparse_paths?: string[];
 }

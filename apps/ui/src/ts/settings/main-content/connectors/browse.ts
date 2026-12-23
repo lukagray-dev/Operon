@@ -17,11 +17,41 @@ import {
 import { isRetiredMcpEndpoint, normalizeConnectorId } from "./types.js";
 import { connectorStatus, connectorTitle, createConnectorRow } from "./overview.js";
 
-export function catalogPresentation(listing: McpCatalogServer): McpPresentation {
+/** Built-in O-Hub filtered Registry v0.1 manifest hosted on GitHub Pages. */
+export const OHUB_REGISTRY_URL = "https://lukagray-dev.github.io/O-Hub/v0.1/meta.json";
+
+/** Built-in upstream Official MCP Registry v0.1 API endpoint. */
+export const OFFICIAL_REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0.1/servers";
+
+export function isStaticRegistryUrl(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const path = new URL(raw).pathname;
+    return path.endsWith("/meta.json") || path === "/meta.json";
+  } catch {
+    return false;
+  }
+}
+
+export function registrySourceLabel(registryUrl?: string): string {
+  const trimmed = registryUrl?.trim();
+  if (!trimmed || trimmed === OHUB_REGISTRY_URL) return "O-Hub";
+  if (trimmed === OFFICIAL_REGISTRY_URL) return "Official MCP Registry";
+  try {
+    return new URL(trimmed).host;
+  } catch {
+    return "Custom Registry";
+  }
+}
+
+export function catalogPresentation(
+  listing: McpCatalogServer,
+  sourceLabel?: string,
+): McpPresentation {
   return {
     title: connectorTitle(listing.name, { title: listing.title ?? undefined }),
     description: listing.description,
-    source: listing.marketplace ?? "Official MCP Registry",
+    source: listing.marketplace ?? sourceLabel ?? "O-Hub",
     version: listing.version,
     website: listing.website,
     repository: listing.repository?.url,
@@ -50,6 +80,7 @@ export function catalogConnector(
   mcp: McpConfig,
   listing: McpCatalogServer,
   remote: McpCatalogRemote,
+  sourceLabel?: string,
 ): { id: string; config?: McpServerConfig } {
   const existing = Object.entries(mcp.servers).find(([, server]) => server.url === remote.url);
   if (existing) {
@@ -64,7 +95,10 @@ export function catalogConnector(
       }
       return { id };
     }
-    return { id, config: { ...config, presentation: catalogPresentation(listing) } };
+    return {
+      id,
+      config: { ...config, presentation: catalogPresentation(listing, sourceLabel) },
+    };
   }
   const base = normalizeConnectorId(listing.name.replaceAll("/", "_")) || "registry_connector";
   let id = base;
@@ -81,7 +115,7 @@ export function catalogConnector(
       transport: "http",
       url: remote.url,
       headers,
-      presentation: catalogPresentation(listing),
+      presentation: catalogPresentation(listing, sourceLabel),
     },
   };
 }
@@ -92,10 +126,14 @@ export function renderMcpCatalog(
   installed: McpConfig,
   onOpen: (listing: McpCatalogServer, trigger: HTMLButtonElement) => void,
   marketplace?: McpMarketplaceSource,
+  registryUrl?: string,
 ): () => void {
+  const activeRegistry = marketplace ? undefined : (registryUrl ?? OHUB_REGISTRY_URL);
+  const label = marketplace?.source ?? registrySourceLabel(activeRegistry);
+  const requiresThreeChars = !marketplace && !isStaticRegistryUrl(activeRegistry);
   const view = document.createElement("section");
   view.className = "connector-catalog";
-  view.setAttribute("aria-label", marketplace?.source ?? "Official MCP Registry");
+  view.setAttribute("aria-label", label);
   const list = document.createElement("div");
   list.className = "settings-directory";
   const status = document.createElement("p");
@@ -145,7 +183,7 @@ export function renderMcpCatalog(
       disposed ||
       loading ||
       !view.isConnected ||
-      (!marketplace && query && [...query].length < 3)
+      (requiresThreeChars && query && [...query].length < 3)
     )
       return;
     const requestGeneration = generation;
@@ -172,18 +210,24 @@ export function renderMcpCatalog(
           next_cursor: null,
         };
       } else {
-        page = await browseMcpCatalogIpc(query, cursor);
+        page = await browseMcpCatalogIpc(query, cursor, activeRegistry);
       }
       if (disposed || generation !== requestGeneration || !view.isConnected) return;
       for (const server of page.servers) {
         if (names.has(server.name)) continue;
         names.add(server.name);
-        const title = catalogPresentation(server).title ?? server.name;
+        const title = catalogPresentation(server, label).title ?? server.name;
         const alreadyInstalled = server.remotes.some((remote) => installedUrls.has(remote.url));
         const retired =
           server.remotes.some((remote) => isRetiredMcpEndpoint(remote.url)) &&
           !server.remotes.some(isImportableRemote);
-        const badge = retired ? "Retired endpoint" : alreadyInstalled ? "Installed" : "";
+        const healthBadge =
+          server.health === "healthy"
+            ? "Verified"
+            : server.health === "auth_required"
+              ? "Sign-in required"
+              : "";
+        const badge = retired ? "Retired endpoint" : alreadyInstalled ? "Installed" : healthBadge;
         const subtitle = server.description.trim() || server.setup || server.name;
         list.append(
           createConnectorRow(
@@ -212,7 +256,7 @@ export function renderMcpCatalog(
         ? error instanceof Error
           ? error.message
           : "Couldn’t load this marketplace."
-        : "Couldn’t load the MCP Registry.";
+        : `Couldn’t load ${label}.`;
       more.textContent = "Retry";
       more.hidden = false;
     } finally {
@@ -234,7 +278,7 @@ export function renderMcpCatalog(
     more.hidden = true;
     list.replaceChildren();
     const query = search.value.trim();
-    if (!marketplace && query && [...query].length < 3) {
+    if (requiresThreeChars && query && [...query].length < 3) {
       status.textContent = "Type at least 3 characters to search.";
       return;
     }
@@ -243,7 +287,7 @@ export function renderMcpCatalog(
       void load();
     }, 280);
   };
-  if (!marketplace && search.value.trim() && [...search.value.trim()].length < 3) {
+  if (requiresThreeChars && search.value.trim() && [...search.value.trim()].length < 3) {
     status.textContent = "Type at least 3 characters to search.";
   } else {
     void load();

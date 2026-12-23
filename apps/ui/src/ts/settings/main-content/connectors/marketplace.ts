@@ -5,6 +5,18 @@ import { openHostLink } from "../../../shared/links.js";
 
 const GUIDE = "https://developers.openai.com/plugins/build/plugins#marketplace-metadata";
 
+/** Detect HTTPS MCP Registry endpoints (`meta.json` static indexes or `/v0.1/servers` APIs). */
+export function isRegistrySourceUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.hash) return false;
+    const path = url.pathname.replace(/\/+$/, "");
+    return path.endsWith("/meta.json") || path.endsWith("/v0.1/servers");
+  } catch {
+    return false;
+  }
+}
+
 /** The checkout options are kept separate from the source for later catalog loading. */
 export function parseMarketplaceSource(
   source: string,
@@ -13,6 +25,12 @@ export function parseMarketplaceSource(
 ): McpMarketplaceSource {
   const trimmed = source.trim();
   if (!trimmed) throw new Error("Enter a marketplace source.");
+  if (isRegistrySourceUrl(trimmed)) {
+    return {
+      source: trimmed,
+      kind: "registry",
+    };
+  }
   const ref = gitRef.trim();
   const sparsePaths = [
     ...new Set(
@@ -64,7 +82,7 @@ export function showMarketplaceDialog(save: (source: McpMarketplaceSource) => Pr
   const description = document.createElement("p");
   description.className = "dialog-message";
   description.textContent =
-    "Save a GitHub repository, Git URL, or local folder as a marketplace source. ";
+    "Save a GitHub repository, Git URL, MCP Registry URL, or local folder as a marketplace source. ";
   const learn = document.createElement("a");
   learn.href = GUIDE;
   learn.textContent = "Learn more";
@@ -84,7 +102,7 @@ export function showMarketplaceDialog(save: (source: McpMarketplaceSource) => Pr
   const paths = document.createElement("textarea");
   paths.rows = 3;
   for (const [label, field, placeholder] of [
-    ["Source", source, "owner/repo, Git URL, or local folder"],
+    ["Source", source, "owner/repo, Registry URL, Git URL, or local folder"],
     ["Git ref (optional)", ref, "main"],
     ["Sparse paths (optional)", paths, "One repository path per line"],
   ] as const) {

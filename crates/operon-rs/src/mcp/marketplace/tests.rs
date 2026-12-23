@@ -82,6 +82,7 @@ async fn store_source(
     let mut config = store.load_mcp().await.unwrap();
     config.marketplaces = vec![McpMarketplaceSource {
         source: repo.display().to_string(),
+        kind: None,
         git_ref: reference.map(str::to_owned),
         sparse_paths: sparse,
     }];
