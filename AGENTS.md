@@ -48,14 +48,7 @@ Run the checks relevant to the change. Fix errors and warnings caused by the cha
   }
   ```
 
-## 4. Git Commit Attribution
+---
 
-Whenever committing changes, append your `Co-authored-by:` trailer at the end of the commit message after a blank line, on a single line with no internal line breaks:
-
-- **Gemini CLI:** `Co-authored-by: gemini-cli <218195315+gemini-cli@users.noreply.github.com>`
-- **Gemini Code Assist:** `Co-authored-by: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>`
-- **OpenAI Codex:** `Co-authored-by: openai-codex[bot] <199175422+openai-codex[bot]@users.noreply.github.com>`
-- **Claude Code:** `Co-authored-by: Claude <noreply@anthropic.com>`
-- **GitHub Copilot:** `Co-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>`
-- **Antigravity:** `Co-authored-by: Antigravity <noreply@antigravity.dev>`
-- Never attribute an agent that did not contribute to the commit.
+> Whenever committing changes, append your `Co-authored-by:` trailer at the end of the commit message after a blank line, on a single line with no internal line breaks.  
+> I am a new-bie in this field (not a pro coder), so keep your tone firendly and easy so that I can understand everything.
